@@ -54,7 +54,8 @@ internal fun File.hasInkMarker(): Boolean = PageInkSource.pdf(this).first
 
 /** We strip only the records that fully decoded on selected pages. Other PDF annotations stay intact. */
 internal data class PdfEdits(
-    val indices: IntArray, val strokes: Map<Int, List<Stroke>>, val hasLegacy: Boolean
+    val indices: IntArray, val strokes: Map<Int, List<Stroke>>, val hasLegacy: Boolean,
+    val formerStrokes: InkPages = emptyMap(),
 ) {
     fun writeBackground(transport: OfficeTransport, output: File) {
         check(indices.isNotEmpty())
@@ -98,14 +99,9 @@ internal data class PdfEdits(
                 byPage.getOrPut(page) { mutableListOf() }.add(decoded)
                 accepted += i
             }
-            // The shared renderer visits annotations back to front. Restore stacking order without
-            // reversing strokes inside a single Windows or Android stamp, and deduplicate file IDs.
-            val strokes = byPage.mapValues { (_, groups) ->
-                val unique = LinkedHashMap<String, Stroke>()
-                for (group in groups.asReversed()) for (stroke in group) unique[stroke.id] = stroke
-                unique.values.sortedWith(compareBy<Stroke> { it.layer }.thenBy { it.order ?: 0L })
-            }
-            return PdfEdits(accepted.toIntArray(), strokes, legacy)
+            val restored = byPage.mapValues { (page, groups) -> restorePdfStrokeIdentities(page, groups) }
+            val former = buildMap { for ((page, result) in restored) result.former?.let { put(page, it) } }
+            return PdfEdits(accepted.toIntArray(), restored.mapValues { it.value.current }, legacy, former)
         }
     }
 }

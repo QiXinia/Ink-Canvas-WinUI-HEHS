@@ -14,13 +14,14 @@ import java.util.concurrent.ConcurrentHashMap
 internal typealias InkPages = Map<Int, List<Stroke>>
 
 /** The schema, original bytes, page count and editable stamp order must all match before applying a delta. */
-internal class PageInkTarget(val source: PageInkSource, val count: Int, val original: InkPages = emptyMap()) {
+internal class PageInkTarget(val source: PageInkSource, val count: Int, val original: InkPages = emptyMap(),
+                             private val formerOriginal: InkPages = emptyMap()) {
     val name: String
     val scope: ByteArray
     private val layouts = ConcurrentHashMap<Int, ByteArray>()
 
     init {
-        require(count > 0 && original.keys.all { it in 0 until count })
+        require(count > 0 && original.keys.all { it in 0 until count } && original.keys.containsAll(formerOriginal.keys))
         val hash = MessageDigest.getInstance("SHA-256")
         hash.update("reader-ink-v1/${source.kind}/".toByteArray())
         val document = hash.digest(source.digest)
@@ -29,7 +30,8 @@ internal class PageInkTarget(val source: PageInkSource, val count: Int, val orig
         hash.update(count.toString().toByteArray())
         for ((page, strokes) in original.toSortedMap()) {
             hash.update("/$page/".toByteArray())
-            for (stroke in strokes) hash.update(stroke.id.toByteArray())
+            // The source digest and the previously visible IDs still authenticate older drafts.
+            for (stroke in formerOriginal[page] ?: strokes) hash.update(stroke.id.toByteArray())
         }
         scope = hash.digest()
     }
@@ -56,7 +58,8 @@ internal class PageInkTarget(val source: PageInkSource, val count: Int, val orig
         val buffer = ByteArrayOutputStream()
         val out = DataOutputStream(buffer)
         out.writeLong(now)
-        out.writeInt(pages.size)
+        // A negative page count marks indices in the fully restored baseline.
+        out.writeInt(if (formerOriginal.isEmpty()) pages.size else -pages.size)
         for (index in pages) {
             require(index in 0 until count)
             out.writeInt(index)
@@ -111,7 +114,10 @@ internal class PageInkTarget(val source: PageInkSource, val count: Int, val orig
             return ByteArray(size).also { input.get(it) }
         }
         require(input.long in (now - RETENTION)..now)
-        val total = input.int
+        val countField = input.int
+        val restoredBaseline = countField < 0
+        require(!restoredBaseline || formerOriginal.isNotEmpty())
+        val total = if (restoredBaseline) -countField else countField
         require(total in 1..pageLimit())
         var elements = MAX_ELEMENTS
         var points = MAX_POINTS
@@ -121,7 +127,9 @@ internal class PageInkTarget(val source: PageInkSource, val count: Int, val orig
             val index = input.int
             require(index in 0 until count && index !in changes)
             if (source.word) checks[index] = take(32)
-            val old = original[index].orEmpty()
+            val baseline = original[index].orEmpty()
+            val former = formerOriginal[index].takeUnless { restoredBaseline }
+            val old = former ?: baseline
             val removed = input.int
             require(removed in 0..old.size)
             val deleted = BooleanArray(old.size)
@@ -147,7 +155,7 @@ internal class PageInkTarget(val source: PageInkSource, val count: Int, val orig
             if (added > 0) {
                 val payload = PdfPayload(take(input.int), take(added))
                 val strokes = PdfInkBinary.decode(payload)
-                val ids = old.mapTo(mutableSetOf()) { it.id }
+                val ids = baseline.mapTo(mutableSetOf()) { it.id }
                 require(strokes.size == added && strokes.all { it.isPen() && ids.add(it.id) })
                 elements -= added
                 points -= strokes.sumOf { it.samples.size }
@@ -162,10 +170,35 @@ internal class PageInkTarget(val source: PageInkSource, val count: Int, val orig
                     }
                 }
             }
-            changes[index] = result
+            changes[index] = if (former == null) result else restoreOldPage(former, result, baseline)
         }
         require(!input.hasRemaining())
         return PageInkDraft(changes, checks)
+    }
+
+    /** Keep the earlier draft's deletions and relative insertions alongside newly recovered strokes. */
+    private fun restoreOldPage(former: List<Stroke>, edited: List<Stroke>, baseline: List<Stroke>): List<Stroke> {
+        val formerIds = former.mapTo(mutableSetOf()) { it.id }
+        val before = mutableMapOf<String, List<Stroke>>()
+        var pending = mutableListOf<Stroke>()
+        for (stroke in edited) {
+            if (stroke.id !in formerIds) pending.add(stroke)
+            else {
+                before[stroke.id] = pending
+                pending = mutableListOf()
+            }
+        }
+        return buildList {
+            for (stroke in baseline) {
+                val inserted = before[stroke.id]
+                if (inserted != null) {
+                    addAll(inserted)
+                    add(stroke)
+                } else if (stroke.id !in formerIds) add(stroke)
+            }
+            addAll(pending)
+            require(size <= MAX_ELEMENTS)
+        }
     }
 
     private fun pageLimit() = minOf(count, if (source.word) 64 else OfficeContract.MAX_PDF_PAGES)

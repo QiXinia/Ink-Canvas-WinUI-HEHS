@@ -193,6 +193,46 @@ class PdfWorkspaceTest {
         return source.transformedStrokes(page, geometry.toInk.then(normalize), excluding = emptySet())
     }
 
+    @Test fun actualPdfWriterCanRoundTripBothRecoveredLegacyAppearances() {
+        val old = "g01234567012345670123456701234567"
+        val marks = listOf(76f, 154f).mapIndexed { index, y ->
+            Stroke(listOf(Sample(Vec(33f, y), .25f, 3f, hasPressure = true),
+                Sample(Vec(223f, y), .75f, 8f, hasPressure = true)),
+                InkStyle(color = if (index == 0) 0xffb32332.toInt() else 0xff0067c0.toInt()),
+                layer = index, order = index.toLong(), id = old)
+        }
+        val size = Vec(288f, 216f)
+        fun pdf(strokes: List<Stroke>): ByteArray {
+            val page = BoardPage(strokes, layers = 2, viewport = size)
+            val source = BoardSnapshot(BoardFile(main = Deck(listOf(page))), 0, size)
+            return ByteArrayOutputStream().also { assertFalse(source.writeDocument(OutputKind.PDF, it)) }.toByteArray()
+        }
+        fun strokes(data: ByteArray): List<Stroke> {
+            val raw = data.toString(Charsets.ISO_8859_1)
+            val references = Regex("/InkCanvasData (\\d+) 0 R /InkCanvasLayers (\\d+) 0 R").find(raw)!!
+            fun stream(index: Int, flate: Boolean): ByteArray {
+                val id = references.groupValues[index]
+                val record = Regex("\\n$id 0 obj\\n.*?/Length (\\d+) >>\\nstream\\n").find(raw)!!
+                val read = data.inputStream(record.range.last + 1, record.groupValues[1].toInt())
+                return (if (flate) InflaterInputStream(read) else read).use { it.readBytes() }
+            }
+            return PdfInkBinary.decode(PdfPayload(stream(1, true), stream(2, false)))
+        }
+        val original = pdf(marks)
+        val decoded = strokes(original)
+        assertEquals(1, decoded.map(Stroke::id).toSet().size)
+        val repaired = restorePdfStrokeIdentities(0, listOf(decoded))
+        val saved = pdf(repaired.current)
+        val reopened = strokes(saved)
+        assertEquals(repaired.current, reopened)
+        assertEquals(listOf(76f, 154f), reopened.map { it.samples.first().pos.y })
+        assertEquals(listOf(0, 1), reopened.map(Stroke::layer))
+        val folder = System.getProperty("ink.evidence")?.let(::File) ?: return
+        check(folder.isDirectory || folder.mkdirs())
+        File(folder, "android-legacy-id-collision.pdf").writeBytes(original)
+        File(folder, "android-legacy-id-repaired.pdf").writeBytes(saved)
+    }
+
     @Test fun crossingGestureKeepsPerPagePressureAndLayersInAnOrganizedPdfCopy() {
         val layout = PdfReadingLayout(floatArrayOf(700f, 900f), true, false, 36f)
         val input = listOf(Sample(Vec(940f, 170f), .23f, 5f, 25L, 4f, 1f, true),

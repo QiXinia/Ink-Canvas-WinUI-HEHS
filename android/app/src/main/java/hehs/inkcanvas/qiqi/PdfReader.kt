@@ -499,7 +499,7 @@ internal class PdfReader(
         work(if (opening) tr("modules.pdf.module.opening") else "", {
             if (opening) {
                 book.open()
-                ink.recovery.prepare(book.recoverySource, book.count, book.initialInk)
+                ink.recovery.prepare(book.recoverySource, book.count, book.initialInk, book.formerInitialInk)
             }
             book.render(index, edge)
         }) { image ->

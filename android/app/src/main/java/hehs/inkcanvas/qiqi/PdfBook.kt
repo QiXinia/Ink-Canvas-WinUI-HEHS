@@ -35,6 +35,7 @@ internal interface PdfBook : AutoCloseable {
     fun search(term: String, progress: (Int) -> Unit): List<PdfMatch>
     fun pageText(index: Int): String
     val initialInk: Map<Int, List<Stroke>> get() = emptyMap()
+    val formerInitialInk: InkPages get() = emptyMap()
     val recoverySource: PageInkSource? get() = null
     val copyFactory: ((PageInkSnapshot, PdfArrangement?) -> PdfCopy)? get() = null
     val originalUri: Uri? get() = null
@@ -53,6 +54,8 @@ internal class DevicePdfBook(
     private var reader: PdfRenderer? = null
     private var background: File? = null
     override var initialInk: Map<Int, List<Stroke>> = emptyMap()
+        private set
+    override var formerInitialInk: InkPages = emptyMap()
         private set
     override val recoverySource get() = source.recoverySource.takeUnless { hasLegacy }
     override var copyFactory: ((PageInkSnapshot, PdfArrangement?) -> PdfCopy)? = null
@@ -84,6 +87,7 @@ internal class DevicePdfBook(
                     }
                     reader = parsed
                     initialInk = edits.strokes
+                    formerInitialInk = edits.formerStrokes
                 }
                 hasLegacy = edits.hasLegacy
             } catch (error: Exception) {
@@ -179,6 +183,7 @@ internal class DevicePdfBook(
     override fun close() {
         incremental?.cancel()
         initialInk = emptyMap()
+        formerInitialInk = emptyMap()
         copyFactory = null
         try { reader?.close() }
         finally {

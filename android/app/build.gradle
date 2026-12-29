@@ -93,6 +93,11 @@ if (labProbeEnabled || screenProbeEnabled) {
     def assets = tasks.register('syncDeviceProbeAssets', Sync) {
         into generated
         if (labProbeEnabled) from(new File(projectRoot, 'harmony/entry/src/main/resources/rawfile/physics')) { into 'physics' }
+        if (screenProbeEnabled && providers.gradleProperty('screenPdfIdentityProbe').isPresent()) {
+            from(new File(projectRoot, 'harmony/entry/src/main/resources/rawfile/courseware')) {
+                rename { name -> name == 'x2t.wasm.gz' ? 'x2t.wasm.gzip' : name }
+            }
+        }
         from(new File(projectRoot, 'parity/i18n/locales.json'))
         from(new File(projectRoot, 'parity/icon-map.json'))
         from(new File(projectRoot, 'parity/glyphs.json'))

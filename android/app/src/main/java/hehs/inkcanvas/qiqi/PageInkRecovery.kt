@@ -23,11 +23,11 @@ internal class PageInkRecovery(private val host: FeatureHost, private val store:
     private var closed = false
 
     /** Called on the document worker. Reads queue behind any save from an activity being recreated. */
-    fun prepare(source: PageInkSource?, count: Int, initial: InkPages = emptyMap(),
+    fun prepare(source: PageInkSource?, count: Int, initial: InkPages = emptyMap(), former: InkPages = emptyMap(),
                 wordPage: (Int) -> ByteArray = { error("No Word renderer") }) {
         if (source == null) return
         try {
-            val target = PageInkTarget(source, count, initial)
+            val target = PageInkTarget(source, count, initial, former)
             val (entry, saved) = writer.submit<Pair<PageInkStore.Record, PageInkDraft?>> { store.read(target) }.get()
             saved?.verify(target, wordPage)
             record = entry

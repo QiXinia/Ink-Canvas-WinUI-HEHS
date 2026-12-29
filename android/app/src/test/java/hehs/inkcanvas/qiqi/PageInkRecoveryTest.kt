@@ -258,6 +258,37 @@ class PageInkRecoveryTest {
         assertArrayEquals(prior, target.encode(PageInkSnapshot(restored), 50L))
     }
 
+    @Test fun restoresOldCollisionDraftsWithoutBringingBackDeletedVisibleInk() {
+        val source = fixture.pdf()
+        val collapsed = "67452301-2301-6745-0123-456701234567"
+        val hidden = pen(100f).copy(id = collapsed)
+        val visible = pen(200f).copy(id = collapsed)
+        val neighbour = pen(300f)
+        val appended = pen(400f)
+        val inserted = pen(500f)
+        val ready = { restorePdfStrokeIdentities(0, listOf(listOf(hidden, visible, neighbour))) }
+        val prior = PageInkTarget(source, 1, mapOf(0 to listOf(visible, neighbour)))
+        val priorChanges = listOf(inserted, neighbour, appended)
+        store.write(store.read(prior).first, PageInkSnapshot(mapOf(0 to priorChanges)))
+
+        val recovered = ready()
+        val target = PageInkTarget(source, 1, mapOf(0 to recovered.current), mapOf(0 to checkNotNull(recovered.former)))
+        assertArrayEquals(prior.scope, target.scope)
+        val (oldRecord, draft) = store.read(target)
+        val changes = checkNotNull(draft).changes.getValue(0)
+        assertEquals(listOf(100f, 500f, 300f, 400f), changes.map { it.samples.first().pos.x })
+        assertFalse(changes.any { it.id == collapsed })
+        val newDraft = PageInkSnapshot(mapOf(0 to changes.drop(1)))
+        store.write(oldRecord, newDraft)
+        val restarted = restorePdfStrokeIdentities(0, listOf(listOf(hidden.copy(), visible.copy(), neighbour.copy())))
+        val reopened = PageInkTarget(source, 1, mapOf(0 to restarted.current), mapOf(0 to checkNotNull(restarted.former)))
+        val (record, second) = store.read(reopened)
+        assertEquals(newDraft.strokes(0, INK_PAGE_WIDTH), checkNotNull(second).changes.getValue(0))
+        assertSame(restarted.current.single { it.id == neighbour.id }, second.changes.getValue(0)[1])
+        store.write(record, PageInkSnapshot(second.changes))
+        assertEquals(second.changes, checkNotNull(store.read(reopened).second).changes)
+    }
+
     @Test fun incompatiblePageCountChangedOriginalOrderWrongDocumentAndTamperingNeverRestore() {
         val file = fixture.pdf()
         val old = pen()
