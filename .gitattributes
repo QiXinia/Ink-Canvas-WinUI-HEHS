@@ -1,0 +1,2 @@
+# The host verifies the exact bytes of declarative mobile plugin resources.
+*.icplugin text eol=lf

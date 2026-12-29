@@ -1,0 +1,38 @@
+{
+  "schema": "inkcanvas.mobile.plugin.v1",
+  "id": "inkcanvas.visualizer",
+  "version": "1.2.1",
+  "apiVersion": 1,
+  "capability": "visualizer.capture.v1",
+  "controls": {
+    "live": [
+      "switch",
+      "torch",
+      "zoomOut",
+      "zoomIn",
+      "freeze",
+      "capture"
+    ],
+    "frozen": [
+      "resume",
+      "rotate",
+      "mirror",
+      "annotate",
+      "undo",
+      "insert",
+      "share"
+    ]
+  },
+  "palette": [
+    "#E5484D",
+    "#FFCC00",
+    "#27AE60",
+    "#3388FF",
+    "#FFFFFF"
+  ],
+  "strokeWidths": [
+    2,
+    4,
+    7
+  ]
+}

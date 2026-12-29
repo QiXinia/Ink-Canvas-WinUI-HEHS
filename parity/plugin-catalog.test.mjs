@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
-import { compare, outputs, validateCatalog } from '../tools/gen-plugin-catalog.mjs';
+import { compare, outputs, validateCatalog, validateVisualizer } from '../tools/gen-plugin-catalog.mjs';
 import { MobilePlugins } from '../harmony/features/src/main/ets/plugins/GeneratedPluginCatalog.ts';
 import { PluginCatalog } from '../harmony/features/src/main/ets/plugins/PluginCatalog.ts';
 
@@ -18,6 +18,40 @@ test('The Windows manifests match the canonical catalog and both mobile builds',
     assert.equal(readFileSync(new URL('../' + file, import.meta.url), 'utf8').replaceAll('\r\n', '\n'), content);
   assert.equal(compare('2.0', '2.0.0.0'), 0);
   assert.ok(compare('1.10', '1.9') > 0);
+});
+
+test('The camera plugin contains only native actions and matches both pinned mobile releases', () => {
+  const plugin = load('catalog.json').Plugins.find(p => p.Id === 'inkcanvas.visualizer');
+  const path = 'plugins/visualizer-' + plugin.Version + '.icplugin';
+  const bytes = readFileSync(new URL('../harmony/entry/src/main/resources/rawfile/' + path, import.meta.url));
+  const digest = validateVisualizer(bytes, plugin);
+  const files = [...outputs()].filter(([file]) => file.includes('GeneratedVisualizerRelease.'));
+  assert.equal(files.length, 2);
+  for (const [, source] of files) {
+    assert.ok(source.includes(digest));
+    assert.ok(source.includes('https://inkcanvas.chemwiki.xyz/' + path));
+    assert.ok(source.includes('= ' + bytes.length));
+  }
+  for (const edit of [
+    p => { p.url = 'https://example.invalid/'; },
+    p => { p.controls.live.push('eval'); },
+    p => { p.controls.live[3] = p.controls.live[0]; },
+    p => { p.controls.frozen = ['insert']; },
+    p => { p.controls.script = ''; },
+    p => { p.id = 'inkcanvas.inkcast'; },
+    p => { p.apiVersion++; },
+    p => { p.version = '4.1.0'; },
+    p => { p.capability = 'unknown'; },
+    p => { p.palette[0] = '#f00'; },
+    p => { p.strokeWidths[0] = -1; },
+    p => { p.strokeWidths.reverse(); }
+  ]) {
+    const modified = JSON.parse(bytes);
+    edit(modified);
+    assert.throws(() => validateVisualizer(Buffer.from(JSON.stringify(modified, null, 2) + '\n'), plugin));
+  }
+  assert.throws(() => validateVisualizer(Buffer.concat([bytes, bytes]), plugin));
+  assert.throws(() => validateVisualizer(Buffer.alloc(32769), plugin));
 });
 
 test('Reject invalid or ambiguous cross-platform declarations before code generation', () => {
