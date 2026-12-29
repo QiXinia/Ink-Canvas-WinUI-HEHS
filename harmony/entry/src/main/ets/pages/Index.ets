@@ -198,7 +198,7 @@ import type { AiRegion, AiInkSummary, AiRecognizeResult, LectureNotes, LectureNo
 import { CoursewareSession, CountdownEngine, LotteryEngine, BoardDocument, BoardBackground, renderMatrix4Values, applyReplaceRules, lotteryDisplayName, lotteryFlicker, lotterySplitGroups, appendTransform, transformedBounds, snapshotGeometry, recordTransform, BoardSelectionElement, parseRoster } from '@inkcanvas/features';
 import { CoursewareRecovery } from '@inkcanvas/features';
 import { planBoardPaint } from '@inkcanvas/features';
-import type { BoardAsset, BoardPageInput, BoardPaintOrder, ElementGeometry } from '@inkcanvas/features';
+import type { BoardAsset, BoardPage, BoardPageInput, BoardPaintOrder, ElementGeometry } from '@inkcanvas/features';
 import { ReplayClock } from '@inkcanvas/core';
 import { BoardArchive, identityMatrix, matrixFromArray, Matrix3x2, multiplyMatrix, invertMatrix } from '@inkcanvas/core';
 import { backgroundName, boardPaper, createDefaultPlotDefinition, plotInk, PLOT_WIDTH, PLOT_HEIGHT } from '@inkcanvas/features';
@@ -206,7 +206,7 @@ import {
   boardNativeText, insertBoardFormula, editBoardFormula, moveBoardFormula, deleteBoardFormula, hitBoardFormula
 } from '@inkcanvas/features';
 import type { BoardNativeText, BoardFormula } from '@inkcanvas/features';
-import { hitBoardFrame, planBoardCapture } from '@inkcanvas/features';
+import { boardDocumentBounds, hitBoardFrame, planBoardCapture } from '@inkcanvas/features';
 import type { BoardCapturePlan } from '@inkcanvas/features';
 import { FormulaView, FormulaEditorPanel } from '@inkcanvas/controls';
 import { FormulaPlotPanel, DesktopMcpPanel, BoardLibraryPanel, BoardCloudPanel, PdfOrganizerPanel } from '@inkcanvas/controls';
@@ -235,6 +235,8 @@ import { MAX_DOCUMENT, MAX_PDF_DOCUMENT, MAX_PDF_PAGES, OFFICE_TYPES } from './O
 import { IncomingCourseware, incomingDialogSize, incomingFileLabel, pendingDocument } from './IncomingCourseware';
 import { CoursewareReturn } from './CoursewareReturn';
 import { organizePdf, writeOfficePdf } from './OfficeOutput';
+import { renderBoardPagePng, writeBoardDocumentPdf } from './BoardVisualExport';
+import type { BoardVisualPage } from './BoardVisualExport';
 import { coursewareDataFingerprint } from '@inkcanvas/platform';
 import { PdfInkWriteRecord, pdfInkTransform, restorePdfPages, transformPdfInk } from './PdfEditableInk';
 import { encodePdfInk, MAX_BOARD_BYTES, StrokeAttributes } from '@inkcanvas/core';
@@ -980,6 +982,7 @@ struct Index {
   @State aiSnapOptions: ShapeSnapOption[] = [];
 
   aboutToDisappear(): void {
+    if (this.boardFileBusy && this.openingDocumentName) this.openingDocumentCancelled = true;
     this.controller.CancelSmartScriptWork();
     this.controller.SmartScriptMorphTime = null;
     this.stopSmartScriptPaint();
@@ -1290,6 +1293,7 @@ struct Index {
 
   private toolAvailable(id: string): boolean {
     if (this.blockedPluginTools?.includes(id)) return false;
+    if (id === 'exportBoardPdf' || id === 'exportBoardPng') return this.boardOpen && !this.boardFileBusy;
     if (this.mode !== 'courseware' || this.coursewareKind !== 'pdf') return true;
     if (isInkEditingCommand(id)) return this.pdfCanAnnotate;
     if (id === 'shareCanvas' || id === 'screenshot') return this.pdfCanCopy;
@@ -2227,7 +2231,7 @@ struct Index {
             (this.presentationFullscreen ? '#FF101114' : this.dark ? '#FF18191C' : '#FFE7EAF0') :
             (this.transparentAnnotate && !is2in1() ? Color.Transparent : (this.dark ? '#FF1B1B1B' : '#FFFAFAFA')))
 
-        if (this.boardOpen && this.hasBoardGrid()) {
+        if (this.boardOpen && (this.hasBoardGrid() || this.board.Current.SlideSize !== undefined)) {
           Canvas(this.boardGridContext)
             .width('100%')
             .height('100%')
@@ -4056,6 +4060,8 @@ struct Index {
             this.ToolEntry(t('app.menu.savePage'), 'saveBoardPage')
             this.ToolEntry(t('app.menu.saveBoard'), 'saveBoard')
             this.ToolEntry(t('dialogs.common.export') + ' ENB…', 'saveEnb')
+            this.ToolEntry(t('dialogs.common.export') + ' PDF…', 'exportBoardPdf')
+            this.ToolEntry(t('modules.infinite.command.exportContentPng'), 'exportBoardPng')
             this.ToolEntry(t('app.menu.saveUink'), 'saveUink')
           }
           if (this.mode === 'courseware') {
@@ -4200,6 +4206,7 @@ struct Index {
   }
 
   onPageHide(): void {
+    if (this.boardFileBusy && this.openingDocumentName) this.openingDocumentCancelled = true;
     this.controller.CancelSmartScriptWork();
     this.smartScriptRepaintOnShow = this.smartScriptFrameTimer >= 0 || this.controller.SmartScriptMorphs.active;
     this.stopSmartScriptPaint();
@@ -6741,7 +6748,8 @@ struct Index {
       items.push({ box: box, label: object.Content || object.Latex, source: '' });
     }
     return boardPreview(name, paper, page.Document.Strokes, items, width, height,
-      page.SlideSize ?? page.Viewport ?? [this.windowWidth, this.windowHeight], backgroundName(kind));
+      page.SlideSize ?? page.Viewport ?? [this.windowWidth, this.windowHeight], backgroundName(kind),
+      page.SlideSize === undefined ? undefined : boardDocumentBounds(page));
   }
 
   private hasBoardGrid(): boolean {
@@ -6827,6 +6835,17 @@ struct Index {
     if (width <= 0 || height <= 0) return;
     const spacing = Math.max(12, this.board.Current.GridSpacing ?? this.board.GridSpacing);
     const view = this.controller.ViewTransform;
+    this.boardGridContext.clearRect(0, 0, width, height);
+    const slide = this.board.Current.SlideSize;
+    if (slide !== undefined) {
+      this.boardGridContext.strokeStyle = this.darkShapePaper() ? '#88F0F5F8' : '#88506576';
+      this.boardGridContext.lineWidth = 1;
+      this.strokeBoardGridLine(view, 0, 0, slide[0], 0);
+      this.strokeBoardGridLine(view, slide[0], 0, slide[0], slide[1]);
+      this.strokeBoardGridLine(view, slide[0], slide[1], 0, slide[1]);
+      this.strokeBoardGridLine(view, 0, slide[1], 0, 0);
+    }
+    if (!this.hasBoardGrid()) return;
     const inverse = invertMatrix(view);
     const corners = [
       transformPointByMatrix(inverse, 0, 0),
@@ -6844,7 +6863,6 @@ struct Index {
       maxX = Math.max(maxX, point.X);
       maxY = Math.max(maxY, point.Y);
     }
-    this.boardGridContext.clearRect(0, 0, width, height);
     this.boardGridContext.strokeStyle = 'rgba(92, 113, 121, 0.22)';
     this.boardGridContext.lineWidth = 1;
     const xScale = Math.hypot(view.M11, view.M12);
@@ -8015,6 +8033,7 @@ struct Index {
   }
 
   private boardFitTransform(): number[] | undefined {
+    if (this.board.Current.SlideSize !== undefined) return fitBoardViewport(boardDocumentBounds(this.board.Current), this.boardArea());
     const bounds = [Infinity, Infinity, -Infinity, -Infinity];
     for (const stroke of this.board.Current.Document.Strokes) {
       const box = stroke.bounds();
@@ -8028,8 +8047,6 @@ struct Index {
       this.expandNavigatorBounds(bounds,
         transformedBounds(object.Left, object.Top, object.Width, object.Height, object.Transform));
     }
-    const slide = this.board.Current.SlideSize;
-    if (bounds[0] === Infinity && slide !== undefined) this.expandNavigatorBounds(bounds, [0, 0, slide[0], slide[1]]);
     return fitBoardViewport(bounds, this.boardArea());
   }
 
@@ -8106,6 +8123,68 @@ struct Index {
       promptAction.showToast({ message: t('dialogs.toast.saveFailed'), duration: 2000 });
     } finally {
       this.boardFileBusy = false;
+    }
+  }
+
+  private boardVisualPage(page: BoardPage, board: BoardDocument): BoardVisualPage {
+    const kind = boardPaper(page.Paper, board.Background);
+    return { page: page, paper: this.boardBackgroundColor(kind), pattern: kind, spacing: page.GridSpacing ?? board.GridSpacing };
+  }
+
+  private boardVisualPages(): BoardVisualPage[] {
+    const pages = this.mainBoard.Pages.map((page: BoardPage): BoardVisualPage => this.boardVisualPage(page, this.mainBoard));
+    let side = this.sideBoard;
+    const saved = this.boardArchive?.SideJson;
+    if (side === null && saved) {
+      side = new BoardDocument();
+      side.loadJson(saved);
+    }
+    if (side !== null && side.Pages.some((page: BoardPage): boolean => page.HasContent || page.SlideSize !== undefined)) {
+      for (const page of side.Pages) pages.push(this.boardVisualPage(page, side));
+    }
+    return pages;
+  }
+
+  private async exportBoardVisual(pdf: boolean): Promise<void> {
+    const storage = this.storage;
+    if (!this.boardOpen || this.boardFileBusy || storage === null || this.scanBackground || this.writingInProgress()) return;
+    this.boardFileBusy = true;
+    this.controller.FlushTouchLift();
+    this.openingDocumentCancelled = false;
+    const name = pdf ? 'board.pdf' : 'board-page-' + (this.board.CurrentIndex + 1) + '.png';
+    let relative = '';
+    const active = (): boolean => !this.openingDocumentCancelled && !this.scanBackground && this.boardOpen;
+    this.openingDocumentName = name;
+    try {
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      if (!active()) return;
+      let png: Uint8Array | null = null;
+      let target = '';
+      if (pdf) {
+        relative = 'board-export-' + util.generateRandomUUID() + '.tmp';
+        target = storage.fullPathPublic(relative);
+        if (!await writeBoardDocumentPdf(target, this.boardVisualPages(), this.inkSmoothEnabled, active)) return;
+      } else {
+        png = await renderBoardPagePng(this.boardVisualPage(this.board.Current, this.board), this.inkSmoothEnabled, active);
+        if (png === null) return;
+      }
+      if (!active()) return;
+      this.openingDocumentName = '';
+      const paths = await new picker.DocumentViewPicker().save({ newFileNames: [name],
+        fileSuffixChoices: [pdf ? t('modules.other.visualizer.export.pdfType').replace(/\|/g, ' ') + '|.pdf' :
+          t('board.image.pngFileType').replace(/\|/g, ' ') + '|.png'] });
+      if (paths.length === 0 || this.openingDocumentCancelled) return;
+      if (pdf) await copyDocumentFile(target, paths[0]);
+      else if (png !== null) await writeDocumentBytes(paths[0], png);
+      promptAction.showToast({ message: t('app.board.saved'), duration: 2000 });
+    } catch {
+      if (active()) promptAction.showToast({ message: t('dialogs.toast.saveFailed'), duration: 2000 });
+    } finally {
+      if (relative) storage.delete(relative);
+      this.openingDocumentName = '';
+      this.openingDocumentCancelled = false;
+      this.boardFileBusy = false;
+      this.incomingChanged();
     }
   }
 
@@ -9124,7 +9203,7 @@ struct Index {
       const view = matrixToArray(this.controller.ViewTransform);
       if (view.some((value: number, index: number) => value !== this.boardView[index])) {
         this.boardView = view;
-        if (this.hasBoardGrid()) this.drawBoardGrid();
+        if (this.hasBoardGrid() || this.board.Current.SlideSize !== undefined) this.drawBoardGrid();
       }
     }
     this.paintInkScene();
@@ -12442,6 +12521,13 @@ struct Index {
     if (id === 'saveEnb') {
       this.toolsOpen = false;
       void this.saveEnb();
+      return;
+    }
+    if (id === 'exportBoardPdf' || id === 'exportBoardPng') {
+      this.toolsOpen = false;
+      this.mobileSheet = '';
+      this.mobileParents = [];
+      void this.exportBoardVisual(id === 'exportBoardPdf');
       return;
     }
     if (id === 'desktopMcp' || id === 'desktopScreenCapture') {

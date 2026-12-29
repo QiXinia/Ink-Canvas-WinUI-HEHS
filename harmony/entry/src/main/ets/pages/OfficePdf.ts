@@ -15,6 +15,13 @@ export interface PdfPageSize {
   height: number;
 }
 
+export function boardPdfPageSize(bounds: number[]): PdfPageSize {
+  const width = bounds[2] - bounds[0];
+  const height = bounds[3] - bounds[1];
+  const points = Math.min(0.75, 14400 / Math.max(width, height));
+  return { width: Math.max(1, Math.min(14400, width * points)), height: Math.max(1, Math.min(14400, height * points)) };
+}
+
 export function exportPageSize(width: number, height: number): PdfPageSize {
   if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1 ||
     width > 8192 || height > 8192 || width * height > 16000000) throw new Error('Invalid page dimensions');
@@ -217,9 +224,7 @@ export class OfficePdfWriter {
   }
 
   async add(image: CoursewareJpeg, original: InkStroke[], smooth: boolean = false, rotation: number = 0): Promise<void> {
-    if (this.finished || this.index >= this.count || image.data.length < 4 ||
-      image.data[0] !== 255 || image.data[1] !== 216 || image.data[2] !== 255) throw new Error('Invalid JPEG page');
-    const id = 3 + this.index * 3;
+    this.checkImage(image);
     const paper = rotation === 90 || rotation === 270 ? exportPageSize(image.height, image.width) :
       exportPageSize(image.width, image.height);
     const size = paper.width + ' ' + paper.height;
@@ -227,6 +232,25 @@ export class OfficePdfWriter {
     const strokes = original.filter((item: InkStroke): boolean => item.Count > 0)
       .map((item: InkStroke): InkStroke => transformPdfInk(item, transform));
     const annotation = strokes.length ? '/Annots [' + await this.stamp(strokes, paper, size, smooth) + ' 0 R] ' : '';
+    this.imagePage(image, paper, rotation, annotation);
+  }
+
+  addRasterPage(image: CoursewareJpeg, paper: PdfPageSize): void {
+    this.checkImage(image);
+    if (!(paper.width >= 1 && paper.width <= 14400 && paper.height >= 1 && paper.height <= 14400)) {
+      throw new Error('Invalid PDF page dimensions');
+    }
+    this.imagePage(image, paper, 0, '');
+  }
+
+  private checkImage(image: CoursewareJpeg): void {
+    if (this.finished || this.index >= this.count || image.data.length < 4 ||
+      image.data[0] !== 255 || image.data[1] !== 216 || image.data[2] !== 255) throw new Error('Invalid JPEG page');
+  }
+
+  private imagePage(image: CoursewareJpeg, paper: PdfPageSize, rotation: number, annotation: string): void {
+    const id = 3 + this.index * 3;
+    const size = paper.width + ' ' + paper.height;
     this.object(id, '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + size + '] ' + annotation +
       '/Resources << /XObject << /Img ' + (id + 2) + ' 0 R >> >> /Contents ' + (id + 1) + ' 0 R >>');
     this.stream(id + 1, ascii('q ' + imageTransform(paper, rotation) + ' cm /Img Do Q\n'), '');

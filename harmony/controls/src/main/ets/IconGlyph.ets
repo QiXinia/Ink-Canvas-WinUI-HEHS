@@ -361,7 +361,8 @@ export function symbolForTool(id: string): string {
   if (id === 'boardSide' || id === 'boardNavigator') return 'stack';
   if (id === 'geometryConstruction') return 'rectangle_stack';
   if (id === 'inkCast') return 'video';
-  if (id === 'shareCanvas') return 'picture';
+  if (id === 'shareCanvas' || id === 'exportBoardPng') return 'picture';
+  if (id === 'exportBoardPdf') return 'doc_text';
   if (id === 'physicsLab') return 'timer';
   if (id === 'smartScriptPage') return 'square_and_pencil';
   if (id === 'smartScriptSettings') return 'sparkles';
@@ -387,6 +388,8 @@ export function fluentCodepointForTool(id: string): number {
   switch (id) {
     case 'laser': return WindowsGlyph.Laser;
     case 'courseware': return WindowsGlyph.Pdf;
+    case 'exportBoardPdf': return WindowsGlyph.Pdf;
+    case 'exportBoardPng': return WindowsGlyph.InsertMedia;
     case 'boardLibrary': return WindowsGlyph.SlideList;
     case 'saveAnnotatedPdf': case 'saveBoardPage': case 'saveBoard': case 'saveUink': case 'saveEnb': return WindowsGlyph.SaveStrokes;
     case 'openBoardPage': case 'openBoard': return WindowsGlyph.OpenStrokes;

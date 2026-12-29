@@ -17,6 +17,13 @@ export struct BoardPageTile {
     const w = this.previewWidth;
     const h = this.previewHeight;
     this.grid.clearRect(0, 0, w, h);
+    this.grid.save();
+    const box = this.model.paperBox;
+    if (box !== undefined) {
+      this.grid.beginPath();
+      this.grid.rect(box[0], box[1], box[2] - box[0], box[3] - box[1]);
+      this.grid.clip();
+    }
     this.grid.fillStyle = this.model.pattern === 'Dotted' ? '#FF87A7C6' : '#FFCEDAE6';
     for (let y = h / 2 % 10; y < h; y += 10) {
       if (this.model.pattern === 'Dotted') {
@@ -31,6 +38,7 @@ export struct BoardPageTile {
       this.grid.fillRect(0, h / 2, w, 1.5);
       this.grid.fillRect(w / 2, 0, 1.5, h);
     }
+    this.grid.restore();
   }
 
   private draw(): void {
@@ -57,6 +65,13 @@ export struct BoardPageTile {
     Button({ type: ButtonType.Normal }) {
       Column({ space: 5 }) {
         Stack({ alignContent: Alignment.TopStart }) {
+          if (this.model.paperBox !== undefined) {
+            Row() {}
+              .width(this.model.paperBox[2] - this.model.paperBox[0])
+              .height(this.model.paperBox[3] - this.model.paperBox[1])
+              .position({ x: this.model.paperBox[0], y: this.model.paperBox[1] })
+              .backgroundColor(this.model.paper).border({ width: 1, color: themeTokens(this.dark).stroke })
+          }
           if (this.model.pattern === 'Grid' || this.model.pattern === 'Coordinate' ||
             this.model.pattern === 'Lined' || this.model.pattern === 'Dotted') {
             Canvas(this.grid).width(this.previewWidth).height(this.previewHeight).onReady(() => this.drawPaper())
@@ -80,7 +95,8 @@ export struct BoardPageTile {
               .hitTestBehavior(HitTestMode.None)
           }
         }.width(this.previewWidth).height(this.previewHeight).clip(true).borderRadius(5)
-        .backgroundColor(this.model.paper).hitTestBehavior(HitTestMode.None)
+        .backgroundColor(this.model.paperBox === undefined ? this.model.paper : themeTokens(this.dark).surfaceAlt)
+        .hitTestBehavior(HitTestMode.None)
         Text(this.model.name).fontSize(13).fontWeight(this.active ? FontWeight.Medium : FontWeight.Regular)
           .width('100%').height(this.sample ? 32 : 20).wordBreak(WordBreak.NORMAL)
           .minFontSize(this.sample ? 10 : 12).maxFontSize(13)

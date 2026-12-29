@@ -176,6 +176,8 @@ export struct PhoneWorkspace {
         new PhoneTool('openBoard', t('board.file.openBoard'), WindowsGlyph.OpenStrokes),
         new PhoneTool('saveBoard', t('app.menu.saveBoard'), WindowsGlyph.SaveStrokes),
         new PhoneTool('saveEnb', t('dialogs.common.export') + ' ENB…', WindowsGlyph.SaveStrokes),
+        new PhoneTool('exportBoardPdf', t('dialogs.common.export') + ' PDF…', WindowsGlyph.Pdf),
+        new PhoneTool('exportBoardPng', t('modules.infinite.command.exportContentPng'), WindowsGlyph.InsertMedia),
         new PhoneTool('openBoardPage', t('app.menu.openPage'), WindowsGlyph.AddPage),
         new PhoneTool('saveBoardPage', t('app.menu.savePage'), WindowsGlyph.SaveStrokes),
         new PhoneTool('insertImage', t('board.more.insertImage'), WindowsGlyph.InsertMedia),

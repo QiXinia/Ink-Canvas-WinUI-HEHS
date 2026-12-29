@@ -1,0 +1,238 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { stripTypeScriptTypes } from 'node:module';
+import test from 'node:test';
+import { InkPoint, InkStroke, StrokeAttributes } from '@inkcanvas/core';
+import { BoardBackground, BoardDocument } from '../harmony/features/src/main/ets/board/BoardDocument.ts';
+import { boardDocumentBounds, boardPageDrawItems, boardPageRaster } from '../harmony/features/src/main/ets/board/BoardCapture.ts';
+import { boardViewport, fitBoardViewport } from '../harmony/controls/src/main/ets/MobileLayout.ts';
+import { writingViewport } from '../harmony/controls/src/main/ets/TabletLayout.ts';
+import { boardPreview } from '../harmony/controls/src/main/ets/BoardPreview.ts';
+import { boardPdfPageSize } from '../harmony/entry/src/main/ets/pages/OfficePdf.ts';
+import { modelSlides, slidesFixture } from './node/enb-fixture.mjs';
+import { loadAdapter } from './node/arkts-adapter.mjs';
+
+function opened() {
+  const board = new BoardDocument();
+  board.loadPack(modelSlides());
+  return board;
+}
+
+function stroke(width, x1, y1, x2, y2) {
+  const attrs = new StrokeAttributes();
+  attrs.BaseWidth = width;
+  const line = new InkStroke(attrs);
+  line.restorePoints([new InkPoint(x1, y1, .5, width, 0), new InkPoint(x2, y2, .5, width, 1)]);
+  line.complete();
+  return line;
+}
+
+function almost(value, expected) { assert.ok(Math.abs(value - expected) < 1e-6, `${value} ≠ ${expected}`); }
+
+test('Harmony derives blank, portrait and landscape ENB exports, thumbnails and initial fit from fractional paper', () => {
+  const board = opened();
+  const layouts = [boardViewport(320, 660, false, 1), boardViewport(500, 320, false, 1),
+    writingViewport(1110, 735, true, false, false, true)];
+  for (const [index, page] of board.Pages.entries()) {
+    const size = slidesFixture.slides[index].size;
+    page.Viewport = [820, 1180];
+    page.ViewTransform = [1.8, 0, 0, 1.8, -410, 830];
+    const bounds = boardDocumentBounds(page);
+    assert.deepEqual(bounds, [0, 0, ...size]);
+    assert.deepEqual(boardPdfPageSize(bounds), { width: size[0] * .75, height: size[1] * .75 });
+    const raster = boardPageRaster(page);
+    assert.ok(raster.Width <= 2048 && raster.Height <= 2048);
+    assert.equal(raster.Width > raster.Height, size[0] > size[1]);
+    const thumbnail = boardPreview('', 'white', page.Document.Strokes, [], 128, 84, page.Viewport, '', bounds);
+    const [left, top, right, bottom] = thumbnail.paperBox;
+    almost((right - left) / (bottom - top), size[0] / size[1]);
+    assert.equal(right - left > bottom - top, size[0] > size[1]);
+    for (const layout of layouts) {
+      const [scale, , , , x, y] = fitBoardViewport(bounds, layout);
+      assert.ok(scale <= 1);
+      assert.ok(x >= layout.centerX - layout.width / 2 && x + size[0] * scale <= layout.centerX + layout.width / 2);
+      assert.ok(y >= layout.top && y + size[1] * scale <= layout.top + layout.height);
+    }
+  }
+  assert.equal(board.Pages.at(-1).HasContent, false);
+});
+
+test('Harmony includes nib width and transformed paper-external content in the same 16-DIP expansion as Windows', () => {
+  const board = opened();
+  const page = board.Current;
+  page.SlideSize = [100, 80];
+  page.Images = [{ ...page.Images[0], IsPageBackground: undefined, Width: 10, Height: 20, Transform: [1, 0, 0, 1, 106, 72] }];
+  page.Document.clear();
+  page.Document.add(stroke(16, 2, 9, 8, 12));
+  page.Document.add(stroke(2, 18, 12, 20, 14));
+  const bounds = boardDocumentBounds(page);
+  assert.deepEqual(bounds, [-22, -15, 132, 108]);
+  const fit = fitBoardViewport(bounds, boardViewport(320, 660, false, 1));
+  almost(fit[4] - 22 * fit[0], boardViewport(320, 660, false, 1).centerX - (132 + 22) * fit[0] / 2);
+  assert.deepEqual(boardPdfPageSize(bounds), { width: 115.5, height: 92.25 });
+});
+
+test('Harmony bounds raster and PDF output for very large boards, with the existing viewport fallback for ordinary boards', () => {
+  const regular = new BoardDocument().Current;
+  assert.deepEqual(boardDocumentBounds(regular), [0, 0, 1920, 1080]);
+  regular.Viewport = [430, 715];
+  regular.ViewTransform = [4, 0, 0, 4, -100, -250];
+  assert.deepEqual(boardDocumentBounds(regular), [0, 0, 430, 715]);
+  regular.Document.add(stroke(2, -10, 100, 100, 200));
+  assert.equal(boardDocumentBounds(regular)[2] - boardDocumentBounds(regular)[0], 430);
+  regular.SlideSize = [100000, 100000];
+  regular.Document.add(stroke(3, -100000000, -50000, 100000000, 50000));
+  const raster = boardPageRaster(regular, 100_000);
+  assert.equal(raster.Width, 2048);
+  assert.ok(raster.Height >= 1 && raster.Height * raster.Width <= 2048 ** 2);
+  assert.equal(boardPdfPageSize(raster.Bounds).width, 14400);
+  assert.ok(raster.Bounds[0] < -100000000 && raster.Bounds[2] > 100000000);
+});
+
+test('Harmony whole-page visuals place the marked background below other assets and ordered foreground ink', () => {
+  const page = opened().Current;
+  const bottom = page.Images[0];
+  page.Images = [{ ...bottom, Id: 'poster', IsPageBackground: undefined, LayerOrder: 3 }, bottom];
+  page.Document.Strokes[0].LayerOrder = 2;
+  const top = stroke(4, 10, 25, 145, 162);
+  top.LayerOrder = 4;
+  page.Document.add(top);
+  const order = boardPageDrawItems(page);
+  assert.equal(order[0].Asset, bottom);
+  assert.equal(order[1].Stroke, page.Document.Strokes[0]);
+  assert.equal(order[2].Asset.Id, 'poster');
+  assert.equal(order[3].Stroke, top);
+  assert.equal(order[2].Asset.IsPageBackground, undefined);
+});
+
+const fixtureJpeg = '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAACAAIDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAf/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFAEBAAAAAAAAAAAAAAAAAAAAAP/EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAMAwEAAhEDEQA/AL+AD//Z';
+const featuresCapture = new URL('../harmony/features/src/main/ets/board/BoardCapture.ts', import.meta.url).href;
+const featuresBoard = new URL('../harmony/features/src/main/ets/board/BoardDocument.ts', import.meta.url).href;
+const formulaModule = new URL('../harmony/core/src/main/ets/assistant/FormulaLayout.ts', import.meta.url).href;
+const coreShim = new URL('./node/core-shim.ts', import.meta.url).href;
+
+class TestCanvas {
+  constructor(width, height, unit) {
+    this.width = width;
+    this.height = height;
+    this.initialSize = [width, height, unit];
+    this.calls = [];
+    globalThis.HarmonyBoardRaster.canvases.push(this);
+  }
+  getContext() {
+    const canvas = this;
+    const ctx = { getPixelMap: (x, y, width, height) => ({ width, height, release: () => canvas.calls.push(['release-pixels']) }) };
+    return new Proxy(ctx, {
+      get: (target, key) => target[key] ?? ((...args) => canvas.calls.push([key, ...args])),
+      set: (target, key, value) => { canvas.calls.push(['set', key, value]); target[key] = value; return true; }
+    });
+  }
+}
+
+test('Harmony native export entry points render distinct pages, preserve media boxes and release each raster', async () => {
+  const previousCanvas = globalThis.OffscreenCanvas;
+  const previousState = globalThis.HarmonyBoardRaster;
+  const renderer = await loadAdapter(new URL('../harmony/platform/src/main/ets/rendering/CanvasInkRenderer.ets', import.meta.url), {});
+  const formula = await loadAdapter(new URL('../harmony/controls/src/main/ets/FormulaPainter.ets', import.meta.url), {
+    '@inkcanvas/core': `export { FormulaMarkKind } from '${formulaModule}';`
+  });
+  const state = { canvases: [], parts: [], packed: [], events: [], ...renderer, ...formula };
+  globalThis.OffscreenCanvas = TestCanvas;
+  globalThis.HarmonyBoardRaster = state;
+  try {
+    const { renderBoardPagePng, writeBoardDocumentPdf } = await loadAdapter(
+      new URL('../harmony/entry/src/main/ets/pages/BoardVisualExport.ets', import.meta.url), {
+        '@kit.ArkUI': 'export const LengthMetricsUnit = { PX: "px" };',
+        '@kit.ImageKit': `const s = globalThis.HarmonyBoardRaster;
+          export const image = {
+            createImageSource: bytes => ({ getImageInfo: async () => ({ size: { width: 2, height: 2 } }),
+              createPixelMap: async () => ({ tag: 'bitmap', byteLength: bytes.byteLength, release: () => s.events.push('bitmap-release') }),
+              release: () => s.events.push('source-release') }),
+            createImagePacker: () => ({ packToData: async (pixels, options) => {
+              s.packed.push([pixels.width, pixels.height, options.format]);
+              return Uint8Array.from(Buffer.from('${fixtureJpeg}', 'base64')).buffer;
+            }, release: () => s.events.push('packer-release') })
+          };`,
+        '@kit.CoreFileKit': `const s = globalThis.HarmonyBoardRaster;
+          export const fileIo = { OpenMode: { CREATE: 1, WRITE_ONLY: 2, TRUNC: 4 },
+            openSync: () => ({ fd: 4 }), closeSync: () => s.events.push('close'), fsyncSync: () => s.events.push('fsync'),
+            writeSync: (_fd, bytes) => { s.parts.push(Buffer.from(bytes)); return bytes.byteLength; } };`,
+        '@inkcanvas/features': `export { boardPageDrawItems, boardPageRaster } from '${featuresCapture}';
+          export { BoardBackground } from '${featuresBoard}';`,
+        '@inkcanvas/core': `export * from '${coreShim}'; export { formulaPreview, layoutFormula } from '${formulaModule}';
+          export const t = key => key;`,
+        '@inkcanvas/platform': 'export const CanvasInkRenderer = globalThis.HarmonyBoardRaster.CanvasInkRenderer;',
+        '@inkcanvas/controls': 'export const paintFormulaBox = globalThis.HarmonyBoardRaster.paintFormulaBox;'
+      });
+    const board = opened();
+    const pages = board.Pages.map(page => ({ page, paper: '#FFFFFFFF', pattern: BoardBackground.White, spacing: 40 }));
+    assert.ok(await writeBoardDocumentPdf('sandbox.pdf', pages, false, () => true));
+    const pdf = Buffer.concat(state.parts).toString('latin1');
+    assert.deepEqual([...pdf.matchAll(/\/MediaBox \[0 0 (\S+) (\S+)\]/g)].map(match => match.slice(1).map(Number)),
+      slidesFixture.slides.map(({ size }) => size.map(value => value * .75)));
+    assert.match(pdf, /\/Count 3/);
+    assert.ok(pdf.endsWith('%%EOF\n'));
+    assert.deepEqual(state.packed, board.Pages.map(page => {
+      const raster = boardPageRaster(page);
+      return [raster.Width, raster.Height, 'image/jpeg'];
+    }));
+    const portrait = state.canvases[1];
+    const first = state.canvases[0];
+    assert.equal(first.calls.filter(([op]) => op === 'drawImage').length, 1);
+    assert.ok(first.calls.findIndex(([op]) => op === 'drawImage') < first.calls.findIndex(([op]) => op === 'fill'));
+    assert.deepEqual(state.canvases[2].calls.filter(([op]) => op === 'drawImage' || op === 'fill'), []);
+    assert.ok(state.canvases.every(canvas => canvas.width === 1 && canvas.height === 1));
+    assert.equal(portrait.initialSize[2], 'px');
+    assert.deepEqual(state.events.slice(-2), ['fsync', 'close']);
+    await renderBoardPagePng(pages[1], false, () => true);
+    assert.equal(state.packed.at(-1)[2], 'image/png');
+    const before = state.packed.length;
+    assert.equal(await writeBoardDocumentPdf('abandoned.pdf', pages, false, () => false), false);
+    assert.equal(state.packed.length, before);
+    assert.equal(state.events.at(-1), 'close');
+  } finally {
+    globalThis.OffscreenCanvas = previousCanvas;
+    globalThis.HarmonyBoardRaster = previousState;
+  }
+});
+
+test('Harmony export commands stage and clean PDFs and never publish a cancelled or failed file', async () => {
+  const index = readFileSync(new URL('../harmony/entry/src/main/ets/pages/Index.ets', import.meta.url), 'utf8');
+  const code = ['boardVisualPage', 'boardVisualPages', 'exportBoardVisual'].map(name => {
+    const from = index.search(new RegExp(`^  private (async )?${name}\\(`, 'm'));
+    return index.slice(from, index.indexOf('\n  }', from) + 4);
+  }).join('\n');
+  const cls = stripTypeScriptTypes(`class Tool {\n${code}\n}`);
+  const calls = [];
+  const board = opened();
+  let outcome = 'write';
+  const args = { util: { generateRandomUUID: () => 'temporary' }, boardPaper: () => BoardBackground.White,
+    picker: { DocumentViewPicker: class { async save(opts) { calls.push(opts.newFileNames[0]); return outcome === 'cancel-picker' ? [] : ['picked']; } } },
+    writeBoardDocumentPdf: async (_path, pages, _smooth, active) => {
+      assert.ok(active());
+      calls.push(['PDF', ...pages.map(page => page.page.SlideId)]);
+      if (outcome === 'fail') throw new Error('raster failed');
+      return outcome !== 'cancel-render';
+    }, renderBoardPagePng: async page => { calls.push(['PNG', page.page.SlideId]); return new Uint8Array([1]); },
+    copyDocumentFile: async (_path, target) => { calls.push(['copy', target]); },
+    writeDocumentBytes: async (target, bytes) => { calls.push(['write', target, bytes.length]); },
+    promptAction: { showToast: toast => calls.push(toast.message) }, t: key => key };
+  const Tool = new Function(...Object.keys(args), cls + '\nreturn Tool;')(...Object.values(args));
+  const host = Object.assign(new Tool(), { boardOpen: true, board, mainBoard: board, sideBoard: null,
+    storage: { fullPathPublic: name => '/temp/' + name, delete: name => calls.push(['delete', name]) },
+    writingInProgress: () => false, controller: { FlushTouchLift() {} }, boardBackgroundColor: () => '#FFFFFFFF', incomingChanged() {} });
+  await host.exportBoardVisual(true);
+  assert.deepEqual(calls.splice(0), [['PDF', ...slidesFixture.slides.map(page => page.id)], 'board.pdf', ['copy', 'picked'],
+    'app.board.saved', ['delete', 'board-export-temporary.tmp']]);
+  for (outcome of ['cancel-picker', 'cancel-render', 'fail']) {
+    await host.exportBoardVisual(true);
+    assert.equal(calls.some(entry => Array.isArray(entry) && entry[0] === 'copy'), false);
+    assert.deepEqual(calls.pop(), ['delete', 'board-export-temporary.tmp']);
+    assert.equal(host.boardFileBusy, false);
+    calls.length = 0;
+  }
+  outcome = 'write';
+  board.navigate(1);
+  await host.exportBoardVisual(false);
+  assert.deepEqual(calls, [['PNG', slidesFixture.slides[1].id], 'board-page-2.png', ['write', 'picked', 1], 'app.board.saved']);
+});
