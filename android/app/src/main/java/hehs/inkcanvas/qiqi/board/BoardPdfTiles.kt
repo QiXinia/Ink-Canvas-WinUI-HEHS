@@ -11,15 +11,13 @@ import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.util.LruCache
 import java.util.concurrent.Executors
-import kotlin.math.ceil
-import kotlin.math.floor
 import kotlin.math.hypot
 
 /** Higher-resolution PDF tiles are drawn over the same image geometry as its embedded preview. */
 internal class BoardPdfTiles(private val invalidate: () -> Unit) {
     private data class Key(val reference: BoardPdfReference, val width: Int, val height: Int, val x: Int, val y: Int) {
-        val tileWidth get() = minOf(EDGE, width - x)
-        val tileHeight get() = minOf(EDGE, height - y)
+        val tileWidth get() = minOf(BOARD_PDF_TILE_EDGE, width - x)
+        val tileHeight get() = minOf(BOARD_PDF_TILE_EDGE, height - y)
 
         fun destination(rect: Box) = Box(
             rect.left + rect.width * x / width, rect.top + rect.height * y / height,
@@ -28,15 +26,17 @@ internal class BoardPdfTiles(private val invalidate: () -> Unit) {
     }
 
     private val main = Handler(Looper.getMainLooper())
-    private val textures = object : LruCache<Key, Bitmap>(FRAME_TILES * EDGE * EDGE * 4) {
-        override fun sizeOf(key: Key, value: Bitmap) = value.allocationByteCount
-    }
+    private val textures = LruCache<Key, Bitmap>(FRAME_TILES)
     private val requested = LinkedHashMap<Key, BoardPdfSource>()
     private val unavailable = LruCache<BoardPdfReference, Boolean>(48)
     private var running = false
     private var generation = 0L
+    private var remainingSources = 1
 
-    fun begin() = requested.clear()
+    fun begin(sourceCount: Int) {
+        requested.clear()
+        remainingSources = sourceCount
+    }
 
     fun end() {
         if (running) return
@@ -55,7 +55,10 @@ internal class BoardPdfTiles(private val invalidate: () -> Unit) {
                 if (generation == expected) {
                     if (output == null) unavailable.put(source.reference, true)
                     else for ((key, bitmap) in output) {
-                        if (key in requested) textures.put(key, bitmap) else bitmap.recycle()
+                        // Keep completed neighboring zoom levels while that PDF remains visible.
+                        if (key in requested || textures.size() < FRAME_TILES &&
+                            requested.keys.any { it.reference == key.reference }) textures.put(key, bitmap)
+                        else bitmap.recycle()
                     }
                     invalidate()
                 } else output?.values?.forEach(Bitmap::recycle)
@@ -74,23 +77,24 @@ internal class BoardPdfTiles(private val invalidate: () -> Unit) {
     /** Returns false while the existing image preview suffices or no new tile is ready. */
     fun draw(canvas: Canvas, source: BoardPdfSource, preview: Bitmap, rect: Box, view: Affine,
              visibleLocal: Box, paint: Paint): Boolean {
-        if (unavailable.get(source.reference) != null || requested.size >= FRAME_TILES) return false
-        val pixelsWide = rect.width * hypot(view.a, view.b)
-        val pixelsHigh = rect.height * hypot(view.c, view.d)
-        if (!pixelsWide.isFinite() || !pixelsHigh.isFinite() || pixelsWide <= 0f || pixelsHigh <= 0f ||
-            (pixelsWide <= preview.width && pixelsHigh <= preview.height)) return false
-        val width = bucket(pixelsWide)
-        val height = bucket(pixelsHigh)
         val left = ((visibleLocal.left - rect.left) / rect.width).coerceIn(0f, 1f)
         val top = ((visibleLocal.top - rect.top) / rect.height).coerceIn(0f, 1f)
         val right = ((visibleLocal.right - rect.left) / rect.width).coerceIn(0f, 1f)
         val bottom = ((visibleLocal.bottom - rect.top) / rect.height).coerceIn(0f, 1f)
         if (left >= right || top >= bottom) return false
+        val share = remainingSources.coerceAtLeast(1)
+        remainingSources--
+        if (unavailable.get(source.reference) != null) return false
+        val pixelsWide = rect.width * hypot(view.a, view.b)
+        val pixelsHigh = rect.height * hypot(view.c, view.d)
+        if (pixelsWide <= preview.width && pixelsHigh <= preview.height) return false
+        val capacity = ((FRAME_TILES - requested.size) + share - 1) / share
+        val grid = planBoardPdfTiles(pixelsWide, pixelsHigh, Box(left, top, right, bottom), capacity) ?: return false
+        if (grid.width <= preview.width && grid.height <= preview.height) return false
         val ready = ArrayList<Pair<Key, Bitmap>>()
-        for (y in tileStart(top, height) until ceil(bottom * height).toInt() step EDGE) {
-            for (x in tileStart(left, width) until ceil(right * width).toInt() step EDGE) {
-                if (requested.size >= FRAME_TILES) break
-                val key = Key(source.reference, width, height, x, y)
+        for (row in grid.rows) {
+            for (column in grid.columns) {
+                val key = Key(source.reference, grid.width, grid.height, column * BOARD_PDF_TILE_EDGE, row * BOARD_PDF_TILE_EDGE)
                 requested.putIfAbsent(key, source)
                 textures.get(key)?.let { ready.add(key to it) }
             }
@@ -135,16 +139,7 @@ internal class BoardPdfTiles(private val invalidate: () -> Unit) {
         }
     }
 
-    private fun bucket(size: Float): Int {
-        var value = 1
-        while (value < size && value < 65_536) value *= 2
-        return value
-    }
-
-    private fun tileStart(fraction: Float, pixels: Int) = floor(fraction * pixels / EDGE).toInt() * EDGE
-
     companion object {
-        private const val EDGE = 512
         private const val FRAME_TILES = 16
         private val executor = Executors.newSingleThreadExecutor()
     }

@@ -57,9 +57,12 @@ internal class BoardRenderer(onPdfTile: (() -> Unit)? = null) {
              preview: SmartScriptPreview.Frame? = null, boardClip: Box? = null, rasterInk: Set<String> = emptySet()) {
         val saved = canvas.save()
         val tiles = pdfTiles.takeIf { boardClip == null }
-        tiles?.begin()
         if (!transparentPaper) canvas.drawColor(color(page.paper))
         val viewport = boardClip ?: Box(0f, 0f, canvas.width.toFloat(), canvas.height.toFloat()).transformed(matrix.inverse())
+        if (tiles != null) tiles.begin(page.ordered.count { item ->
+            if (item !is BoardObject || item.pdfSource == null || item.opacity <= 0f) false
+            else (if (item.id in selected) item.bounds.transformed(delta) else item.bounds).intersects(viewport)
+        })
         canvas.concat(matrix.androidMatrix())
         if (!transparentPaper) pattern(canvas, page, viewport, matrix.scale)
         var formulaPaper: Int? = color(page.paper)
