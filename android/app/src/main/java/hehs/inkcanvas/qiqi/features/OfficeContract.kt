@@ -86,6 +86,7 @@ internal object OfficeContract {
         "closeScan",
         "pdfInk",
         "stripPdfInk",
+        "takeBoardPdfPage",
         "status",
         "take",
         "clearResult",

@@ -501,6 +501,8 @@
         if (!bytes || length !== bytes.length) throw new Error('PDF 数据传输不完整');
         if (operation === 'read') return pdfEditableInk.read(bytes);
         if (operation === 'readPages') return pdfEditableInk.read(bytes, true);
+        if (operation === 'prepareBoardPages') return pdfEditableInk.prepareBoardPages(bytes, indices);
+        if (operation === 'validateBoardPage') return pdfEditableInk.validateBoardPage(bytes);
         if (operation === 'prepareStamps') return pdfEditableInk.prepareStamps(bytes, indices);
         if (operation === 'preparePlan') return pdfEditableInk.preparePlan(bytes, indices);
         if (operation === 'preparePlanMargins') return pdfEditableInk.preparePlan(bytes, indices, true);
@@ -511,6 +513,9 @@
       });
     },
     stripPdfInk(indices) { return start(() => pdfEditableInk.strip(indices)); },
+    takeBoardPdfPage(index, maxBytes, turns = 0) {
+      return start(() => pdfEditableInk.takeBoardPage(index, maxBytes, turns));
+    },
     status(id) { return id === request ? (result.startsWith('ok:') ? 'ok' : result) : 'error'; },
     take(id, first, length) { return id === request ? result.slice(3 + first, 3 + first + length) : ''; },
     clearResult() { result = ''; },

@@ -458,7 +458,196 @@
     return toBase64(result);
   }
 
-  function reset() { pending = metadata = stampSource = null; }
+  // A board resource is a fresh, passive, single visual page. Never copy an original
+  // document or its page tree, annotation dictionary, name tree or source metadata.
+  const boardPageLimit = 24 * 1024 * 1024;
+  const allowedPageKeys = new Set(['Type', 'Parent', 'MediaBox', 'CropBox', 'Rotate', 'UserUnit',
+    'Group', 'Contents', 'Resources']);
+  const allowedFilters = new Set(['FlateDecode', 'LZWDecode', 'ASCIIHexDecode', 'ASCII85Decode',
+    'RunLengthDecode', 'CCITTFaxDecode', 'DCTDecode', 'JPXDecode']);
+  const activeKeys = new Set(['A', 'AA', 'OpenAction', 'Annots', 'JS', 'JavaScript', 'URI', 'Launch',
+    'AcroForm', 'XFA', 'AF', 'EF', 'EmbeddedFiles', 'Filespec', 'F', 'FFilter', 'FDecodeParms', 'Ref',
+    'OPI', 'Alternates', 'OC', 'OCProperties', 'Properties', 'Metadata', 'Movie', 'Sound', 'RichMedia',
+    '3D', 'Names', 'PieceInfo', 'Next', 'SubmitForm', 'ImportData']);
+  const activeTypes = new Set(['Page', 'Pages', 'Catalog', 'Annot', 'Action', 'Filespec', 'EmbeddedFile',
+    'Metadata', 'PS', 'ObjStm', 'XRef', 'OCG', 'OCMD']);
+  let boardSession = null;
+  let boardRevision = 0;
+  const boardFailure = reason => ({ ok: false, reason });
+  const boardName = value => value instanceof PDFName ? value.decodeText() : '';
+  const boardHasOnly = (dict, keys) => dict instanceof PDFDict &&
+    dict.keys().every(key => keys.has(boardName(key)));
 
-  globalThis.pdfEditableInk = { read, strip, stage, write, prepareStamps, preparePlan, stamp, reset };
+  function validBoardFilter(value) {
+    if (value === undefined || value === PDFLib.PDFNull) return true;
+    if (value instanceof PDFName) return allowedFilters.has(boardName(value));
+    if (!(value instanceof PDFArray) || value.size() > 8) return false;
+    for (let i = 0; i < value.size(); i++) if (!allowedFilters.has(boardName(value.lookup(i)))) return false;
+    return true;
+  }
+
+  function checkBoardGraphics(context, roots, limit) {
+    const stack = roots.map(value => [value, 0]);
+    const seen = new Set();
+    let edgeCount = 0, encodedBytes = 0;
+    while (stack.length) {
+      const [raw, depth] = stack.pop();
+      if (!raw || raw instanceof PDFInvalidObject || depth > 64 || seen.size > 40000) throw planError();
+      if (seen.has(raw)) continue;
+      seen.add(raw);
+      if (raw instanceof PDFRef) {
+        stack.push([context.lookup(raw), depth + 1]);
+      } else if (raw instanceof PDFArray) {
+        if ((edgeCount += raw.size()) > 100000) throw planError();
+        for (let i = 0; i < raw.size(); i++) stack.push([raw.get(i), depth + 1]);
+      } else if (raw instanceof PDFStream || raw instanceof PDFDict) {
+        const dict = raw instanceof PDFStream ? raw.dict : raw;
+        if (raw instanceof PDFStream && ((encodedBytes += raw.getContentsSize()) > limit ||
+            !validBoardFilter(dict.lookup(name('Filter'))))) throw planError();
+        if (activeTypes.has(boardName(dict.lookup(name('Type')))) ||
+            activeTypes.has(boardName(dict.lookup(name('Subtype'))))) throw planError();
+        const fields = dict.entries();
+        if ((edgeCount += fields.length) > 100000) throw planError();
+        for (const [key, item] of fields) {
+          if (activeKeys.has(boardName(key))) throw planError();
+          stack.push([item, depth + 1]);
+        }
+      }
+    }
+    return seen;
+  }
+
+  function boardAppearance(page, limit) {
+    const { node } = page, context = node.context;
+    const annots = node.lookup(name('Annots'));
+    if ((node.has(name('Annots')) && (!(annots instanceof PDFArray) || annots.size())) ||
+        node.has(name('AA')) || node.has(name('AF')) || node.has(name('OC'))) throw planError();
+    function box(key) {
+      const value = context.lookup(node.getInheritableAttribute(name(key)));
+      if (!value && key !== 'MediaBox') return null;
+      if (!(value instanceof PDFArray) || value.size() !== 4) throw planError();
+      const coords = [0, 1, 2, 3].map(i => value.lookup(i, PDFNumber).asNumber());
+      if (!coords.every(Number.isFinite) || coords[2] <= coords[0] || coords[3] <= coords[1]) throw planError();
+      return coords;
+    }
+    const media = box('MediaBox');
+    for (const key of ['CropBox', 'BleedBox', 'TrimBox', 'ArtBox']) {
+      const crop = box(key);
+      if (crop && crop.some((v, i) => v !== media[i])) throw planError();
+    }
+    const angle = page.getRotation().angle;
+    const unit = node.has(name('UserUnit')) ? node.lookup(name('UserUnit'), PDFNumber).asNumber() : 1;
+    if (!Number.isSafeInteger(angle) || angle % 90 || !Number.isFinite(unit) || unit <= 0 || unit > 75000)
+      throw planError();
+    const items = new Map();
+    for (const key of ['Resources', 'Contents', 'Group']) {
+      const value = key === 'Resources' ? node.getInheritableAttribute(name(key)) : node.get(name(key));
+      if (value !== undefined) items.set(key, value);
+    }
+    const seen = checkBoardGraphics(context, Array.from(items.values()), limit);
+    return { media, angle, unit, items, seen };
+  }
+
+  // PDFsharp may add its own small XMP packet. Never decompress or resolve external entities.
+  function passiveXmp(stream) {
+    if (!(stream instanceof PDFRawStream) || !boardHasOnly(stream.dict, new Set(['Type', 'Subtype', 'Length'])) ||
+        boardName(stream.dict.lookup(name('Type'))) !== 'Metadata' ||
+        boardName(stream.dict.lookup(name('Subtype'))) !== 'XML' ||
+        !stream.getContentsSize() || stream.getContentsSize() > 65536) return false;
+    const xml = new TextDecoder('utf-8', { fatal: true }).decode(stream.getContents());
+    if (/\0|<!DOCTYPE|<!ENTITY|<\?xml-stylesheet/i.test(xml) || !/<(?:[\w.-]+:)?xmpmeta[\s>]/i.test(xml)) return false;
+    return typeof DOMParser !== 'function' ||
+      !new DOMParser().parseFromString(xml, 'application/xml').querySelector('parsererror');
+  }
+
+  function verifyBoardSource(document, pages, limit) {
+    const { context, catalog } = document;
+    if (document.isEncrypted || context.trailerInfo.Encrypt || pages.length !== 1 ||
+        !boardHasOnly(catalog, new Set(['Type', 'Pages', 'Version', 'PageLayout', 'PageMode', 'Metadata'])) ||
+        !boardHasOnly(pages[0].node, allowedPageKeys)) throw planError();
+    const tree = catalog.Pages();
+    if (!boardHasOnly(tree, new Set(['Type', 'Count', 'Kids'])) || tree.Count().asNumber() !== 1 ||
+        tree.Kids().size() !== 1 || tree.Kids().get(0) !== pages[0].ref) throw planError();
+    const kept = boardAppearance(pages[0], limit).seen;
+    kept.add(catalog);
+    kept.add(tree);
+    kept.add(pages[0].node);
+    if (catalog.has(name('Metadata'))) {
+      const metadata = catalog.lookup(name('Metadata'));
+      if (!passiveXmp(metadata)) throw planError();
+      kept.add(metadata);
+    }
+    if (context.trailerInfo.Info) {
+      const info = context.lookup(context.trailerInfo.Info);
+      if (!boardHasOnly(info, new Set(['Creator', 'Producer', 'ModDate', 'CreationDate'])) ||
+          info.values().some(value => !(value instanceof PDFString || value instanceof PDFHexString))) throw planError();
+      kept.add(info);
+    }
+    // Reject detached streams too. An attachment in an ICINK can have a correct hash
+    // while still containing unreferenced material or a second, hidden page.
+    for (const [, obj] of context.enumerateIndirectObjects()) if (!kept.has(obj)) throw planError();
+  }
+
+  function resetBoardPages() {
+    boardSession = null;
+    boardRevision++;
+  }
+
+  async function prepareBoardPages(bytes, indices) {
+    resetBoardPages();
+    const version = boardRevision;
+    if (!bytes?.length || bytes.length > maxBytes || !Array.isArray(indices) ||
+        !indices.length || indices.length > maxPlanPages || indices.some(i => !Number.isInteger(i) || i < 0)) {
+      return boardFailure('invalid-input');
+    }
+    try {
+      const document = await loadForStamp(bytes);
+      if (document.isEncrypted || document.context.trailerInfo.Encrypt || document.catalog.has(name('OCProperties')))
+        return boardFailure('protected');
+      const pages = sourcePages(document);
+      if (indices.some(i => i >= pages.length)) return boardFailure('page-index');
+      if (version !== boardRevision) return boardFailure('cancelled');
+      boardSession = { document, pages, indices: new Set(indices) };
+      return { ok: true, count: pages.length };
+    } catch (_) { return boardFailure('unsupported'); }
+  }
+
+  async function validateBoardPage(bytes) {
+    if (!bytes?.length || bytes.length > boardPageLimit || bytes[0] !== 37 || bytes[1] !== 80 ||
+        bytes[2] !== 68 || bytes[3] !== 70 || bytes[4] !== 45) return boardFailure('invalid-input');
+    try {
+      const document = await PDFDocument.load(bytes, { updateMetadata: false, throwOnInvalidObject: true });
+      verifyBoardSource(document, sourcePages(document), boardPageLimit);
+      return { ok: true };
+    } catch (_) { return boardFailure('non-passive'); }
+  }
+
+  async function takeBoardPage(index, maxLength, turns = 0) {
+    const session = boardSession;
+    if (!session?.indices.has(index) || !Number.isSafeInteger(maxLength) || maxLength < 1 ||
+        !Number.isInteger(turns) || turns < 0 || turns > 3) return boardFailure('invalid-request');
+    const limit = Math.min(maxLength, boardPageLimit);
+    try {
+      const { media, angle, unit, items } = boardAppearance(session.pages[index], limit);
+      const output = await PDFDocument.create({ updateMetadata: false });
+      const page = output.addPage([media[2] - media[0], media[3] - media[1]]);
+      const context = output.context;
+      const copier = PDFLib.PDFObjectCopier.for(session.document.context, context);
+      page.node.set(name('MediaBox'), context.obj(media));
+      page.node.set(name('Rotate'), PDFNumber.of(((angle % 360 + 360) + turns * 90) % 360));
+      if (unit !== 1) page.node.set(name('UserUnit'), PDFNumber.of(unit));
+      for (const [key, value] of items) page.node.set(name(key), copier.copy(value));
+      if (session !== boardSession) return boardFailure('cancelled');
+      const bytes = await output.save({ updateFieldAppearances: false, useObjectStreams: false });
+      if (!bytes.length || bytes.length > limit) return boardFailure('too-large');
+      if (!(await validateBoardPage(bytes)).ok) return boardFailure('non-passive');
+      if (session !== boardSession) return boardFailure('cancelled');
+      return { ok: true, base64: toBase64(bytes), length: bytes.length };
+    } catch (_) { return boardFailure('unsupported'); }
+  }
+
+  function reset() { pending = metadata = stampSource = null; resetBoardPages(); }
+
+  globalThis.pdfEditableInk = { read, strip, stage, write, prepareStamps, preparePlan, stamp,
+    prepareBoardPages, validateBoardPage, takeBoardPage, reset };
 })();

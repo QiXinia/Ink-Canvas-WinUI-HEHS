@@ -19,6 +19,20 @@ test('accept the fixed ArkWeb and WebView probes and platform argument encodings
   assert.deepEqual(parseCall('courseware.findText(' + JSON.stringify(literal) + ',0,1)').args, [literal, 0, 1]);
 });
 
+test('board PDF operations accept only bounded page lists, budgets and clockwise quarter turns', () => {
+  for (const valid of [
+    "courseware.pdfInk('prepareBoardPages',[0,1999])", 'courseware.pdfInk("validateBoardPage",[])',
+    'courseware.takeBoardPdfPage(0,25165824)', 'courseware.takeBoardPdfPage(1999,12640,3)'
+  ]) assert.ok(parseCall(valid).method);
+  for (const invalid of [
+    "courseware.pdfInk('prepareBoardPages',[])", "courseware.pdfInk('prepareBoardPages',[2000])",
+    'courseware.pdfInk("validateBoardPage",[1])', 'courseware.takeBoardPdfPage(-1,10)',
+    'courseware.takeBoardPdfPage(2000,20)', 'courseware.takeBoardPdfPage(0,25165825)',
+    'courseware.takeBoardPdfPage(1,0)', 'courseware.takeBoardPdfPage(1,1000,4)',
+    'courseware.takeBoardPdfPage(0,512,"1")'
+  ]) assert.throws(() => parseCall(invalid));
+});
+
 test('reject other expressions, chained calls, unknown methods and out-of-contract payloads', () => {
   for (const invalid of [
     null, {}, [], '', 'window.location', '!!window.courseware || true', 'courseware.__proto__()',

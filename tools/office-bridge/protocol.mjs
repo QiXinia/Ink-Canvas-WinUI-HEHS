@@ -19,7 +19,13 @@ const checks = new Map([
   ['fingerprints', a => a.length === 2 && index(a[0]) && uint(a[1], 10)],
   ['paragraphs', a => a.length === 1 && uint(a[0])],
   ['replaceParagraph', a => a.length === 3 && uint(a[0]) && typeof a[1] === 'string' && a[1].length <= 24000 && index(a[2])],
-  ['pdfInk', a => a.length === 1 && ['read', 'readPages'].includes(a[0])],
+  ['pdfInk', a => a.length === 1 && ['read', 'readPages'].includes(a[0]) ||
+    a.length === 2 && Array.isArray(a[1]) && (
+      a[0] === 'prepareBoardPages' && a[1].length > 0 && a[1].length <= contract.pdf.maxPages &&
+        a[1].every(i => uint(i, contract.pdf.maxPages - 1)) ||
+      a[0] === 'validateBoardPage' && !a[1].length)],
+  ['takeBoardPdfPage', a => (a.length === 2 || a.length === 3 && uint(a[2], 3)) &&
+    uint(a[0], contract.pdf.maxPages - 1) && uint(a[1], 24 * 1024 * 1024) && a[1] > 0],
   ['stripPdfInk', a => a.length === 1 && shortList(a[0])],
   ['status', a => a.length === 1 && uint(a[0])],
   ['take', a => a.length === 3 && uint(a[0]) && uint(a[1], 132 * 1024 * 1024) && uint(a[2], contract.chunkBytes)]

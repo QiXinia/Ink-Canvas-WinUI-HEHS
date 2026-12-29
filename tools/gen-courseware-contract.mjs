@@ -73,13 +73,16 @@ if (check) {
   const harmony = JSON.parse(read('harmony/entry/src/main/module.json5').replace(/^\s*\/\/.*$/gm, '')).module;
   const entry = harmony.abilities.find(item => item.name === harmony.mainElement);
   const routes = entry.skills.find(item => item.actions.includes('ohos.want.action.viewData'))?.uris;
-  assert.deepEqual(routes, Object.values(source.fileOpenTypes).map(type => ({ scheme: 'file', type, linkFeature: 'FileOpen' })),
+  // ENB is handled by the native board importer and never sent to the Office renderer.
+  const boardTypes = ['hehs.inkcanvas.qiqi.enb', 'application/vnd.inkcanvas.enb', 'application/x-enb'];
+  const fileTypes = [...Object.values(source.fileOpenTypes), ...boardTypes];
+  assert.deepEqual(routes, fileTypes.map(type => ({ scheme: 'file', type, linkFeature: 'FileOpen' })),
     'HarmonyOS FileOpen routes must match supported document types');
   const filters = read('android/app/src/main/AndroidManifest.xml').match(/<intent-filter>[\s\S]*?<\/intent-filter>/g);
   for (const action of ['VIEW', 'SEND']) {
     const filter = filters.find(value => value.includes('android.intent.action.' + action + '"'));
     assert(filter?.includes('android.intent.category.DEFAULT'), 'Missing default Android ' + action + ' route');
-    for (const type of new Set(Object.values(mimeTypes))) {
+    for (const type of new Set([...Object.values(mimeTypes), ...boardTypes.filter(value => value.includes('/'))])) {
       assert(filter.includes('android:mimeType="' + type + '"'), 'Missing ' + type + ' in Android ' + action);
     }
   }
