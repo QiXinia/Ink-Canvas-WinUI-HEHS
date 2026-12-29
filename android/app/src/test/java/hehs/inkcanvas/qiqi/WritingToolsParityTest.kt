@@ -61,6 +61,37 @@ class WritingToolsParityTest {
         }
     }
 
+    @Test fun speedOptionIsSharedBySettingsAndAreaEraserAndKeepsTheStoredDiameter() {
+        val activity = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val host = activity.get()
+        try {
+            val label = host.str("settings.writing.speedEraser.title")
+            fun toggle() = views().filterIsInstance<Switch>().single { it.text == label }
+            host.board.eraseWholeStroke = false
+            host.board.eraserWidth = 112.5f
+            host.menus.settings()
+            tap(host.str("settings.nav.writing"))
+            assertFalse(toggle().isChecked)
+            assertTrue(toggle().performClick())
+            assertTrue(host.board.speedEraser)
+            assertTrue(host.preferences.getBoolean("speedEraser", false))
+            host.board.speedEraser = false
+            host.menus.restorePreferences()
+            assertTrue(host.board.speedEraser)
+            host.menus.eraser()
+            assertTrue(toggle().isChecked)
+            assertTrue(toggle().performClick())
+            assertFalse(host.board.speedEraser)
+            assertEquals(112.5f, host.board.eraserWidth, 0f)
+            host.board.eraseWholeStroke = true
+            host.menus.eraser()
+            assertFalse(views().filterIsInstance<Switch>().any { it.text == label })
+        } finally {
+            ShadowDialog.getLatestDialog()?.dismiss()
+            activity.pause().stop().destroy()
+        }
+    }
+
     @Test fun readerKeepsItsLegacyDiameterAndRetainsFractionalPresets() {
         val context = RuntimeEnvironment.getApplication()
         val prefs = context.getSharedPreferences("reader-ink-tools", Context.MODE_PRIVATE)

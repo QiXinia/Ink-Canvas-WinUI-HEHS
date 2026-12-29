@@ -85,6 +85,7 @@ internal class BoardMenus(internal val host: MainActivity) {
         board.requireFullRegionSelection = prefs.getBoolean("requireFullRegionSelection", true)
         board.eraseWholeStroke = prefs.getBoolean("whole", board.eraseWholeStroke)
         board.eraseLasso = prefs.getBoolean("lassoErase", false)
+        board.speedEraser = prefs.getBoolean("speedEraser", false)
         board.eraserWidth = prefs.getFloat("eraser", board.eraserWidth)
         board.highlighterAlpha = prefs.getInt("opacity", board.highlighterAlpha)
         board.washDryness = prefs.getFloat("dryness", board.washDryness)
@@ -135,6 +136,7 @@ internal class BoardMenus(internal val host: MainActivity) {
             putBoolean("finger", board.fingerDraw)
             putBoolean("whole", board.eraseWholeStroke)
             putBoolean("lassoErase", board.eraseLasso)
+            putBoolean("speedEraser", board.speedEraser)
             putFloat("eraser", board.eraserWidth)
             putInt("opacity", board.highlighterAlpha)
             putFloat("dryness", board.washDryness)
@@ -437,6 +439,12 @@ internal class BoardMenus(internal val host: MainActivity) {
                 if (glyph == "LassoErase") SelectionOutline(ui.context, lasso = true).apply { color = tint } else null
             })
             if (!board.eraseLasso) eraserDiameterControls(ui, board.eraserWidth, 4..240) { board.eraserWidth = it }
+            if (!board.eraseLasso && !board.eraseWholeStroke) {
+                toggle(tr("settings.writing.speedEraser.title"), board.speedEraser) {
+                    board.speedEraser = it
+                    savePreferences()
+                }
+            }
             onClose = ::savePreferences
             if (back == null) choices(option("board.toolbar.clear", "Delete", color = ui.danger, click = ::clear), columns = 1)
         }

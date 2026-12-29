@@ -102,6 +102,7 @@ class InkBoard @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
     var eraserWidth = 32f
         set(value) { if (value.isFinite()) field = value.coerceIn(4f, 240f) }
     var eraseWholeStroke = true
+    var speedEraser = false
     internal var eraseLasso = false
         set(value) {
             if (field == value) return

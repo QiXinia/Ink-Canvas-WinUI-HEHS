@@ -122,6 +122,8 @@ internal class BoardInput(
     private var startView = Affine.IDENTITY
     private var delta = Affine.IDENTITY
     private var erasing: BoardPage? = null
+    private var eraserMotion: AreaEraserMotion? = null
+    private val eraserRadiusPx get() = (eraserMotion?.radius ?: (board.eraserWidth * .5f)) * dp
     private val lasso = ArrayList<Vec>()
     private data class LassoEraseStart(val page: BoardPage, val screen: Affine)
     private var lassoEraseStart: LassoEraseStart? = null
@@ -164,6 +166,7 @@ internal class BoardInput(
         pressureInput = StylusPressure.DISABLED
         brush = null
         erasing = null
+        eraserMotion = null
         delta = Affine.IDENTITY
         lasso.clear()
         lassoEraseStart = null
@@ -255,6 +258,9 @@ internal class BoardInput(
                     board.onDrawingStarted?.invoke()
                 } else {
                     mode = Mode.ERASE
+                    if (board.speedEraser && !temporaryEraser && !board.eraseWholeStroke) {
+                        eraserMotion = AreaEraserMotion(board.eraserWidth * .5f, dp, origin, startedAt)
+                    }
                     board.onDrawingStarted?.invoke()
                     erase(from)
                 }
@@ -325,7 +331,11 @@ internal class BoardInput(
                     abs(active.lastInputPressure - packet.pressure) > .025f)) active.add(packet)
                 else return
             }
-            Mode.ERASE -> if (distance > .01f) erase(point)
+            Mode.ERASE -> {
+                eraserMotion?.update(pixel, if (history == event.historySize) event.eventTime
+                    else event.getHistoricalEventTime(history))
+                if (distance > .01f) erase(point)
+            }
             Mode.PAN -> editor.setView(startView.then(Affine.translate((pixel - origin) * (1f / board.fit.scale))))
             Mode.MOVE -> if (pixel.distance(origin) > 2f * dp) delta = Affine.translate(point - from)
             Mode.SCALE -> {
@@ -367,7 +377,7 @@ internal class BoardInput(
     }
 
     private fun erase(point: Vec) {
-        val radius = board.eraserWidth * dp / (2 * screen.scale)
+        val radius = eraserRadiusPx / screen.scale
         erasing = editor.erase(erasing ?: editor.page, EraserSweep(last, point, radius), board.eraseWholeStroke)
     }
 
@@ -378,6 +388,7 @@ internal class BoardInput(
         secondary = event.getPointerId(index)
         brush = null
         erasing = null
+        eraserMotion = null
         laser.clear()
         lasso.clear()
         lassoEraseStart = null
@@ -531,7 +542,7 @@ internal class BoardInput(
         drawSelection(canvas, preview)
         if (mode == Mode.ERASE) {
             val p = screen(last)
-            val r = board.eraserWidth * dp / 2
+            val r = eraserRadiusPx
             paint.color = 0x66ffffff
             paint.style = Paint.Style.FILL
             canvas.drawCircle(p.x, p.y, r, paint)

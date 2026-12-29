@@ -32,9 +32,10 @@ internal fun BoardMenus.settingsRows(state: SettingsState, reopen: () -> Unit) =
     link(WRITING, "controls.boardPenPalette.inkOptionsTitle", "PenPalette", group = tools) { penOptions(reopen) }
     link(WRITING, "controls.boardPenPalette.highlighter", "Highlight", group = tools) { highlighterSettings(reopen) }
     link(WRITING, "settings.writing.section.inkWash", "InkWashStroke", group = tools) { inkWashSettings(reopen) }
-    link(WRITING, "board.toolbar.eraser", "EraseTool", {
-        tr(eraserModeKey)
-    }, group = tools) { eraserOptions(reopen) }
+    row(WRITING, "board.toolbar.eraser", terms = tr("settings.writing.eraserMode.title") + " " +
+        tr("settings.writing.eraserDiameter.title"), group = tools) {
+        command(option("board.toolbar.eraser", "EraseTool") { eraserOptions(reopen) }, tr(eraserModeKey), opensMenu = true)
+    }
     val dynamics = "settings.writing.section.dynamics"
     link(WRITING, "settings.writing.pathMode.title", "DialShape3", { tr(board.writingOptions.path.label) }, group = dynamics) {
         pathModeSettings(reopen)
@@ -54,6 +55,13 @@ internal fun BoardMenus.settingsRows(state: SettingsState, reopen: () -> Unit) =
             board.usePenTilt = it
             savePreferences()
         }
+    }
+    row(WRITING, "settings.writing.speedEraser.title", group = dynamics) {
+        toggle(tr("settings.writing.speedEraser.title"), board.speedEraser) {
+            board.speedEraser = it
+            savePreferences()
+        }
+        text(tr("settings.writing.speedEraser.note")).textSize = 12f
     }
     link(WRITING, "settings.writing.smartScript.title", "Assistant", { tr(board.smartScriptSettings.mode.label) }, group = dynamics) {
         smartScript(back = reopen)
