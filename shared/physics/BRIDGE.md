@@ -79,6 +79,10 @@
 
 按 [phyphox 输入格式](https://phyphox.org/docs/file-format/input/)将线性均值乘以 `100 × aperture² / (60 × iso × shutterSpeed)` 计算曝光归一值。缺任一曝光项时相应通道留空。非线性相对亮度（Luma）可独立绘制，二者都不能当作以勒克斯为单位的照度。只有用户选择的可见曲线进入插入与演示消息。
 
+### 前台原生测量窗口
+
+Android 宿主在 `configure.features` 声明 `nativeOpticalActivity` 后，新开始的 `camera` 或 `spectroscopy` 采集才可在前台原生窗口遮住 WebView 时继续收取数值。宿主负责确认、采集超时和失焦释放。通知 `stopped` 时要带正确的 `source` 和 `run`。中途新增该能力不能延长已有采集，撤回该能力会结束使用它的会话。其他数据源仍按页面可见性停止。切入原生窗口即停止图表演示，重新开始采集也需重新确认演示。显式暂停与页面退出始终终止采集。
+
 ### 相机光谱
 
 `spectroscopy` 与 `camera` 共享相机使用权，不能同时采样。用户在原生界面确认后，宿主每秒最多传入 5 组中心横带的列均值。只接收本次光谱采集的 `run`。停止事件的 `source` 为 `spectroscopy`。

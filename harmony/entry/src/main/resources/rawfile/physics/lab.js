@@ -1,7 +1,7 @@
 (function(){
   'use strict'
   const S=window.InkSignals,P=window.InkPlots,E=window.InkExperiments,F=window.InkFiles,$=name=>document.getElementById(name)
-  let cameraOption=null,spectrumOption=null,awaitingCamera=false
+  let cameraOption=null,spectrumOption=null,awaitingCamera=false,nativeOptical=false
   const optical=s=>s.sources.some(k=>k==='camera'||k==='spectroscopy')
   const phone=()=>matchMedia('(max-width:760px)').matches
   const shapes={
@@ -161,6 +161,7 @@
       if(bad){bad.focus();notify(bad.min+' – '+bad.max);return}
       try{
         target.calibrate(fields.map(field=>Number(field.value)))
+        clearTimeout(notifyTimer);$('notice').hidden=true
         const index=target.plan.graphs.findIndex(g=>g.wavelength)
         if(index>=0)target.select(index)
         closeDialog();resetChart();render()
@@ -894,7 +895,7 @@
   }
   function stop(all=false,fromHost=false){
     if(processing)closeDialog()
-    awaitingCamera=false
+    awaitingCamera=false;nativeOptical=false
     const active=collecting||waiting
     clearTimeout(alarm)
     if(collecting) {
@@ -918,6 +919,8 @@
     if(staticData){clearData();return}
     if(collecting||waiting){stop();return}
     if(!capable(spec)||spec.plan&&!spec.plan.live)return
+    // Permission to present one dataset does not include a new capture.
+    stopShare()
     const begin=()=>{
       waiting=false;collecting=true;run++;startTime=performance.now();lastActivity=startTime;zoom=null;cursor=null
       if(spec.plan)engine.resume(startTime/1000,Date.now()/1000)
@@ -927,6 +930,7 @@
         alarm=setTimeout(()=>stop(),opts.duration*1000+80)
       }else{
         awaitingCamera=optical(spec)
+        nativeOptical=awaitingCamera&&has('nativeOpticalActivity')
         if(spec.sources.length)post({type:'start',run,sources:spec.sources,rate:opts.rate})
         if(opts.seconds>0)alarm=setTimeout(()=>stop(),opts.seconds*1000)
       }
@@ -939,7 +943,7 @@
   function accept(e){
     if(!collecting||e.run!==run)return
     if(e.type==='spectrum'&&spec.sources.includes('spectroscopy')){
-      if(document.hidden){stop(true);render();return}
+      if(document.hidden&&!nativeOptical){stop(true);render();return}
       const current=engine.exposureNormalized
       if(engine.spectrum(e,baseTime)){
         if(current!==undefined&&current!==engine.exposureNormalized)stopShare()
@@ -948,7 +952,7 @@
       return
     }
     if(e.type==='samples' && Array.isArray(e.rows) && e.rows.length<=512){
-      if(e.source==='camera'&&document.hidden){stop(true);render();return}
+      if(e.source==='camera'&&document.hidden&&!nativeOptical){stop(true);render();return}
       const rows=e.rows.map(r=>Array.isArray(r)&&r.length<=8&&Number.isFinite(r[0])?[r[0]+baseTime,...r.slice(1)]:null)
       if(engine.ingest(e.source,rows,e.details)){awaitingCamera=false;dirty=true;lastActivity=performance.now()}
     }
@@ -1053,7 +1057,8 @@
       if(!Array.isArray(e.sources)||!Array.isArray(e.features))return
       if(processing)closeDialog()
       if((sharing||pending)&&!e.features.includes(sharedTarget))stopShare()
-      if((collecting||waiting)&&spec.sources.some(s=>!e.sources.includes(s)))stop(true)
+      if((collecting||waiting)&&spec.sources.some(s=>!e.sources.includes(s))||
+        nativeOptical&&!e.features.includes('nativeOpticalActivity'))stop(true)
       config=e;zh=/^zh/i.test(e.locale||'zh');dark=!!e.dark;translate()
       if(!e.sources.includes('spectroscopy'))spectrumOption=null
       else if(!spectrumOption||spectrumOption.language!==zh)spectrumOption={...E.spectrumPreset(zh),language:zh}
@@ -1111,7 +1116,9 @@
   // A native permission sheet can briefly hide the WebView before the first
   // sample. Hosts still cancel pending requests when the app backgrounds.
   document.addEventListener('visibilitychange',()=>{if(document.hidden){
-    if(awaitingCamera)stopShare()
+    // Android's foreground measurement Activity owns the camera and its
+    // timeout. Its WebView can only receive numeric readings for this run.
+    if(awaitingCamera||nativeOptical)stopShare()
     else stop(true)
     render()
   }})
@@ -1123,7 +1130,7 @@
       dirty=true;lastActivity=performance.now()
     }
     if(dirty){dirty=false;render()}
-    if(collecting&&spec.id!=='tone'&&performance.now()-lastActivity>30000){
+    if(collecting&&spec.id!=='tone'&&!(nativeOptical&&document.hidden)&&performance.now()-lastActivity>30000){
       stop(true);render();notify(t('没有收到数据，已停止采集。|No samples received. Capture stopped.'))
     }
     if(pending&&performance.now()-shareTime>130000){stopShare();render()}
