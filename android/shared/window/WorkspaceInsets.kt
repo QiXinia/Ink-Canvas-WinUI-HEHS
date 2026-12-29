@@ -23,6 +23,24 @@ internal data class SafeEdges(val left: Int = 0, val top: Int = 0, val right: In
         maxOf(right, other.right), maxOf(bottom, other.bottom))
 }
 
+/** A fold pane can already be clear of one or more system gesture edges. */
+internal fun toolbarGestureMargins(window: Rect, pane: Rect, gestures: SafeEdges) = SafeEdges(
+    (gestures.left - (pane.left - window.left).coerceAtLeast(0)).coerceAtLeast(0),
+    (gestures.top - (pane.top - window.top).coerceAtLeast(0)).coerceAtLeast(0),
+    (gestures.right - (window.right - pane.right).coerceAtLeast(0)).coerceAtLeast(0),
+    (gestures.bottom - (window.bottom - pane.bottom).coerceAtLeast(0)).coerceAtLeast(0),
+)
+
+@Suppress("DEPRECATION")
+internal fun WindowInsets.workspaceGestureEdges(): SafeEdges {
+    val gestures = when {
+        Build.VERSION.SDK_INT >= 30 -> getInsets(WindowInsets.Type.systemGestures())
+        Build.VERSION.SDK_INT >= 29 -> systemGestureInsets
+        else -> return SafeEdges()
+    }
+    return SafeEdges(gestures.left, gestures.top, gestures.right, gestures.bottom)
+}
+
 /** A flat crease leaves the full work area usable. An occluding or separating hinge does not. */
 internal data class WorkspaceFold(val bounds: Rect, val vertical: Boolean)
 

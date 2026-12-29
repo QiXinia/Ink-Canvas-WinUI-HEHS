@@ -29,6 +29,18 @@ internal fun BoardLayout.phoneHeaderSlots(multiplePages: Boolean = false): Phone
         addPage = extra >= 2, pageTurns = pageTurns, share = share)
 }
 
+internal data class WritingHeaderSlots(val swatches: Int, val pageTurns: Boolean)
+
+/** Reserve Back, the drawing tools, Undo, More, the page number and its separators before optional controls. */
+internal fun BoardLayout.compactWritingSlots(showShape: Boolean): WritingHeaderSlots {
+    val action = MobileSizing.TOOL
+    val available = width - 2 * (margin + MobileSizing.RAIL_PADDING)
+    val fixed = (if (showShape) 7 else 6) * action + 66 + 3 * 5
+    val pageTurns = available >= fixed + 2 * action
+    val colors = ((available - fixed - if (pageTurns) 2 * action else 0) / action).coerceIn(0, 2)
+    return WritingHeaderSlots(colors, pageTurns)
+}
+
 internal val BoardLayout.readerInset get() = if (tablet) 12 else 5
 internal val BoardLayout.readerWidth get() = width - readerInset * 2
 internal val BoardLayout.readerHeight get() = height - 8

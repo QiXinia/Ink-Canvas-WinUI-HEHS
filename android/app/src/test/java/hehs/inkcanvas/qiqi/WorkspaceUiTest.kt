@@ -1122,12 +1122,23 @@ class WorkspaceUiTest {
             dialog().dismiss()
             settle()
             assertEquals(TabletWritingLayout.TOP.name, host.preferences.getString("tabletWritingLayout", ""))
+            host.board.addPage()
+            assertEquals(2, host.board.pageCount)
+            host.board.goToPage(0)
+            settle()
             for (width in listOf(650, 900, 1024)) {
                 layout(host, width, 620)
                 val chrome = host.chrome
                 chrome.assertTarget(host.str("board.dock.pen"), host)
                 chrome.assertTarget(host.str("board.toolbar.shape"), host)
                 chrome.assertTarget(host.str("board.toolbar.nextPage"), host)
+                chrome.assertTarget(host.str("board.toolbar.more"), host)
+                if (width == 650) {
+                    chrome.tap(host.str("board.toolbar.nextPage"))
+                    assertEquals(1, host.board.pageIndex)
+                    chrome.tap(host.str("board.toolbar.previousPage"))
+                    assertEquals(0, host.board.pageIndex)
+                }
                 val pen = chrome.walk().first { it.contentDescription == host.str("board.dock.pen") }
                 val position = Rect(0, 0, pen.width, pen.height)
                 chrome.offsetDescendantRectToMyCoords(pen, position)

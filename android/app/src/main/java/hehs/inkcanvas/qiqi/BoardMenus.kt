@@ -5,15 +5,18 @@ import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.LinearLayout
 import hehs.inkcanvas.qiqi.board.BoardBackground
+import hehs.inkcanvas.qiqi.board.BoardObject
 import hehs.inkcanvas.qiqi.board.DEFAULT_POLYGON_SIDES
 import hehs.inkcanvas.qiqi.board.InkTaper
 import hehs.inkcanvas.qiqi.board.InkTool
 import hehs.inkcanvas.qiqi.board.InkWritingOptions
+import hehs.inkcanvas.qiqi.board.ObjectKind
 import hehs.inkcanvas.qiqi.board.POLYGON_SIDES
 import hehs.inkcanvas.qiqi.board.PressureCalibration
 import hehs.inkcanvas.qiqi.board.PressureCurve
 import hehs.inkcanvas.qiqi.board.SmartScriptMode
 import hehs.inkcanvas.qiqi.board.SmartScriptSettings
+import hehs.inkcanvas.qiqi.board.Stroke
 import hehs.inkcanvas.qiqi.board.StrokePathMode
 import hehs.inkcanvas.qiqi.board.isHyperbola
 import hehs.inkcanvas.qiqi.board.isShape
@@ -650,54 +653,58 @@ internal class BoardMenus(internal val host: MainActivity) {
 
     fun selection() {
         host.sheet(tr("board.toolbar.selectionOptions")) {
-            if (board.hasSelection) {
+            add(selectionModeControls(ui, tr("controls.selectionPalette.rectangle"), tr("controls.selectionPalette.lasso"),
+                board.tool) { tool(it) })
+            toggle(tr("settings.canvas.fullRegion.title"), board.requireFullRegionSelection) { enabled ->
+                board.requireFullRegionSelection = enabled
+                host.preferences.edit().putBoolean("requireFullRegionSelection", enabled).apply()
+            }
+            val selected = board.editor.selection
+            val elements = board.editor.page.elements
+            add(selectionActionStrip(ui, buildList {
+                add(option("controls.selectionPalette.selectAll", "SelectAll") { board.selectAll() })
+                add(option("modules.infinite.command.pan", "Move") { tool(InkTool.HAND) })
+                if (selected.isNotEmpty()) {
+                    add(option("controls.selectionToolbar.clone", "Copy") { board.duplicateSelection() })
+                    add(option("controls.selectionToolbar.deselect", "Cancel") { board.deselect() })
+                    add(option("dialogs.common.delete", "Delete", color = ui.danger) { board.deleteSelection() })
+                }
+            }))
+            if (selected.isNotEmpty()) {
+                val chosen = elements.filter { it.id in selected }
                 val formula = board.selectedFormula
                 val labChart = board.selectedLabChart
-                choices(
-                    option("controls.selectionToolbar.deselect", "Cancel") { board.deselect() },
-                    option("controls.selectionToolbar.clone", "Copy") { board.duplicateSelection() },
-                    option(if (formula == null) "modules.infinite.command.editObject" else "modules.infinite.objects.editFormula",
-                        "Edit", enabled = board.selectedText != null || formula != null || labChart != null) {
+                if (board.selectedText != null || formula != null || labChart != null) {
+                    val key = if (formula == null) "modules.infinite.command.editObject" else "modules.infinite.objects.editFormula"
+                    command(option(key, "Edit") {
                         when {
                             labChart != null -> host.features.openLab(labChart)
                             formula != null -> formulaEditor(formula)
                             else -> textEditor(editing = true)
                         }
-                    },
-                    option("dialogs.common.delete", "Delete", color = ui.danger) { board.deleteSelection() }
-                )
-            }
-            choices(
-                option("controls.selectionPalette.rectangle", "Click", board.tool == InkTool.SELECT) {
-                    tool(InkTool.SELECT)
-                },
-                option("controls.selectionPalette.lasso", "PointerHand", board.tool == InkTool.LASSO) {
-                    tool(InkTool.LASSO)
-                },
-                option("controls.selectionPalette.selectAll", "SelectAll") { board.selectAll() },
-                option("modules.infinite.command.pan", "Move", board.tool == InkTool.HAND) { tool(InkTool.HAND) }
-            )
-            toggle(tr("settings.canvas.fullRegion.title"), board.requireFullRegionSelection) { enabled ->
-                board.requireFullRegionSelection = enabled
-                host.preferences.edit().putBoolean("requireFullRegionSelection", enabled).apply()
-            }
-            if (board.hasSelection) {
-                section(tr("board.toolbar.selected"))
+                    }, opensMenu = true)
+                }
                 if (board.hasHandwritingSelection) command(option("controls.selectionToolbar.smartScript", "Assistant") {
                     smartScript(selected = true, back = ::selection)
                 }, opensMenu = true)
-                if (board.selectedFormula == null) choices(
-                    option("controls.selectionToolbar.thicker", "Add") { board.adjustSelectionWidth(1.25f) },
-                    option("controls.selectionToolbar.thinner", "ChromeMinimize") { board.adjustSelectionWidth(.8f) }
-                )
-                choices(
-                    option("modules.infinite.command.zoomIn", "ZoomIn") { board.scaleSelection(1.25f) },
-                    option("modules.infinite.command.zoomOut", "ZoomOut") { board.scaleSelection(.8f) },
-                    option("controls.selectionToolbar.bringToFront", "ChevronUp") { board.bringSelectionToFront() },
-                    option("controls.selectionToolbar.sendToBack", "ChevronDown") { board.sendSelectionToBack() },
-                    option("controls.pdfOrganizer.rotate", "Rotate") { board.rotateSelection(90f) }
-                )
-                swatches(palette + customColors(), Color.TRANSPARENT) { board.recolorSelection(it); dismiss() }
+                add(selectionActionStrip(ui, buildList {
+                    add(option("controls.selectionToolbar.enlarge", "ZoomIn") { board.scaleSelection(1.25f) })
+                    add(option("controls.selectionToolbar.shrink", "ZoomOut") { board.scaleSelection(.8f) })
+                    add(option("controls.pdfOrganizer.rotate", "Rotate") { board.rotateSelection(90f) })
+                    if (chosen.any { it is Stroke && it.source?.contours.isNullOrEmpty() }) {
+                        add(option("controls.selectionToolbar.thicker", "Add") { board.adjustSelectionWidth(1.25f) })
+                        add(option("controls.selectionToolbar.thinner", "ChromeMinimize") { board.adjustSelectionWidth(.8f) })
+                    }
+                }))
+                if (elements.any { it.id !in selected && board.editor.page.active(it) }) {
+                    add(selectionActionStrip(ui, listOf(
+                        option("controls.selectionToolbar.bringToFront", "ChevronUp") { board.bringSelectionToFront() },
+                        option("controls.selectionToolbar.sendToBack", "ChevronDown") { board.sendSelectionToBack() },
+                    )))
+                }
+                if (chosen.any { it is Stroke || it is BoardObject && (it.kind == ObjectKind.TEXT || it.kind == ObjectKind.FORMULA) }) {
+                    swatches(palette + customColors(), Color.TRANSPARENT) { board.recolorSelection(it); dismiss() }
+                }
             }
         }
     }

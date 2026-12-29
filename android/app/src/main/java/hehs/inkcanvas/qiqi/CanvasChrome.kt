@@ -1,17 +1,20 @@
 package hehs.inkcanvas.qiqi
 
 import android.content.Context
+import android.graphics.Rect
 import android.graphics.drawable.InsetDrawable
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
 import android.widget.TextView
 import android.view.View
+import android.view.WindowInsets
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import hehs.inkcanvas.qiqi.board.InkTool
 import hehs.inkcanvas.qiqi.board.MAX_PAGES
+import kotlin.math.ceil
 import kotlin.math.roundToInt
 
 internal enum class TabletWritingLayout(val label: String, val glyph: String) {
@@ -25,7 +28,7 @@ internal class CanvasChrome(context: Context) : FrameLayout(context) {
     private val host: MainActivity = context as MainActivity
     private val ui get() = host.ui
     private val board get() = host.board
-    private val layout get() = host.layout
+    private val layout get() = controlsLayout ?: host.layout
     private val menus get() = host.menus
     private fun tr(key: String) = host.str(key)
     private fun dp(value: Int) = host.dp(value)
@@ -34,6 +37,8 @@ internal class CanvasChrome(context: Context) : FrameLayout(context) {
     private var offerStart = false
     private var start: View? = null
     private var focusDismissed = false
+    private var gestures = SafeEdges()
+    private var controlsLayout: BoardLayout? = null
     var shapeAnchor: View? = null
         private set
 
@@ -57,11 +62,20 @@ internal class CanvasChrome(context: Context) : FrameLayout(context) {
         }
         return false
     }
+
+    override fun onApplyWindowInsets(insets: WindowInsets): WindowInsets {
+        val next = insets.workspaceGestureEdges()
+        if (gestures != next) {
+            gestures = next
+            refresh(force = true)
+        }
+        return super.onApplyWindowInsets(insets)
+    }
     var collapsed = false
         private set
-    val captionsAvailable get() = !layout.side && resources.configuration.fontScale < 1.35f
+    val captionsAvailable get() = !host.layout.side && resources.configuration.fontScale < 1.35f
     var showToolLabels: Boolean
-        get() = host.preferences.getBoolean("toolLabels", layout.tablet)
+        get() = host.preferences.getBoolean("toolLabels", host.layout.tablet)
         set(value) {
             host.preferences.edit().putBoolean("toolLabels", value).apply()
             refresh(force = true)
@@ -76,7 +90,7 @@ internal class CanvasChrome(context: Context) : FrameLayout(context) {
             host.preferences.edit().putString("tabletWritingLayout", value.name).apply()
             if (collapsed) toggleChrome() else refresh(force = true)
         }
-    val usesTopWriting get() = layout.tablet && tabletWritingLayout != TabletWritingLayout.FLOATING
+    val usesTopWriting get() = host.layout.tablet && tabletWritingLayout != TabletWritingLayout.FLOATING
 
     private data class Display(
         val tool: InkTool, val color: Int, val undo: Boolean, val redo: Boolean,
@@ -91,7 +105,7 @@ internal class CanvasChrome(context: Context) : FrameLayout(context) {
     }
 
     fun leaveFocus(): Boolean {
-        if (!layout.tablet || tabletWritingLayout != TabletWritingLayout.FOCUS || focusDismissed) return false
+        if (!host.layout.tablet || tabletWritingLayout != TabletWritingLayout.FOCUS || focusDismissed) return false
         focusDismissed = true
         refresh(force = true)
         return true
@@ -120,6 +134,26 @@ internal class CanvasChrome(context: Context) : FrameLayout(context) {
         addView(view, params)
     }
 
+    private fun fitControlMargins() {
+        fun screenBounds(view: View): Rect {
+            val origin = IntArray(2)
+            view.getLocationOnScreen(origin)
+            return Rect(origin[0], origin[1], origin[0] + view.width, origin[1] + view.height)
+        }
+        val margins = if (width <= 0 || height <= 0) SafeEdges() else
+            toolbarGestureMargins(screenBounds(host.window.decorView), screenBounds(this), gestures)
+        if (paddingLeft != margins.left || paddingTop != margins.top ||
+            paddingRight != margins.right || paddingBottom != margins.bottom) {
+            // Only the chrome moves inward. The underlying canvas stays the size of the safe pane.
+            setPadding(margins.left, margins.top, margins.right, margins.bottom)
+        }
+        val density = resources.displayMetrics.density
+        controlsLayout = host.layout.copy(
+            width = (host.layout.width - ceil((margins.left + margins.right) / density).toInt()).coerceAtLeast(1),
+            height = (host.layout.height - ceil((margins.top + margins.bottom) / density).toInt()).coerceAtLeast(1),
+        )
+    }
+
     private fun barButton(title: String, glyph: String, selected: Boolean = false,
                           enabled: Boolean = true, click: () -> Unit) =
         ui.action(title, glyph, caption = false, selected = selected, enabled = enabled, action = click)
@@ -137,6 +171,7 @@ internal class CanvasChrome(context: Context) : FrameLayout(context) {
     private fun editFormula() { board.selectedFormula?.let { menus.formulaEditor(it) } }
 
     private fun rebuild(state: Display) {
+        fitControlMargins()
         removeAllViews()
         shapeAnchor = null
         start = null
@@ -296,6 +331,8 @@ internal class CanvasChrome(context: Context) : FrameLayout(context) {
 
     private fun writingHeader(state: Display, focus: Boolean) {
         val roomy = layout.width >= 920 && !focus
+        val showShape = !focus || menus.drawingShape
+        val compact = layout.compactWritingSlots(showShape)
         val header = ui.commandBar()
         fun separator() {
             header.addView(View(context).apply { setBackgroundColor(ui.border) }, LinearLayout.LayoutParams(dp(1), dp(24)).apply {
@@ -316,14 +353,14 @@ internal class CanvasChrome(context: Context) : FrameLayout(context) {
             click = menus::pickHighlighter).apply { setOnLongClickListener { menus.highlighter(); true } })
         add(barButton(tr("board.toolbar.eraser"), "EraseTool", state.tool == InkTool.ERASER,
             click = menus::pickEraser).apply { setOnLongClickListener { menus.eraser(); true } })
-        if (!focus || menus.drawingShape) add(shapeButton(state, caption = false))
+        if (showShape) add(shapeButton(state, caption = false))
         if (roomy) add(barButton(tr("board.toolbar.select"), "Click", menus.selecting || state.selection,
             click = menus::pickSelection))
         separator()
         val marker = state.tool == InkTool.HIGHLIGHTER
         val colors = if (marker) menus.highlighters else menus.palette
-        val swatches = colors.take(if (roomy) 4 else 2).toMutableList()
-        if (state.color !in swatches) swatches[swatches.lastIndex] = state.color
+        val swatches = colors.take(if (roomy) 4 else compact.swatches).toMutableList()
+        if (swatches.isNotEmpty() && state.color !in swatches) swatches[swatches.lastIndex] = state.color
         for (color in swatches) {
             add(ui.swatch(color, state.color == color, diameter = 25, marker = marker) {
                 if (!menus.writing && !menus.drawingShape && !marker) menus.pickPen()
@@ -331,9 +368,9 @@ internal class CanvasChrome(context: Context) : FrameLayout(context) {
             })
         }
         separator()
-        add(previousPage(state))
+        if (roomy || compact.pageTurns) add(previousPage(state))
         header.addView(pageButton(state), dp(if (roomy) 78 else 66), dp(48))
-        add(nextPage(state))
+        if (roomy || compact.pageTurns) add(nextPage(state))
         if (roomy) add(addPage(state))
         if (!roomy && !state.undo && state.redo) add(compactButton("board.toolbar.redo", "Redo") { board.redo() })
         else add(compactButton("board.toolbar.undo", "Undo", state.undo) { board.undo() })
