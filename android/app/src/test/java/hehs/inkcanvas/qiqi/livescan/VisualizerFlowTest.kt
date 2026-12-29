@@ -85,7 +85,7 @@ class VisualizerFlowTest {
             assertTrue(absent.get().isFinishing)
             assertNull(shadowOf(absent.get()).lastRequestedPermission)
         } finally { absent.pause().stop().destroy() }
-        val runtime = NativePluginRuntime(context.getSharedPreferences("native-plugins", 0), { emptyList() }, {})
+        val runtime = NativePluginRuntime(context.getSharedPreferences("native-plugins", 0), { false }, {})
         runtime.setEnabled(NativePluginRuntime.VISUALIZER, false)
         val disabled = setup()
         try {
@@ -117,7 +117,7 @@ class VisualizerFlowTest {
 
     @Suppress("DEPRECATION")
     @Test fun localImageCanBeEditedAndInsertedWithoutCameraOrSharing() {
-        val runtime = NativePluginRuntime(context.getSharedPreferences("native-plugins", 0), { emptyList() }, {})
+        val runtime = NativePluginRuntime(context.getSharedPreferences("native-plugins", 0), { false }, {})
         runtime.setEnabled(NativePluginRuntime.INKCAST, false)
         val owner = setup()
         val activity = owner.get()

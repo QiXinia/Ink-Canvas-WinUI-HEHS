@@ -69,7 +69,7 @@ internal fun BoardMenus.pluginDirectory(back: (() -> Unit)? = null) {
 
 private fun BoardMenus.pluginDetails(id: String, back: () -> Unit) {
     val runtime = host.features.nativePlugins
-    val state = runtime.states().firstOrNull { it.plugin.id == id } ?: return back()
+    val state = runtime.state(id) ?: return back()
     fun reopen() = pluginDetails(id, back)
     host.sheet(tr(state.plugin.nameKey)) {
         anchor = SheetAnchor.SETTINGS

@@ -19,7 +19,7 @@ internal fun MainActivity.visualizerPanel(back: (() -> Unit)? = null, checkVersi
     if (isFinishing || isDestroyed) return
     val installed = VisualizerPackages.current(this)
     val runtime = features.nativePlugins
-    val state = runtime.states().first { it.plugin.id == ID }
+    val state = requireNotNull(runtime.state(ID))
     fun reopen() = visualizerPanel(back)
     sheet(str(TITLE)) {
         anchor = SheetAnchor.SETTINGS

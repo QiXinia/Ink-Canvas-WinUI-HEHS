@@ -62,12 +62,12 @@ internal class FeatureSet(private val host: FeatureHost) : AutoCloseable {
             FeatureAction("visualizer", host.str("app.module.visualizer")) { showVisualizer() },
             FeatureAction("assistant", host.str("controls.assistant.title"), assistant::open),
             FeatureAction("geometry", host.str("app.construction.title")) {
-                if (enabled(NativePluginRuntime.GEOMETRY)) geometry.open() else disabled()
+                if (nativePlugins.ready(NativePluginRuntime.GEOMETRY)) geometry.open() else disabled()
             },
             FeatureAction("classroom", host.str("settings.classroom.section.tools"), classroom::open),
             FeatureAction("uink", "UInk", uink::open),
             FeatureAction("cloud", host.str("app.module.cloudSync")) {
-                if (enabled(NativePluginRuntime.CLOUD)) cloud.open() else disabled()
+                if (nativePlugins.ready(NativePluginRuntime.CLOUD)) cloud.open() else disabled()
             },
             FeatureAction("cloud-presentation", host.str("app.presentation.cloud"), ::watchCloudPresentation),
             FeatureAction("inkcast", host.str("app.inkCast.title")) {
@@ -138,20 +138,18 @@ internal class FeatureSet(private val host: FeatureHost) : AutoCloseable {
         }
     }
 
-    private fun enabled(id: String) = nativePlugins.states().any { it.plugin.id == id && it.enabled }
-
     private fun canWatchCloudPresentation() = nativePlugins.canUse(NativePluginRuntime.INKCAST, NativePluginRuntime.CLOUD, "presentation.cloud.v1")
 
     private fun watchCloudPresentation() {
         if (canWatchCloudPresentation() && !paused) cloudLab.open() else disabled()
     }
 
-    private fun unavailable() = buildList {
-        if (easyTier.candidates().isEmpty()) add(NativePluginRuntime.EASYTIER)
-        if (!LiveScanContract.installed(host.activity) || VisualizerPackages.current(host.activity) == null) {
-            add(NativePluginRuntime.VISUALIZER)
-        }
-        if (!labPackaged) add(NativePluginRuntime.PHYSICS)
+    private fun unavailable(id: String): Boolean = when (id) {
+        NativePluginRuntime.EASYTIER -> easyTier.candidates().isEmpty()
+        NativePluginRuntime.VISUALIZER ->
+            !LiveScanContract.installed(host.activity) || VisualizerPackages.current(host.activity) == null
+        NativePluginRuntime.PHYSICS -> !labPackaged
+        else -> false
     }
 
     private fun stopPlugins(ids: Set<String>) {

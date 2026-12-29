@@ -24,7 +24,7 @@ class NativePluginRuntimeTest {
             val preferences = activity.get().getSharedPreferences("plugins-test", Context.MODE_PRIVATE)
             val stopped = mutableListOf<Set<String>>()
             var unavailable = emptyList<String>()
-            val runtime = NativePluginRuntime(preferences, { unavailable }, { stopped += it })
+            val runtime = NativePluginRuntime(preferences, { it in unavailable }, { stopped += it })
             assertTrue(runtime.ready(NativePluginRuntime.INKCAST))
             assertFalse(runtime.ready(NativePluginRuntime.EASYTIER))
             assertTrue(runtime.setEnabled(NativePluginRuntime.EASYTIER, true))
@@ -34,7 +34,7 @@ class NativePluginRuntimeTest {
             assertTrue(runtime.ready(NativePluginRuntime.PHYSICS))
             assertFalse(runtime.ready(NativePluginRuntime.EASYTIER))
             assertFalse(runtime.setEnabled(NativePluginRuntime.INKCAST, false))
-            val reopened = NativePluginRuntime(preferences, { unavailable }, {})
+            val reopened = NativePluginRuntime(preferences, { it in unavailable }, {})
             assertFalse(reopened.ready(NativePluginRuntime.INKCAST))
             assertTrue(reopened.states().first { it.plugin.id == NativePluginRuntime.EASYTIER }.enabled)
             unavailable = listOf(NativePluginRuntime.PHYSICS)
@@ -49,7 +49,7 @@ class NativePluginRuntimeTest {
             val preferences = activity.get().getSharedPreferences("presentation-plugins-test", Context.MODE_PRIVATE)
             val stopped = mutableListOf<Set<String>>()
             var unavailable = emptyList<String>()
-            val runtime = NativePluginRuntime(preferences, { unavailable }, { stopped += it })
+            val runtime = NativePluginRuntime(preferences, { it in unavailable }, { stopped += it })
             val lab = NativePluginRuntime.PHYSICS
             val cast = NativePluginRuntime.INKCAST
             val cloud = NativePluginRuntime.CLOUD
@@ -68,6 +68,44 @@ class NativePluginRuntimeTest {
             unavailable = listOf(cloud)
             assertTrue(runtime.ready(lab))
             assertFalse(cloudLab())
+        } finally { activity.pause().stop().destroy() }
+    }
+
+    @Test fun frameRoutingOnlyProbesRequestedCapabilitiesAndRechecksTheirStateNextTime() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup()
+        try {
+            val prefs = activity.get().getSharedPreferences("routing-plugins-test", Context.MODE_PRIVATE)
+            val calls = mutableListOf<String>()
+            val lab = NativePluginRuntime.PHYSICS
+            val cast = NativePluginRuntime.INKCAST
+            val camera = NativePluginRuntime.VISUALIZER
+            val cloud = NativePluginRuntime.CLOUD
+            var missing: String? = null
+            val runtime = NativePluginRuntime(prefs, { id -> calls += id; id == missing }, {})
+            assertFalse(runtime.canUse(lab, cast, "undeclared"))
+            assertFalse(runtime.available(cast, "undeclared"))
+            assertFalse(runtime.ready("unknown"))
+            assertTrue(calls.isEmpty())
+            repeat(20) {
+                assertTrue(runtime.canUse(lab, cast, "inkcast.transport.v1"))
+                assertTrue(runtime.canUse(lab, cloud, "presentation.cloud.v1"))
+            }
+            assertEquals(mapOf(lab to 40, cast to 20, cloud to 20), calls.groupingBy { it }.eachCount())
+            calls.clear()
+            assertTrue(runtime.ready(camera))
+            missing = camera
+            assertFalse(runtime.ready(camera))
+            assertEquals(listOf(camera, camera), calls)
+            calls.clear()
+            missing = cast
+            val snapshot = runtime.states()
+            assertTrue(snapshot.single { it.plugin.id == lab }.ready)
+            assertFalse(snapshot.single { it.plugin.id == cast }.ready)
+            assertEquals(calls.distinct(), calls)
+            assertFalse(NativePluginRuntime.EASYTIER in calls)
+            assertEquals(snapshot.single { it.plugin.id == lab }, runtime.state(lab))
+            missing = null
+            assertTrue(runtime.canUse(lab, cast, "inkcast.transport.v1"))
         } finally { activity.pause().stop().destroy() }
     }
 
