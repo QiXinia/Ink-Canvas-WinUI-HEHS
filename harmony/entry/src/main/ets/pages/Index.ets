@@ -2336,7 +2336,9 @@ struct Index {
         }
         .width('100%').height('100%')
         .id('coursewareInk')
-      }.width('100%').height('100%').id('visibleCanvas')
+      }.width('100%').height('100%')
+        .clip(this.mode === 'courseware' && this.coursewareKind === 'pdf')
+        .id('visibleCanvas')
 
       if (this.showStart()) {
         this.StartActions()
@@ -5944,7 +5946,8 @@ struct Index {
       const context = getContext(this) as common.UIAbilityContext;
       const base = this.coursewareName.replace(/\.pdf$/i, '').slice(0, 100);
       const uris = await new picker.DocumentViewPicker(context).save({
-        newFileNames: [base + (order === null ? t('modules.pdf.document.annotationSuffix') : '-InkCanvas') + '.pdf']
+        newFileNames: [base + (order === null ? t('modules.pdf.document.annotationSuffix') : '-InkCanvas') + '.pdf'],
+        fileSuffixChoices: [t('modules.other.visualizer.export.pdfType').replace(/\|/g, ' ') + '|.pdf']
       });
       if (uris.length === 0) return false;
       await copyDocumentFile(target, uris[0], this.originalDocument);
