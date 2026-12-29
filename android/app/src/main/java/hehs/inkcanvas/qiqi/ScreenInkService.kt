@@ -87,7 +87,7 @@ internal class ScreenInkService : Service() {
             notifications.createNotificationChannel(NotificationChannel(CHANNEL, title, NotificationManager.IMPORTANCE_LOW))
             val stop = PendingIntent.getService(this, 0, Intent(this, ScreenInkService::class.java).setAction(EXIT),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-            val note = Notification.Builder(this, CHANNEL).setSmallIcon(R.mipmap.ic_launcher)
+            val note = Notification.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_screen_ink_notification)
                 .setContentTitle(title).setContentText(close).setContentIntent(stop).setOngoing(true)
                 .setVisibility(Notification.VISIBILITY_PRIVATE).setOnlyAlertOnce(true)
                 .addAction(Notification.Action.Builder(null, close, stop).build()).build()

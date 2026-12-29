@@ -64,8 +64,11 @@ internal fun MainActivity.startActions(dismiss: () -> Unit): View {
         val scanner = features.actions.firstOrNull { it.id == "scanner" }
         if (scanner != null) addView(command("app.scan.title", "Camera") { scanner.run() })
         else addView(command("modules.other.visualizer.toolbar.capture", "Camera") { capture() })
-        addView(command("app.desktopToolbar.inkWindowTitle", "PenPalette") { screenInk() })
-        addView(command("app.presentation.labTitle", "DialShape3") { features.openLab() })
+        val required = if (wide) 492 else 462
+        if (layout.height >= required + (120 * (resources.configuration.fontScale - 1f).coerceAtLeast(0f)).toInt()) {
+            addView(command("app.desktopToolbar.inkWindowTitle", "PenPalette") { screenInk() })
+            addView(command("app.presentation.labTitle", "DialShape3") { features.openLab() })
+        }
     }
     panel.addView(commands, MATCH_PARENT, WRAP_CONTENT)
     return panel

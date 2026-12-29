@@ -180,7 +180,13 @@ tasks.named('preBuild').configure { dependsOn syncInkAssets }
 // A pre-fetched SDK keeps device-independent tests reproducible on offline machines.
 tasks.withType(Test).configureEach {
     if (project.hasProperty('robolectricSdkDir')) {
-        systemProperty 'robolectric.dependency.dir', project.file(project.property('robolectricSdkDir')).absolutePath
+        def sdkCache = project.file(project.property('robolectricSdkDir'))
+        systemProperty 'robolectric.dependency.dir', sdkCache.absolutePath
+        // Keep the existing offline SDK 35 cache usable. With both jars, also exercise Android 10.
+        if (!new File(sdkCache, 'android-all-instrumented-10-robolectric-5803371-i7.jar').isFile()) {
+            logger.lifecycle('Offline Android 10 image unavailable. Running the Android 15 test matrix.')
+            systemProperty 'robolectric.enabledSdks', '35'
+        }
     }
     if (project.hasProperty('androidEvidenceDir')) {
         def evidence = project.file(project.property('androidEvidenceDir'))
