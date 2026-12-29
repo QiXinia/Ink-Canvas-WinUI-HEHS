@@ -75,6 +75,41 @@ class WritingToolsParityTest {
         assertEquals(162f, PageInkTools(context).eraserWidth, 0f)
     }
 
+    @Test fun lassoEraserRemembersItsOwnModeAndLeavesTheOrdinaryAndReaderPreferencesSeparate() {
+        val activity = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val host = activity.get()
+        try {
+            assertFalse(host.board.eraseLasso)
+            host.board.eraseWholeStroke = false
+            val reader = PageInkTools(host).apply { wholeStroke = true; save() }
+            host.menus.eraser()
+            val lasso = views().first { it.contentDescription == host.str("controls.eraserPalette.lasso") }
+            assertTrue(lasso.descendants().any { it is SelectionOutline })
+            tap(host.str("controls.eraserPalette.lasso"))
+            assertTrue(host.board.eraseLasso)
+            assertFalse(host.board.eraseWholeStroke)
+            assertTrue(host.preferences.getBoolean("lassoErase", false))
+            assertFalse(host.preferences.getBoolean("whole", true))
+            assertEquals(reader.wholeStroke, PageInkTools(host).wholeStroke)
+
+            host.board.eraseLasso = false
+            host.menus.restorePreferences()
+            assertTrue(host.board.eraseLasso)
+            host.menus.eraser()
+            assertTrue(views().any { it.isSelected && it.contentDescription == host.str("controls.eraserPalette.lasso") })
+            assertFalse(views().any { it.contentDescription?.endsWith(" dp") == true })
+            tap(host.str("controls.eraserPalette.wholeStroke"))
+            assertFalse(host.board.eraseLasso)
+            assertTrue(host.board.eraseWholeStroke)
+            assertFalse(host.preferences.getBoolean("lassoErase", true))
+            assertTrue(host.preferences.getBoolean("whole", false))
+            assertEquals(reader.wholeStroke, PageInkTools(host).wholeStroke)
+        } finally {
+            ShadowDialog.getLatestDialog()?.dismiss()
+            activity.pause().stop().destroy()
+        }
+    }
+
     private fun tap(caption: String) {
         assertTrue(requireNotNull(views().firstOrNull { it.isClickable && it.contentDescription == caption }) { caption }.performClick())
         shadowOf(Looper.getMainLooper()).idle()

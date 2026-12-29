@@ -495,4 +495,16 @@ internal class BoardEngine {
     fun commitErase(preview: BoardPage) {
         if (preview !== page) change(file.changing(preview))
     }
+
+    /** Erase the same editable, visible objects that a partial region can hit. */
+    fun eraseRegion(matches: (Element) -> Boolean) {
+        val hits = page.elements.filter { selectable(it) && matches(it) }
+        if (hits.isEmpty()) return
+        val ids = hits.mapTo(HashSet()) { it.id }
+        val groups = hits.mapNotNullTo(HashSet()) { it.group }
+        val remaining = page.elements.filterNot {
+            it.id in ids || it.group in groups && selectable(it)
+        }
+        change(file.changing(page.copy(elements = remaining)))
+    }
 }

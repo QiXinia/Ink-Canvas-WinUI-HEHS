@@ -86,7 +86,7 @@ private class SelectAllGlyph(context: Context, color: Int) : View(context) {
 }
 
 /** Geometric outlines stay recognizable at toolbar size in either reading direction. */
-private class SelectionOutline(context: Context, private val lasso: Boolean) : View(context) {
+internal class SelectionOutline(context: Context, private val lasso: Boolean) : View(context) {
     private val outline = Path()
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE

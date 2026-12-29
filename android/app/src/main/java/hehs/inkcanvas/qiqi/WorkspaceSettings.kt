@@ -33,7 +33,7 @@ internal fun BoardMenus.settingsRows(state: SettingsState, reopen: () -> Unit) =
     link(WRITING, "controls.boardPenPalette.highlighter", "Highlight", group = tools) { highlighterSettings(reopen) }
     link(WRITING, "settings.writing.section.inkWash", "InkWashStroke", group = tools) { inkWashSettings(reopen) }
     link(WRITING, "board.toolbar.eraser", "EraseTool", {
-        tr(if (board.eraseWholeStroke) "controls.eraserPalette.wholeStroke" else "controls.eraserPalette.area")
+        tr(eraserModeKey)
     }, group = tools) { eraserOptions(reopen) }
     val dynamics = "settings.writing.section.dynamics"
     link(WRITING, "settings.writing.pathMode.title", "DialShape3", { tr(board.writingOptions.path.label) }, group = dynamics) {

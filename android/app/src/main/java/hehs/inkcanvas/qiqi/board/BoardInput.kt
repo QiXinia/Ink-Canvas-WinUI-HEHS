@@ -57,7 +57,7 @@ internal class BoardInput(
     private val editor: BoardEngine,
     private val renderer: BoardRenderer
 ) {
-    private enum class Mode { IDLE, PEN, SHAPE, ERASE, MOVE, SCALE, ROTATE, BOX, LASSO, PAN, PINCH, RESIZE, LASER }
+    private enum class Mode { IDLE, PEN, SHAPE, ERASE, ERASE_LASSO, MOVE, SCALE, ROTATE, BOX, LASSO, PAN, PINCH, RESIZE, LASER }
     private enum class Handle(val x: Float, val y: Float) {
         TOP_LEFT(0f, 0f), TOP(.5f, 0f), TOP_RIGHT(1f, 0f), RIGHT(1f, .5f),
         BOTTOM_RIGHT(1f, 1f), BOTTOM(.5f, 1f), BOTTOM_LEFT(0f, 1f), LEFT(0f, .5f);
@@ -123,6 +123,8 @@ internal class BoardInput(
     private var delta = Affine.IDENTITY
     private var erasing: BoardPage? = null
     private val lasso = ArrayList<Vec>()
+    private data class LassoEraseStart(val page: BoardPage, val screen: Affine)
+    private var lassoEraseStart: LassoEraseStart? = null
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val laser = ArrayList<Vec>()
     private var releasedAt: Long? = null
@@ -146,7 +148,7 @@ internal class BoardInput(
     }
 
     fun cancelSelectionGesture(): Boolean {
-        if (mode !in setOf(Mode.LASSO, Mode.BOX, Mode.MOVE, Mode.SCALE, Mode.ROTATE, Mode.RESIZE)) return false
+        if (mode !in setOf(Mode.LASSO, Mode.ERASE_LASSO, Mode.BOX, Mode.MOVE, Mode.SCALE, Mode.ROTATE, Mode.RESIZE)) return false
         cancel()
         return true
     }
@@ -164,6 +166,7 @@ internal class BoardInput(
         erasing = null
         delta = Affine.IDENTITY
         lasso.clear()
+        lassoEraseStart = null
         renderer.ink.endLive()
         board.parent?.requestDisallowInterceptTouchEvent(false)
     }
@@ -173,7 +176,8 @@ internal class BoardInput(
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> begin(event, index)
             MotionEvent.ACTION_POINTER_DOWN -> {
-                if (!stylus && event.pen(index)) begin(event, index)
+                if (mode == Mode.ERASE_LASSO && (stylus || event.pen(index))) cancel()
+                else if (!stylus && event.pen(index)) begin(event, index)
                 else if (!stylus && secondary < 0 && primary >= 0) pinchStart(event, index)
             }
             MotionEvent.ACTION_MOVE -> {
@@ -220,9 +224,10 @@ internal class BoardInput(
         last = from
         startedAt = event.eventTime
         startView = editor.page.view
+        val temporaryEraser = event.getToolType(index) == MotionEvent.TOOL_TYPE_ERASER ||
+            stylus && event.buttonState and MotionEvent.BUTTON_STYLUS_PRIMARY != 0
         tool = when {
-            event.getToolType(index) == MotionEvent.TOOL_TYPE_ERASER ||
-                (stylus && event.buttonState and MotionEvent.BUTTON_STYLUS_PRIMARY != 0) -> InkTool.ERASER
+            temporaryEraser -> InkTool.ERASER
             mouse && event.buttonState and MotionEvent.BUTTON_SECONDARY != 0 -> InkTool.HAND
             !mouse && !stylus && !board.fingerDraw && !board.tool.isShape &&
                 board.tool !in listOf(InkTool.SELECT, InkTool.LASSO) -> InkTool.HAND
@@ -242,9 +247,17 @@ internal class BoardInput(
                 laser += from
             }
             InkTool.ERASER -> {
-                mode = Mode.ERASE
-                board.onDrawingStarted?.invoke()
-                erase(from)
+                if (board.eraseLasso && !temporaryEraser) {
+                    if (!from.valid()) return
+                    mode = Mode.ERASE_LASSO
+                    lassoEraseStart = LassoEraseStart(editor.page, screen)
+                    lasso += from
+                    board.onDrawingStarted?.invoke()
+                } else {
+                    mode = Mode.ERASE
+                    board.onDrawingStarted?.invoke()
+                    erase(from)
+                }
             }
             else -> {
                 board.onDrawingStarted?.invoke()
@@ -330,14 +343,11 @@ internal class BoardInput(
                 delta = local.then(Affine.about(anchor, transform)).then(resizeSpace)
             }
             Mode.ROTATE -> delta = Affine.about(pivot, Affine.rotate(angle(point + dragOffset - pivot) - angle(from - pivot)))
-            Mode.LASSO -> if (distance > 3f * dp) {
-                if (lasso.size >= 400) {
-                    val reduced = lasso.filterIndexed { i, _ -> i % 2 == 0 }
-                    lasso.clear()
-                    lasso.addAll(reduced)
-                }
-                lasso += point
-            } else return
+            Mode.LASSO, Mode.ERASE_LASSO -> {
+                val spacing = if (mode == Mode.ERASE_LASSO) 2f else 3f
+                if (distance <= spacing * dp) return
+                appendLasso(point)
+            }
             Mode.LASER -> {
                 if (laser.size >= 42) laser.removeAt(0)
                 laser += point
@@ -345,6 +355,15 @@ internal class BoardInput(
             else -> Unit
         }
         last = point
+    }
+
+    private fun appendLasso(point: Vec) {
+        if (lasso.size >= 400) {
+            val reduced = lasso.filterIndexed { index, _ -> index % 2 == 0 }
+            lasso.clear()
+            lasso.addAll(reduced)
+        }
+        lasso += point
     }
 
     private fun erase(point: Vec) {
@@ -361,6 +380,7 @@ internal class BoardInput(
         erasing = null
         laser.clear()
         lasso.clear()
+        lassoEraseStart = null
         delta = Affine.IDENTITY
         val a = event.position(first)
         val b = event.position(index)
@@ -400,7 +420,8 @@ internal class BoardInput(
     private fun finish(event: MotionEvent, index: Int) {
         val tapSlop = 4f * dp
         val tracedLasso = mode == Mode.LASSO && lasso.any { screen(it).distance(origin) > tapSlop }
-        val tap = secondary < 0 && !tracedLasso && origin.distance(event.position(index)) <= tapSlop
+        val tap = secondary < 0 && mode != Mode.ERASE_LASSO && !tracedLasso &&
+            origin.distance(event.position(index)) <= tapSlop
         var shapeCommitted = false
         when (mode) {
             Mode.PEN -> brush?.let {
@@ -422,6 +443,7 @@ internal class BoardInput(
                 }
             }
             Mode.ERASE -> erasing?.let(editor::commitErase)
+            Mode.ERASE_LASSO -> finishLassoErase(event.position(index))
             Mode.LASSO, Mode.BOX -> if (tap) editor.selectPoint(from, 8f * dp / screen.scale)
                 else finishRegionSelection(screen.inverse()(event.position(index)).takeIf(Vec::valid) ?: last)
             Mode.MOVE, Mode.SCALE, Mode.ROTATE, Mode.RESIZE -> {
@@ -444,6 +466,18 @@ internal class BoardInput(
         if (!region.valid) return
         val full = board.requireFullRegionSelection
         editor.selectRegion(full) { region.matches(it, full, renderer.ink) }
+    }
+
+    private fun finishLassoErase(pixel: Vec) {
+        val start = lassoEraseStart ?: return
+        if (start.page !== editor.page || start.screen != screen) return
+        val end = start.screen.inverse()(pixel)
+        if (end.valid() && end != lasso.lastOrNull()) appendLasso(end)
+        val toDip = start.screen.then(Affine.scale(1f / dp))
+        val region = BoardSelectionRegion(lasso.map(toDip::invoke), toDip)
+        // Remove the temporary outline before the deletion can notify the renderer.
+        lasso.clear()
+        if (region.valid) editor.eraseRegion { region.matches(it, full = false, renderer.ink) }
     }
 
     private fun currentShape(draft: ShapeDraft?): List<List<Vec>> {
@@ -510,7 +544,7 @@ internal class BoardInput(
 
     private fun drawSelection(canvas: Canvas, preview: SmartScriptPreview.Frame?) {
         visibleSelection = null
-        if (mode == Mode.LASSO || mode == Mode.BOX) {
+        if (mode == Mode.LASSO || mode == Mode.BOX || mode == Mode.ERASE_LASSO) {
             val values = if (mode == Mode.BOX) Box.between(from, last).corners() else lasso
             if (values.isEmpty()) return
             val path = Path()
@@ -521,10 +555,10 @@ internal class BoardInput(
             }
             path.close()
             paint.style = Paint.Style.FILL
-            paint.color = 0x222563eb
+            paint.color = if (mode == Mode.ERASE_LASSO) 0x22c93c45 else 0x222563eb
             canvas.drawPath(path, paint)
             paint.style = Paint.Style.STROKE
-            paint.color = 0xff2563eb.toInt()
+            paint.color = if (mode == Mode.ERASE_LASSO) 0xffc93c45.toInt() else 0xff2563eb.toInt()
             paint.strokeWidth = 1.5f * dp
             paint.pathEffect = DashPathEffect(floatArrayOf(5f * dp, 4f * dp), 0f)
             canvas.drawPath(path, paint)

@@ -40,6 +40,8 @@ internal class ScreenProbeActivity : MainActivity() {
             if (!isFinishing && !isDestroyed) provePdfStrokeIdentities()
         } else if (intent.getBooleanExtra("selection-device-probe", false)) window.decorView.post {
             if (!isFinishing && !isDestroyed) proveBoardSelection(intent.getIntExtra("selection-phase", 0))
+        } else if (intent.hasExtra("lasso-eraser-probe")) window.decorView.post {
+            if (!isFinishing && !isDestroyed) proveLassoEraser(intent.getIntExtra("lasso-eraser-probe", 0))
         } else if (intent.getBooleanExtra("board-pdf-vector-probe", false)) window.decorView.post {
             if (!isFinishing && !isDestroyed) proveBoardPdfVector()
         } else if (intent.hasExtra("pdf-capacity-vector-probe")) window.decorView.post {

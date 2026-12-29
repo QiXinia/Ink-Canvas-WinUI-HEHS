@@ -46,7 +46,12 @@ class BoardSelectionRegionTest {
             }
             assertEquals("$name valid", case.getBoolean("valid"), region.valid)
             assertEquals("$name full", case.getBoolean("full"), region.matches(element, full = true, ink))
-            assertEquals("$name partial", case.getBoolean("partial"), region.matches(element, full = false, ink))
+            val partial = case.getBoolean("partial")
+            assertEquals("$name partial", partial, region.matches(element, full = false, ink))
+            val editor = BoardEngine()
+            editor.load(BoardFile(main = Deck(listOf(BoardPage(listOf(element))))))
+            editor.eraseRegion { region.matches(it, full = false, ink) }
+            assertEquals("$name lasso erase", partial, editor.page.elements.isEmpty())
         }
     }
 

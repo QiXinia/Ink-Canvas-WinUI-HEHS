@@ -84,6 +84,7 @@ internal class BoardMenus(internal val host: MainActivity) {
         board.fingerDraw = prefs.getBoolean("finger", true)
         board.requireFullRegionSelection = prefs.getBoolean("requireFullRegionSelection", true)
         board.eraseWholeStroke = prefs.getBoolean("whole", board.eraseWholeStroke)
+        board.eraseLasso = prefs.getBoolean("lassoErase", false)
         board.eraserWidth = prefs.getFloat("eraser", board.eraserWidth)
         board.highlighterAlpha = prefs.getInt("opacity", board.highlighterAlpha)
         board.washDryness = prefs.getFloat("dryness", board.washDryness)
@@ -133,6 +134,7 @@ internal class BoardMenus(internal val host: MainActivity) {
             putString("taper", board.penTaper.name)
             putBoolean("finger", board.fingerDraw)
             putBoolean("whole", board.eraseWholeStroke)
+            putBoolean("lassoErase", board.eraseLasso)
             putFloat("eraser", board.eraserWidth)
             putInt("opacity", board.highlighterAlpha)
             putFloat("dryness", board.washDryness)
@@ -386,21 +388,31 @@ internal class BoardMenus(internal val host: MainActivity) {
 
     fun eraser() = eraserOptions(null)
 
+    internal val eraserModeKey get() = when {
+        board.eraseLasso -> "controls.eraserPalette.lasso"
+        board.eraseWholeStroke -> "controls.eraserPalette.wholeStroke"
+        else -> "controls.eraserPalette.area"
+    }
+
     fun eraserOptions(back: (() -> Unit)?) {
         if (back == null && board.tool != InkTool.ERASER) tool(InkTool.ERASER)
         host.sheet(tr("board.toolbar.eraser")) {
             parent(back)
-            choices(
-                option("controls.eraserPalette.wholeStroke", "StrokeErase2", board.eraseWholeStroke) {
-                    board.eraseWholeStroke = true
-                    back?.invoke()
-                },
-                option("controls.eraserPalette.area", "EraseTool", !board.eraseWholeStroke) {
-                    board.eraseWholeStroke = false
+            fun mode(key: String, glyph: String, lasso: Boolean, whole: Boolean = board.eraseWholeStroke) =
+                option(key, glyph, eraserModeKey == key) {
+                    board.eraseLasso = lasso
+                    board.eraseWholeStroke = whole
+                    savePreferences()
                     back?.invoke()
                 }
-            )
-            eraserDiameterControls(ui, board.eraserWidth, 4..240) { board.eraserWidth = it }
+            toolTiles(listOf(
+                mode("controls.eraserPalette.wholeStroke", "StrokeErase2", lasso = false, whole = true),
+                mode("controls.eraserPalette.area", "EraseTool", lasso = false, whole = false),
+                mode("controls.eraserPalette.lasso", "LassoErase", lasso = true)
+            ), columns = 3, icon = { glyph, tint ->
+                if (glyph == "LassoErase") SelectionOutline(ui.context, lasso = true).apply { color = tint } else null
+            })
+            if (!board.eraseLasso) eraserDiameterControls(ui, board.eraserWidth, 4..240) { board.eraserWidth = it }
             onClose = ::savePreferences
             if (back == null) choices(option("board.toolbar.clear", "Delete", color = ui.danger, click = ::clear), columns = 1)
         }
