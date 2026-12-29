@@ -3,6 +3,25 @@
 // 笔尖标签、inkStyle↔TaperKind 映射、橡皮半径表、HighlighterWidthMaximum）。
 // 颜色色板在 controls/PenPaletteCatalog（两侧一致，未变）。
 import { TaperKind } from '../ink/StrokeAttributes';
+import type { CanvasSettings } from './AppSettings';
+
+export enum InkBrush { Pen, InkWash, Highlighter }
+export const INK_WASH_PEN_STYLE: number = 7;
+
+export function isRegularInkStyle(style: number | undefined): boolean {
+  return style !== undefined && Number.isInteger(style) && style >= 0 && style < INK_WASH_PEN_STYLE;
+}
+
+export function regularInkStyle(canvas: CanvasSettings): number {
+  if (isRegularInkStyle(canvas.inkStyle)) return canvas.inkStyle;
+  return isRegularInkStyle(canvas.regularInkStyle) ? (canvas.regularInkStyle ?? 0) : 0;
+}
+
+export function inkBrushColor(canvas: CanvasSettings, brush: InkBrush, darkPaper: boolean): number {
+  if (brush === InkBrush.Highlighter) return canvas.highlighterColor ?? 0xFFEAB308;
+  const color = brush === InkBrush.InkWash ? canvas.inkWashColor : canvas.penColor;
+  return color ?? (darkPaper ? 0xFFFFFFFF : 0xFF000000);
+}
 
 export const PEN_NIB_KEYS: string[] = ['settings.inkOptions.nib.round', 'settings.inkOptions.nib.ellipse'];
 
@@ -32,7 +51,7 @@ export function toTaperKind(style: number): TaperKind {
   if (style === 6) {
     return TaperKind.Calligraphy;
   }
-  if (style === 7) return TaperKind.InkWash;
+  if (style === INK_WASH_PEN_STYLE) return TaperKind.InkWash;
   return TaperKind.Tail;
 }
 
@@ -55,7 +74,7 @@ export function toPenStyle(kind: TaperKind): number {
   if (kind === TaperKind.Calligraphy) {
     return 6;
   }
-  if (kind === TaperKind.InkWash) return 7;
+  if (kind === TaperKind.InkWash) return INK_WASH_PEN_STYLE;
   return 0;
 }
 
@@ -66,6 +85,8 @@ export function toEraserRadius(size: number): number {
   const index = Math.min(Math.max(Math.trunc(size), 0), ERASER_FACTORS.length - 1);
   return 45 * ERASER_FACTORS[index];
 }
+
+export const ERASER_DIAMETERS: number[] = ERASER_FACTORS.map((factor: number): number => 90 * factor);
 
 export const ERASER_SIZE_KEYS: string[] = ['settings.inkOptions.eraserSize.small', 'settings.inkOptions.eraserSize.smaller', 'settings.inkOptions.eraserSize.medium', 'settings.inkOptions.eraserSize.larger', 'settings.inkOptions.eraserSize.large'];
 export const ERASER_MODE_KEYS: string[] = ['settings.inkOptions.eraserMode.icon', 'settings.inkOptions.eraserMode.area', 'settings.inkOptions.eraserMode.stroke'];

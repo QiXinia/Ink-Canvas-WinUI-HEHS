@@ -35,7 +35,7 @@ export {
   paletteSummary
 } from './src/main/ets/PenPaletteCatalog';
 export type { Swatch, PaletteSummary } from './src/main/ets/PenPaletteCatalog';
-export { PenPalette, PenNibRow } from './src/main/ets/PenPalette';
+export { PenPalette, PenNibRow, InkBrushPicker, InkBrushSwatches } from './src/main/ets/PenPalette';
 export { PenStyleGrid } from './src/main/ets/PenStyleGrid';
 export { PenDynamicsPreview, WritingChoices } from './src/main/ets/WritingSettings';
 export type { PenDynamicsPreviewOptions } from './src/main/ets/PenPreview';
@@ -97,7 +97,7 @@ export { PdfSearchBar } from './src/main/ets/PdfSearchBar';
 export { PdfOrganizerPanel } from './src/main/ets/PdfOrganizerPanel';
 export { SettingsNavigation, SettingsSearchResults, settingsPageTitle } from './src/main/ets/SettingsNavigation';
 export { SettingsPage, findSettingsItems, mobileShortcutItems, settingItemId, settingControlId, settingsPrerequisite,
-  settingsPrerequisiteKey, settingsRevealOffset } from './src/main/ets/SettingsSearch';
+  settingsPrerequisiteKey, settingsRevealOffset, settingsWritingBrush } from './src/main/ets/SettingsSearch';
 export type { SettingsSearchItem } from './src/main/ets/SettingsSearch';
 export { SettingsChoice, SettingsSwitch } from './src/main/ets/SettingsRows';
 export { AssistantLibraryPanel } from './src/main/ets/AssistantLibraryPanel';

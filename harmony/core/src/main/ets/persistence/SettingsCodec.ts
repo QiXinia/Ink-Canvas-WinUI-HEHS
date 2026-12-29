@@ -2,6 +2,7 @@
 // Settings.json 编解码：大小写不敏感读取、88 个已知字段、未知字段丢弃（与 C# JsonSerializer 行为一致）、
 // 枚举保持数字、缺失字段回落构造默认值。
 import { createDefaultSettings } from '../settings/AppSettings';
+import { INK_WASH_PEN_STYLE, regularInkStyle } from '../settings/OriginalMenuCatalog';
 import type {
   AdvancedSettings,
   ExperimentalSettings,
@@ -180,6 +181,7 @@ const DEF_CANVAS = new SectionDef('canvas', [
   new FieldDef('smartScriptAlignLines', BOOL),
   new FieldDef('smartScriptOptimizeCjk', BOOL),
   new FieldDef('penColor', NUM_NULL),
+  new FieldDef('inkWashColor', NUM_NULL),
   new FieldDef('highlighterColor', NUM_NULL),
   new FieldDef('shapeKind', NUM_NULL),
   new FieldDef('inkWidth', NUM),
@@ -188,6 +190,7 @@ const DEF_CANVAS = new SectionDef('canvas', [
   new FieldDef('isCompressPicturesUploaded', BOOL),
   new FieldDef('isShowCursor', BOOL),
   new FieldDef('inkStyle', INT),
+  new FieldDef('regularInkStyle', INT),
   new FieldDef('eraserSize', INT),
   new FieldDef('eraserDiameter', NUM_NULL),
   new FieldDef('eraserType', INT),
@@ -431,11 +434,20 @@ export function parseSettings(json: string): AppSettings {
   const savedStyle = result.canvas.smartScriptStyle ?? 0;
   result.canvas.smartScriptStyle = savedStyle >= 0 && savedStyle <= 4 ? savedStyle : 0;
   const rawCanvas = getField(root, DEF_CANVAS.key);
-  if (rawCanvas !== null && typeof rawCanvas === 'object' && !Array.isArray(rawCanvas) &&
-    getField(rawCanvas, 'readerSmartScript') === null) {
-    const oldMode = result.canvas.smartScript ?? 0;
-    result.canvas.readerSmartScript = oldMode >= 1 && oldMode <= 3;
+  if (rawCanvas !== null && typeof rawCanvas === 'object' && !Array.isArray(rawCanvas)) {
+    if (getField(rawCanvas, 'readerSmartScript') === null) {
+      const oldMode = result.canvas.smartScript ?? 0;
+      result.canvas.readerSmartScript = oldMode >= 1 && oldMode <= 3;
+    }
+    // Older settings shared a color between ordinary writing and ink wash.
+    // The saved ordinary style marks completion even when both colors are automatic.
+    if (getField(rawCanvas, 'regularInkStyle') === null && result.canvas.inkWashColor === undefined &&
+      typeof result.canvas.penColor === 'number') {
+      result.canvas.inkWashColor = result.canvas.penColor;
+    }
   }
+  result.canvas.regularInkStyle = regularInkStyle(result.canvas);
+  if (result.canvas.inkStyle !== INK_WASH_PEN_STYLE) result.canvas.inkStyle = result.canvas.regularInkStyle;
   result.gesture = readSection(root, DEF_GESTURE, result.gesture) as GestureSettings;
   result.inkToShape = readSection(root, DEF_INK_TO_SHAPE, result.inkToShape) as InkToShapeSettings;
   result.startup = readSection(root, DEF_STARTUP, result.startup) as StartupSettings;

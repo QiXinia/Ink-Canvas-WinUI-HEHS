@@ -12,6 +12,7 @@ export enum WindowsGlyph {
   CheckMark = 0xF295,
   Add = 0xF10A,
   Document = 0xF379,
+  Pen = 0xF3DD,
   PenWpf = 0xF253,
   HighlightWpf = 0xF481,
   Laser = 0xEF1F,

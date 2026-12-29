@@ -69,6 +69,8 @@ import {
   FloatingBar,
   PenPalette,
   PenNibRow,
+  InkBrushPicker,
+  InkBrushSwatches,
   PenStyleGrid,
   PenDynamicsPreview,
   WritingChoices,
@@ -128,6 +130,7 @@ import {
   settingControlId,
   settingsPrerequisite,
   settingsPrerequisiteKey,
+  settingsWritingBrush,
   settingsRevealOffset,
   setIconStyleRegular
 } from '@inkcanvas/controls';
@@ -151,7 +154,7 @@ import type { DrawCommand, SceneSelectionInput, ISelectionElement, SmartScriptJo
 import type { AnnotatedPdfResult, PagePlacement } from '@inkcanvas/platform';
 import { InkStroke, InkColor, InkDocument, parseSettings, stringifySettings, createDefaultSettings, matrixToArray, transformPointByMatrix, PenNib, calibrationMultiplier, normalizePenOffset, PEN_OFFSET_LIMIT, toTaperKind, toPenStyle, toEraserRadius, resetToRecommendation, TaperKind, placeToolbar, summarizeInk, recognizeFromText, buildLectureNotes, shapeSnapOptions, t, languageTags, languageNativeName } from '@inkcanvas/core';
 import { SmartScriptMode, SmartScriptStyle, smartScriptOptions, refineReaderPen, StrokePathMode, PressureCurve,
-  PressureCalibration } from '@inkcanvas/core';
+  PressureCalibration, InkBrush, INK_WASH_PEN_STYLE, regularInkStyle, isRegularInkStyle, inkBrushColor, ERASER_DIAMETERS } from '@inkcanvas/core';
 import type { ReaderInkOptions } from '@inkcanvas/core';
 import type { PenDynamicsPreviewOptions, ShortWritingSettingsLayout, SmartScriptPreviewOptions } from '@inkcanvas/controls';
 import {
@@ -476,7 +479,7 @@ struct Index {
   @State paletteOpen: boolean = false;
   @State palettePinned: boolean = false;
   @State paletteLight: boolean | null = null;
-  @State paletteHighlighter: boolean = false;
+  @State paletteBrush: InkBrush = InkBrush.Pen;
   @State shapeOpen: boolean = false;
   @State toolsOpen: boolean = false;
   @State toolGroup: string = 'files';
@@ -607,6 +610,7 @@ struct Index {
   @State settingsOpen: boolean = false;
   @State settingsPage: SettingsPage = SettingsPage.General;
   @State private writingSection: number = 0;
+  @State private settingsBrush: InkBrush = InkBrush.Pen;
   @State private writingPreview: PenDynamicsPreviewOptions | null = null;
   @State private handwritingPreview: SmartScriptPreviewOptions | null = null;
   @State settingsQuery: string = '';
@@ -1920,7 +1924,7 @@ struct Index {
       this.settings.canvas.highlighterWidth = value / 2;
     } else {
       if (this.selectedId !== 'pen' && this.selectedId !== 'shapes') this.handleAction('pen');
-      if (this.selectedId !== 'shapes' && this.taperIndex === 7) this.settings.canvas.InkWashWidth = value;
+      if (this.currentInkBrush() === InkBrush.InkWash) this.settings.canvas.InkWashWidth = value;
       else this.widthMenu = value;
     }
     this.applyPenWidths();
@@ -1935,9 +1939,9 @@ struct Index {
         (this.boardBackground === BoardBackground.Black || this.boardBackground === BoardBackground.Green),
       selected: this.shapeOpen ? 'shapes' : this.selectedId, currentColor: this.currentPacked,
       lassoSelection: this.lassoSelection,
-      lightPalette: this.paletteLight ?? !this.dark, wash: this.selectedId !== 'shapes' && this.taperIndex === 7,
+      lightPalette: this.paletteLight ?? !this.dark, wash: this.currentInkBrush() === InkBrush.InkWash,
       penSize: this.selectedId === 'highlighter' ? (this.settings.canvas.highlighterWidth ?? this.widthMenu / 2) * 2 :
-        this.selectedId !== 'shapes' && this.taperIndex === 7 ? this.settings.canvas.InkWashWidth : this.widthMenu,
+        this.currentInkBrush() === InkBrush.InkWash ? this.settings.canvas.InkWashWidth : this.widthMenu,
       busy: this.coursewareBusy || this.pdfExportBusy || this.boardFileBusy || this.shareBusy,
       canUndo: this.canUndo, canRedo: this.canRedo, focus: this.writingFocus, pages: this.writingPages,
       viewTools: this.writingActions,
@@ -2095,14 +2099,65 @@ struct Index {
   }
 
   private applyInkColor(): void {
-    const highlighter = this.controller.Tool === InkTool.Highlighter;
-    const darkPaper = this.boardOpen ?
-      this.boardBackground === BoardBackground.Black || this.boardBackground === BoardBackground.Green :
-      this.mode === 'annotate' && this.dark && !this.transparentAnnotate;
-    this.currentPacked = highlighter ? (this.settings.canvas.highlighterColor ?? 0xFFEAB308) :
-      (this.settings.canvas.penColor ?? (darkPaper ? 0xFFFFFFFF : 0xFF000000));
+    const brush = this.currentInkBrush();
+    this.currentPacked = inkBrushColor(this.settings.canvas, brush, this.darkShapePaper());
     this.controller.CurrentAttributes.Color = InkColor.fromPackedArgb(this.currentPacked);
-    this.controller.CurrentAttributes.IsHighlighter = highlighter;
+    this.controller.CurrentAttributes.IsHighlighter = brush === InkBrush.Highlighter;
+  }
+
+  private savedPenBrush(): InkBrush {
+    return this.taperIndex === INK_WASH_PEN_STYLE ? InkBrush.InkWash : InkBrush.Pen;
+  }
+
+  private currentInkBrush(): InkBrush {
+    if (this.controller.Tool === InkTool.Highlighter) return InkBrush.Highlighter;
+    return this.controller.Tool === InkTool.Pen ? this.savedPenBrush() : InkBrush.Pen;
+  }
+
+  private changeBrushColor(packed: number, brush: InkBrush): void {
+    const color = packed >>> 0;
+    if (brush === InkBrush.Highlighter) this.settings.canvas.highlighterColor = color;
+    else if (brush === InkBrush.InkWash) this.settings.canvas.inkWashColor = color;
+    else this.settings.canvas.penColor = color;
+    this.applyInkColor();
+    this.touchSettings();
+  }
+
+  private changeRegularInkStyle(style: number): void {
+    if (!isRegularInkStyle(style)) return;
+    this.settings.canvas.regularInkStyle = style;
+    if (this.taperIndex !== INK_WASH_PEN_STYLE) {
+      this.taperIndex = style;
+      this.settings.canvas.inkStyle = style;
+      this.controller.CurrentAttributes.TaperKind = toTaperKind(style);
+    }
+    this.touchSettings();
+  }
+
+  private activateInkBrush(brush: InkBrush, openPalette: boolean): void {
+    const marker = brush === InkBrush.Highlighter;
+    const id = marker ? 'highlighter' : brush === InkBrush.InkWash ? 'inkWash' : 'pen';
+    if (!this.toolAvailable(id)) return;
+    this.controller.FlushTouchLift();
+    if (this.controller.ActiveStroke !== null) return;
+    const canvas = this.settings.canvas;
+    const ordinary = regularInkStyle(canvas);
+    const style = marker ? this.taperIndex : brush === InkBrush.InkWash ? INK_WASH_PEN_STYLE : ordinary;
+    const changedStyle = this.taperIndex !== style;
+    if (changedStyle) {
+      canvas.regularInkStyle = ordinary;
+      canvas.inkStyle = style;
+      this.taperIndex = style;
+      this.controller.CurrentAttributes.TaperKind = toTaperKind(style);
+    }
+    this.toolsOpen = false;
+    this.shapeOpen = false;
+    this.controller.Tool = marker ? InkTool.Highlighter : InkTool.Pen;
+    this.selectedId = marker ? 'highlighter' : 'pen';
+    this.paletteBrush = brush;
+    this.paletteOpen = openPalette;
+    this.applyInkColor();
+    if (changedStyle) this.touchSettings();
   }
 
   private applyPenWidths(): void {
@@ -2901,29 +2956,29 @@ struct Index {
               .hitTestBehavior(HitTestMode.BLOCK_HIERARCHY).onClick(() => { this.paletteOpen = false; })
           }
           PenPalette({
-            highlighter: this.paletteHighlighter,
+            brush: this.paletteBrush,
             dark: this.dark,
-            useIconFont: this.iconFontReady, board: this.boardOpen, availableWidth: this.windowWidth,
+            useIconFont: this.iconFontReady, board: this.boardOpen,
+            availableWidth: this.windowWidth - this.inkPaletteSideInset(),
             pinned: this.palettePinned, nibMode: this.settings.startup.isEnableNibMode,
             recognize: this.settings.inkToShape.isInkToShapeEnabled,
             showReaderSmartScript: this.mode === 'courseware' && (this.coursewareKind !== 'pdf' || this.pdfCanAnnotate),
             readerSmartScript: this.settings.canvas.readerSmartScript === true,
             lightColorScheme: this.paletteLight ?? !this.dark,
-            availableHeight: this.windowHeight - this.floatingBarMenuBottomInset() - 12 -
-              (this.writingLayout() ? this.writingTop() + 66 : 0),
-            widthMenu: this.selectedId !== 'shapes' && this.taperIndex === 7 ? this.settings.canvas.InkWashWidth : this.widthMenu,
+            availableHeight: this.windowHeight - this.floatingBarMenuBottomInset() - this.inkPaletteTopInset(),
+            widthMenu: this.paletteBrush === InkBrush.InkWash ? this.settings.canvas.InkWashWidth : this.widthMenu,
             markerWidth: typeof this.settings.canvas.highlighterWidth === 'number' ?
               this.settings.canvas.highlighterWidth * 2 : this.widthMenu,
             alpha: this.alpha,
-            taperIndex: this.taperIndex,
-            penColor: this.settings.canvas.penColor ?? (this.boardOpen &&
-              (this.boardBackground === BoardBackground.Black || this.boardBackground === BoardBackground.Green) ||
-              (this.mode === 'annotate' && this.dark && !this.transparentAnnotate) ? 0xFFFFFFFF : 0xFF000000),
-            markerColor: this.settings.canvas.highlighterColor ?? 0xFFEAB308,
+            taperIndex: this.paletteBrush === InkBrush.InkWash ? INK_WASH_PEN_STYLE : regularInkStyle(this.settings.canvas),
+            penColor: inkBrushColor(this.settings.canvas, InkBrush.Pen, this.darkShapePaper()),
+            inkWashColor: inkBrushColor(this.settings.canvas, InkBrush.InkWash, this.darkShapePaper()),
+            markerColor: inkBrushColor(this.settings.canvas, InkBrush.Highlighter, this.darkShapePaper()),
             uiScale: this.settings.appearance.enableViewboxFloatingBarScaleTransform / 100,
             showNibToggler: this.settings.appearance.isEnableDisPlayNibModeToggler,
             penNib: this.settings.canvas.penNib,
             paint: (ctx: CanvasRenderingContext2D, stroke: InkStroke) => this.paintSample(ctx, stroke),
+            onBrush: (brush: InkBrush) => this.activateInkBrush(brush, true),
             onPin: () => { this.palettePinned = !this.palettePinned; },
             onNibMode: (value: boolean) => {
               this.settings.startup.isEnableNibMode = value;
@@ -2939,19 +2994,15 @@ struct Index {
               this.settings.canvas.readerSmartScript = enabled;
               this.touchSettings();
             },
-            onColor: (packed: number, marker: boolean) => {
-              if (this.paletteHighlighter !== marker) this.handleAction(marker ? 'highlighter' : 'pen');
-              if (marker) this.settings.canvas.highlighterColor = packed;
-              else this.settings.canvas.penColor = packed;
-              this.applyInkColor();
-              this.touchSettings();
+            onColor: (packed: number) => {
+              this.changeBrushColor(packed, this.paletteBrush);
               this.paletteOpen = this.palettePinned;
             },
             onWidth: (stored: number, marker: boolean) => {
               if (marker) {
                 // 荧光笔独立宽度（canvas.highlighterWidth，null=跟随笔宽；菜单上限 120）。
                 this.settings.canvas.highlighterWidth = Math.min(stored, 60);
-              } else if (this.taperIndex === 7) {
+              } else if (this.paletteBrush === InkBrush.InkWash) {
                 this.settings.canvas.InkWashWidth = stored;
               } else {
                 this.widthMenu = stored * 2;
@@ -2965,11 +3016,7 @@ struct Index {
               this.persistSettings();
             },
             onTaper: (kind: number) => {
-              // kind 为 TaperKind；taperIndex 持久化菜单索引（ToPenStyle 反向映射）。
-              this.taperIndex = toPenStyle(kind as TaperKind);
-              this.controller.CurrentAttributes.TaperKind = kind;
-              this.applyPenWidths();
-              this.persistSettings();
+              this.changeRegularInkStyle(toPenStyle(kind as TaperKind));
             },
             onToggleScheme: () => {
               this.paletteLight = !(this.paletteLight ?? !this.dark);
@@ -2986,7 +3033,8 @@ struct Index {
           })
             .margin({ top: this.writingLayout() ? this.writingTop() + 66 : 0, bottom: this.floatingBarMenuBottomInset(),
               right: this.palettePinned && this.windowWidth >= 840 ? 16 +
-                (this.writingLayout() && this.writingPages && !this.writingFocus ? writingRailWidth(this.windowWidth) : 0) : 0 })
+                (this.writingLayout() && this.writingPages && !this.writingFocus ? writingRailWidth(this.windowWidth) : 0) :
+                this.inkPaletteSideInset() })
             .transition(overlayTransition(this.isMotionReduced()))
         }
         .width('100%')
@@ -3869,6 +3917,7 @@ struct Index {
           sheet: this.mobileSheet, canGoUp: this.mobileParents.length > 0, fullscreen: this.presentationFullscreen,
           writingBar: this.writingLayout(), writingTop: this.writingTop(),
           fingerPan: this.settings.gesture.singleFingerPan === true, eraserDiameter: this.activeEraserDiameter(),
+          inkWashSelected: this.currentInkBrush() === InkBrush.InkWash,
           speedEraser: this.settings.canvas.SpeedEraser === true,
           shapeKind: this.selectedShape, shapeSticky: this.shapeSticky, polygonCount: this.polygonCount,
           onOptions: (id: string) => this.toolOptions(id),
@@ -4222,6 +4271,15 @@ struct Index {
     return Math.max(8, Math.min(barInset, this.windowHeight * 0.5));
   }
 
+  private inkPaletteTopInset(): number {
+    if (this.writingLayout()) return this.writingTop() + 66;
+    return this.mobileWorkspace() && !this.presentationFullscreen ? 70 : 12;
+  }
+
+  private inkPaletteSideInset(): number {
+    return this.mobileWorkspace() && this.windowHeight < 480 && this.windowWidth > this.windowHeight && !this.presentationFullscreen ? 74 : 0;
+  }
+
   @Builder
   private ToolCategory(group: string, label: string, glyph: number) {
     Button({ type: ButtonType.Normal }) {
@@ -4406,6 +4464,7 @@ struct Index {
     if (page === SettingsPage.Extensions) void this.refreshEasyTierNetworks();
     if (page === SettingsPage.Writing) {
       this.writingSection = 0;
+      this.settingsBrush = InkBrush.Pen;
       this.writingPreview = null;
       this.handwritingPreview = null;
     }
@@ -4483,7 +4542,10 @@ struct Index {
   private focusSetting(item: SettingsSearchItem): void {
     this.getUIContext().getFocusController().clearFocus();
     this.selectSettingsPage(item.page);
-    if (item.page === SettingsPage.Writing) this.writingSection = item.section;
+    if (item.page === SettingsPage.Writing) {
+      this.writingSection = item.section;
+      this.settingsBrush = settingsWritingBrush(item.titleKey);
+    }
     const prerequisite = item.prerequisite;
     this.settingsFocusItem = prerequisite === undefined ? item.id : settingItemId(prerequisite.titleKey);
     const request = ++this.settingsRevealRequest;
@@ -5207,7 +5269,17 @@ struct Index {
   @Builder
   SettingsWriting() {
     if (this.writingSection === 0) {
-      this.SettingsPenStyle()
+      InkBrushPicker({ dark: this.dark, useIconFont: this.iconFontReady, brush: this.settingsBrush,
+        onPick: (brush: InkBrush) => {
+          if (this.settingsBrush === brush) return;
+          this.settingsRevealRequest++;
+          this.settingsFocusItem = '';
+          this.settingsBrush = brush;
+          this.settingsScroller.scrollEdge(Edge.Top);
+        } }).margin({ bottom: 5 })
+      if (this.settingsBrush === InkBrush.InkWash) this.SettingsInkWash()
+      else if (this.settingsBrush === InkBrush.Highlighter) this.SettingsHighlighter()
+      else this.SettingsPenStyle()
     } else if (this.writingSection === 1) {
       if (this.shortWritingSettings().compact) { this.PenDynamicsHeader() }
       this.SettingsPenDynamics()
@@ -5222,14 +5294,10 @@ struct Index {
   private SettingsPenStyle() {
     Column({ space: 8 }) {
       Text(t('settings.writing.inkStyle.title')).fontSize(14).width('100%').fontColor(themeTokens(this.dark).textPrimary)
-      PenStyleGrid({ current: this.taperIndex, dark: this.dark,
+      PenStyleGrid({ current: regularInkStyle(this.settings.canvas), dark: this.dark, ordinaryOnly: true,
         paint: (ctx: CanvasRenderingContext2D, stroke: InkStroke) => this.paintSample(ctx, stroke),
-        choose: (index: number) => {
-          this.taperIndex = index;
-          this.controller.CurrentAttributes.TaperKind = toTaperKind(index);
-          this.applyPenWidths();
-          this.touchSettings();
-        } }).id(settingControlId('writing.inkStyle')).border({ width: this.settingBorder('settings.writing.inkStyle.title'),
+        choose: (index: number) => this.changeRegularInkStyle(index)
+      }).id(settingControlId('writing.inkStyle')).border({ width: this.settingBorder('settings.writing.inkStyle.title'),
           radius: 8, color: themeTokens(this.dark).accent })
           .onAreaChange((_previous: Area, area: Area) => this.recordSettingsRow('writing.inkStyle', area))
       PenNibRow({ dark: this.dark, penNib: this.settings.canvas.penNib, onNib: (i: number) => {
@@ -5250,7 +5318,7 @@ struct Index {
       if (!value) this.cursorVisible = false;
       this.touchSettings();
     })
-    this.SettingsInkWashAndHighlighter()
+    this.SettingsBrushColors(InkBrush.Pen, 'controls.colorPalette.penColors')
   }
 
   @Builder
@@ -5411,10 +5479,11 @@ struct Index {
   }
 
   @Builder
-  private SettingsInkWashAndHighlighter() {
-    this.SettingSection(t('settings.writing.section.inkWash'))
+  private SettingsInkWash() {
     InkWashPreview({ brushWidth: this.settings.canvas.InkWashWidth, dryness: this.settings.canvas.InkWash.Dryness,
-      angle: this.settings.canvas.InkWash.Angle, flatness: this.settings.canvas.InkWash.Flatness, dark: this.dark })
+      angle: this.settings.canvas.InkWash.Angle, flatness: this.settings.canvas.InkWash.Flatness, dark: this.dark,
+      packedColor: inkBrushColor(this.settings.canvas, InkBrush.InkWash, this.darkShapePaper()) })
+    this.SettingsBrushColors(InkBrush.InkWash, 'settings.writing.inkWashColor.title')
     this.SettingSlider('settings.writing.inkWashWidth.title', () => this.settings.canvas.InkWashWidth, 1, 120, 1, (v: number) => {
       this.settings.canvas.InkWashWidth = v;
       this.applyPenWidths();
@@ -5435,7 +5504,11 @@ struct Index {
       this.applyPenWidths();
       this.touchSettings();
     })
-    this.SettingSection(t('settings.writing.section.highlighter'))
+  }
+
+  @Builder
+  private SettingsHighlighter() {
+    this.SettingsBrushColors(InkBrush.Highlighter, 'controls.colorPalette.highlighterColors')
     this.SettingToggle('settings.writing.highlighterFollow.title', () => typeof this.settings.canvas.highlighterWidth !== 'number', (v: boolean) => {
       this.settings.canvas.highlighterWidth = v ? null : this.widthMenu / 2;
       this.applyPenWidths();
@@ -5456,6 +5529,20 @@ struct Index {
   }
 
   @Builder
+  private SettingsBrushColors(brush: InkBrush, key: string) {
+    Column({ space: 4 }) {
+      Text(t(key)).width('100%').fontSize(14).fontColor(themeTokens(this.dark).textPrimary)
+      InkBrushSwatches({ dark: this.dark, useIconFont: this.iconFontReady, marker: brush === InkBrush.Highlighter,
+        lightColorScheme: this.paletteLight ?? !this.dark, selected: inkBrushColor(this.settings.canvas, brush, this.darkShapePaper()),
+        onToggleScheme: () => { this.paletteLight = !(this.paletteLight ?? !this.dark); },
+        onColor: (packed: number) => this.changeBrushColor(packed, brush) })
+    }.width('100%').padding(10).borderRadius(8).backgroundColor(themeTokens(this.dark).surfaceAlt)
+      .id(settingControlId(settingItemId(key))).border({ width: this.settingBorder(key), radius: 8,
+        color: themeTokens(this.dark).accent })
+      .onAreaChange((_oldArea: Area, area: Area) => this.recordSettingsRow(settingItemId(key), area))
+  }
+
+  @Builder
   private SettingsEraser() {
     this.SettingToggle('settings.writing.speedEraser.title', () => this.settings.canvas.SpeedEraser === true, (v: boolean) => {
       this.settings.canvas.SpeedEraser = v;
@@ -5465,7 +5552,7 @@ struct Index {
     this.SettingSlider('settings.writing.eraserDiameter.title', () => this.activeEraserDiameter(),
       10, 200, 1, (value: number) => this.changeEraserDiameter(value))
     this.SettingOptions('settings.writing.eraserSize.title', [t('settings.inkOptions.eraserSize.small'), t('settings.inkOptions.eraserSize.smaller'), t('settings.inkOptions.eraserSize.medium'), t('settings.inkOptions.eraserSize.larger'), t('settings.inkOptions.eraserSize.large')],
-      () => [45, 72, 90, 112.5, 162].indexOf(this.activeEraserDiameter()), (i: number) => {
+      () => ERASER_DIAMETERS.indexOf(this.activeEraserDiameter()), (i: number) => {
         this.settings.canvas.eraserSize = i;
         this.settings.canvas.eraserDiameter = null;
         this.controller.EraserRadius = this.eraserRadiusForSize(i);
@@ -8293,13 +8380,8 @@ struct Index {
   }
 
   private chooseBoardColor(packed: number): void {
-    if (this.selectedId === 'highlighter') this.settings.canvas.highlighterColor = packed;
-    else {
-      if (this.selectedId !== 'pen' && this.selectedId !== 'shapes') this.handleAction('pen');
-      this.settings.canvas.penColor = packed;
-    }
-    this.applyInkColor();
-    this.touchSettings();
+    if (this.selectedId !== 'highlighter' && this.selectedId !== 'pen' && this.selectedId !== 'shapes') this.handleAction('pen');
+    this.changeBrushColor(packed, this.currentInkBrush());
     this.paletteOpen = this.paletteOpen && this.palettePinned;
     this.shapeOpen = false;
     this.toolsOpen = false;
@@ -10463,7 +10545,8 @@ struct Index {
     } else {
       this.coursewareFromBoard = this.boardOpen;
       this.coursewareFromSideBoard = this.boardOpen && this.sideBoardOpen;
-      this.coursewareReturn = new CoursewareReturn(this.controller, this.selectedId);
+      this.coursewareReturn = new CoursewareReturn(this.controller, this.selectedId,
+        this.controller.Tool === InkTool.Pen ? this.savedPenBrush() : null);
       if (this.boardOpen) this.exitBoard();
       this.annotateDocument = this.controller.Document;
       this.annotateView = this.controller.ViewTransform;
@@ -10858,7 +10941,12 @@ struct Index {
     }
     const previous = this.coursewareReturn;
     this.coursewareReturn = null;
-    if (previous !== null && previous.restore(this.controller)) this.selectedId = previous.selectedId;
+    if (previous !== null && previous.restore(this.controller)) {
+      this.selectedId = previous.selectedId;
+      if (previous.penBrush !== null && this.currentInkBrush() !== previous.penBrush) {
+        this.activateInkBrush(previous.penBrush, false);
+      }
+    }
     this.applyInkColor();
     this.refreshScene();
     this.coursewareFromBoard = false;
@@ -12776,12 +12864,9 @@ struct Index {
 
   private toolOptions(id: string): void {
     if (this.coursewareBusy || this.pdfExportBusy || this.boardFileBusy || !this.toolAvailable(id)) return;
-    if (id === 'pen' || id === 'highlighter') {
-      if (this.selectedId !== id) this.handleAction(id);
-      this.shapeOpen = false;
-      this.toolsOpen = false;
-      this.paletteHighlighter = id === 'highlighter';
-      this.paletteOpen = true;
+    if (id === 'pen' || id === 'inkWash' || id === 'highlighter') {
+      this.activateInkBrush(id === 'inkWash' ? InkBrush.InkWash :
+        id === 'highlighter' ? InkBrush.Highlighter : this.savedPenBrush(), true);
     } else if (id === 'shapes') {
       this.paletteOpen = false;
       this.toolsOpen = false;
@@ -12901,11 +12986,11 @@ struct Index {
       this.toolOptions(id);
       return;
     }
-    if (id !== 'pen' && id !== 'highlighter') this.paletteOpen = false;
+    if (id !== 'pen' && id !== 'inkWash' && id !== 'highlighter') this.paletteOpen = false;
     if (id !== 'shapes') this.shapeOpen = false;
     if (id === 'select') {
       this.tapSelectionTool();
-    } else if (id === 'pen' || id === 'highlighter') {
+    } else if (id === 'pen' || id === 'inkWash' || id === 'highlighter') {
       this.handleAction(id);
     } else if (id === 'eraser' || id === 'eraserOptions') {
       const active = this.selectedId.startsWith('eraser');
@@ -12996,7 +13081,7 @@ struct Index {
       return;
     }
     this.toolsOpen = false;
-    if (id !== 'pen' && id !== 'highlighter') this.paletteOpen = false;
+    if (id !== 'pen' && id !== 'inkWash' && id !== 'highlighter') this.paletteOpen = false;
     if (id !== 'shapes') this.shapeOpen = false;
     if (id === 'select' || id === 'boardSelect') {
       this.tapSelectionTool();
@@ -13410,15 +13495,9 @@ struct Index {
       this.plotOpen = true;
       return;
     }
-    if (id === 'pen' || id === 'highlighter') {
-      const highlight = id === 'highlighter';
-      this.paletteOpen = this.selectedId === id && !this.paletteOpen;
-      this.toolsOpen = false;
-      this.shapeOpen = false;
-      this.controller.Tool = highlight ? InkTool.Highlighter : InkTool.Pen;
-      this.controller.CurrentAttributes.IsHighlighter = highlight;
-      this.paletteHighlighter = highlight;
-      this.selectedId = id;
+    if (id === 'pen' || id === 'inkWash' || id === 'highlighter') {
+      const brush = id === 'inkWash' ? InkBrush.InkWash : id === 'highlighter' ? InkBrush.Highlighter : this.savedPenBrush();
+      this.activateInkBrush(brush, id === 'inkWash' || (this.selectedId === id && !this.paletteOpen));
     } else if (id === 'laser' && this.controller.Tool === InkTool.Laser) {
       this.handleAction('pen');
     } else if (id === 'laser') {

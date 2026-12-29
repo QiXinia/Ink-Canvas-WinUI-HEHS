@@ -1,6 +1,6 @@
 // @parity src/InkCanvas.Controls/Controls/PenPalette.cs
 // @parity src/InkCanvas.Controls/Controls/BoardPenPalette.cs
-import { InkStroke, t } from '@inkcanvas/core';
+import { InkBrush, InkStroke, t } from '@inkcanvas/core';
 import { IconGlyph, INK_ICON_REGULAR } from './IconGlyph';
 import { WindowsGlyph } from './WindowsGlyphs';
 import {
@@ -11,6 +11,94 @@ import {
 import type { Swatch } from './PenPaletteCatalog';
 import { ThemeTokens, themeTokens } from './ThemeTokens';
 import { PenStyleGrid, InkStrokeSample } from './PenStyleGrid';
+
+@Component
+export struct InkBrushPicker {
+  @StorageProp(INK_ICON_REGULAR) regular: boolean = true;
+  @Prop dark: boolean = false;
+  @Prop useIconFont: boolean = false;
+  @Prop brush: InkBrush = InkBrush.Pen;
+  onPick: (brush: InkBrush) => void = () => {};
+
+  private label(brush: InkBrush): string {
+    return t(brush === InkBrush.InkWash ? 'settings.writing.section.inkWash' :
+      brush === InkBrush.Highlighter ? 'controls.penPalette.highlighterTitle' : 'app.toolHint.pen');
+  }
+
+  build() {
+    Row({ space: 4 }) {
+      ForEach([InkBrush.Pen, InkBrush.InkWash, InkBrush.Highlighter], (brush: InkBrush) => {
+        Button({ type: ButtonType.Normal }) {
+          Row({ space: 4 }) {
+            IconGlyph({ symbol: '', fallback: '', size: 17, enabled: false, regular: this.regular, useIconFont: this.useIconFont,
+              fluentCodepoint: brush === InkBrush.InkWash ? WindowsGlyph.PenWpf :
+                brush === InkBrush.Highlighter ? WindowsGlyph.HighlightWpf : WindowsGlyph.Pen,
+              color: this.brush === brush ? themeTokens(this.dark).accent : themeTokens(this.dark).textPrimary })
+            Text(this.label(brush)).fontSize(13).minFontSize(11).maxFontSize(13).maxLines(2)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .fontColor(this.brush === brush ? themeTokens(this.dark).accent : themeTokens(this.dark).textPrimary)
+          }.justifyContent(FlexAlign.Center)
+        }.layoutWeight(1).height(44).padding({ left: 4, right: 4 }).borderRadius(7)
+          .backgroundColor(this.brush === brush ? themeTokens(this.dark).accentSoft : themeTokens(this.dark).surface)
+          .accessibilityText(this.label(brush)).accessibilitySelected(this.brush === brush)
+          .bindTips(this.label(brush)).onClick(() => this.onPick(brush))
+      }, (brush: InkBrush) => brush.toString())
+    }.width('100%').padding(3).borderRadius(9).backgroundColor(themeTokens(this.dark).surfaceAlt)
+  }
+}
+
+@Component
+export struct InkBrushSwatches {
+  @StorageProp(INK_ICON_REGULAR) regular: boolean = true;
+  @Prop useIconFont: boolean = false;
+  @Prop dark: boolean = false;
+  @Prop marker: boolean = false;
+  @Prop lightColorScheme: boolean = false;
+  @Prop selected: number = 0xFF000000;
+  onColor: (packed: number) => void = () => {};
+  onToggleScheme: () => void = () => {};
+
+  private swatches(): Swatch[] {
+    return this.marker ? HIGHLIGHTER_COLORS : this.lightColorScheme ? PEN_COLORS_LIGHT : PEN_COLORS_DARK;
+  }
+
+  build() {
+    Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.Center }) {
+      if (!this.marker) {
+        Button({ type: ButtonType.Normal }) {
+          Column({ space: 1 }) {
+            IconGlyph({ symbol: '', fallback: '', size: 16, enabled: false, regular: this.regular, useIconFont: this.useIconFont,
+              fluentCodepoint: WindowsGlyph.Brightness, color: themeTokens(this.dark).textPrimary })
+            Text(t(this.lightColorScheme ? 'controls.colorPalette.light' : 'controls.colorPalette.dark'))
+              .fontSize(10).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+              .fontColor(themeTokens(this.dark).textPrimary)
+          }.justifyContent(FlexAlign.Center).width(38).height(38)
+            .border({ width: 1, radius: 19, color: themeTokens(this.dark).stroke })
+        }.width('20%').height(46).padding(0).backgroundColor(Color.Transparent)
+          .bindTips(t('controls.colorPalette.switchSchemeNoCustom'))
+          .accessibilityText(t('controls.colorPalette.switchSchemeNoCustom')).onClick(() => this.onToggleScheme())
+      }
+      ForEach(this.swatches(), (swatch: Swatch) => {
+        Button({ type: ButtonType.Normal }) {
+          Stack() {
+            Row().width(this.marker ? '88%' : 38).height(this.marker ? 35 : 38)
+              .backgroundColor('rgb(' + swatch.R + ',' + swatch.G + ',' + swatch.B + ')')
+              .border({ width: 1, radius: this.marker ? 6 : 19, color: '#35000000' })
+              .borderRadius(this.marker ? 6 : 19)
+            if (swatchMatches(packedSwatch(swatch), this.selected)) {
+              IconGlyph({ symbol: '', fallback: '✓', size: 20, enabled: false, regular: this.regular, useIconFont: this.useIconFont,
+                fluentCodepoint: WindowsGlyph.CheckMark, color: swatch.R * 0.3 + swatch.G * 0.59 + swatch.B * 0.11 > 162 ?
+                  '#FF111111' : '#FFFFFFFF' })
+            }
+          }.width('100%').height('100%')
+        }.width(this.marker ? '33.33%' : '20%').height(46).padding(0).borderRadius(7)
+          .backgroundColor(Color.Transparent).bindTips(t(swatch.LabelKey)).accessibilityText(t(swatch.LabelKey))
+          .accessibilitySelected(swatchMatches(packedSwatch(swatch), this.selected))
+          .onClick(() => this.onColor(packedSwatch(swatch)))
+      }, (swatch: Swatch) => swatch.Name + ':' + packedSwatch(swatch))
+    }.width('100%')
+  }
+}
 
 @Component
 export struct PenNibRow {
@@ -46,7 +134,7 @@ export struct PenNibRow {
 export struct PenPalette {
   @StorageProp(INK_ICON_REGULAR) regular: boolean = true;
   @Prop useIconFont: boolean = false;
-  @Prop highlighter: boolean = false;
+  @Prop @Watch('brushChanged') brush: InkBrush = InkBrush.Pen;
   @Prop dark: boolean = true;
   @Prop lightColorScheme: boolean = false;
   @Prop widthMenu: number = 5;
@@ -66,11 +154,14 @@ export struct PenPalette {
   @Prop taperIndex: number = 0;
   @Prop penColor: number = 0xFF000000;
   @Prop markerColor: number = 0xFFEAB308;
+  @Prop inkWashColor: number = 0xFF000000;
   @Prop uiScale: number = 1;
   @Prop showNibToggler: boolean = false;
   @Prop penNib: number = 0;
   paint: (ctx: CanvasRenderingContext2D, stroke: InkStroke) => void = () => {};
-  onColor: (packed: number, marker: boolean) => void = () => {};
+  private readonly scroll: Scroller = new Scroller();
+  onBrush: (brush: InkBrush) => void = () => {};
+  onColor: (packed: number) => void = () => {};
   onWidth: (storedWidth: number, marker: boolean) => void = () => {};
   onAlpha: (alpha: number) => void = () => {};
   onTaper: (kind: number) => void = () => {};
@@ -93,11 +184,14 @@ export struct PenPalette {
   }
 
   private selectedColor(marker: boolean): number {
-    return marker ? this.markerColor : this.penColor;
+    return marker ? this.markerColor : this.brush === InkBrush.InkWash ? this.inkWashColor : this.penColor;
   }
 
-  private swatches(marker: boolean): Swatch[] {
-    return marker ? HIGHLIGHTER_COLORS : this.lightColorScheme ? PEN_COLORS_LIGHT : PEN_COLORS_DARK;
+  private brushChanged(): void {
+    this.activeWidth = -1;
+    this.activeMarker = -1;
+    this.activeAlpha = -1;
+    this.scroll.scrollEdge(Edge.Top);
   }
 
   private liveWidth(marker: boolean): number {
@@ -114,9 +208,8 @@ export struct PenPalette {
   @Builder
   private TitleBand() {
     Row({ space: 4 }) {
-      this.Glyph(this.highlighter && !this.wide() ? WindowsGlyph.HighlightWpf : WindowsGlyph.PenWpf,
-        '', 21, this.tokens().textPrimary)
-      Text(this.highlighter && !this.wide() ? t('controls.penPalette.highlighterTitle') : t('controls.penPalette.inkOptionsTitle'))
+      this.Glyph(WindowsGlyph.PenWpf, '', 21, this.tokens().textPrimary)
+      Text(t('controls.penPalette.inkOptionsTitle'))
         .fontSize(this.font(17)).fontWeight(FontWeight.Medium).fontColor(this.tokens().textPrimary)
         .layoutWeight(1).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).padding({ left: 5 })
       Button({ type: ButtonType.Normal }) {
@@ -179,41 +272,6 @@ export struct PenPalette {
   }
 
   @Builder
-  private ColorGrid(marker: boolean) {
-    Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.Center }) {
-      if (!marker) {
-        Button({ type: ButtonType.Normal }) {
-          Column({ space: 1 }) {
-            this.Glyph(WindowsGlyph.Brightness, '', 16, this.tokens().textPrimary)
-            Text(t(this.lightColorScheme ? 'controls.colorPalette.light' : 'controls.colorPalette.dark'))
-              .fontSize(10).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-              .fontColor(this.tokens().textPrimary)
-          }.justifyContent(FlexAlign.Center).width(38).height(38)
-            .border({ width: 1, radius: 19, color: this.tokens().stroke })
-        }.width('20%').height(46).padding(0).backgroundColor(Color.Transparent)
-          .bindTips(t('controls.colorPalette.switchSchemeNoCustom'))
-          .accessibilityText(t('controls.colorPalette.switchSchemeNoCustom')).onClick(() => this.onToggleScheme())
-      }
-      ForEach(this.swatches(marker), (swatch: Swatch) => {
-        Button({ type: ButtonType.Normal }) {
-          Stack() {
-            Row().width(marker ? '88%' : 38).height(marker ? 35 : 38)
-              .backgroundColor(CanvasInkRendererStyle(swatch))
-              .border({ width: 1, radius: marker ? 6 : 19, color: '#35000000' })
-              .borderRadius(marker ? 6 : 19)
-            if (swatchMatches(packedSwatch(swatch), this.selectedColor(marker))) {
-              this.Glyph(WindowsGlyph.CheckMark, '✓', 20, swatch.R * 0.3 + swatch.G * 0.59 + swatch.B * 0.11 > 162 ?
-                '#FF111111' : '#FFFFFFFF')
-            }
-          }.width('100%').height('100%')
-        }.width(marker ? '33.33%' : '20%').height(46).padding(0).borderRadius(7)
-          .backgroundColor(Color.Transparent).bindTips(t(swatch.LabelKey)).accessibilityText(t(swatch.LabelKey))
-          .onClick(() => this.onColor(packedSwatch(swatch), marker))
-      }, (swatch: Swatch) => swatch.Name + ':' + packedSwatch(swatch))
-    }.width('100%')
-  }
-
-  @Builder
   private SwitchItem(title: string, value: boolean, change: (checked: boolean) => void) {
     Row({ space: 4 }) {
       Text(title).fontSize(12).fontColor(this.tokens().textPrimary).maxLines(2)
@@ -233,7 +291,7 @@ export struct PenPalette {
   @Builder
   private PenControls() {
     Column({ space: 6 }) {
-      if (this.showReaderSmartScript) {
+      if (this.showReaderSmartScript && this.brush === InkBrush.Pen) {
         Row({ space: 10 }) {
           Column({ space: 3 }) {
             Text(t('app.smartScript.readerTitle')).fontSize(this.font(14)).fontWeight(FontWeight.Medium)
@@ -245,7 +303,7 @@ export struct PenPalette {
         }.width('100%').constraintSize({ minHeight: 44 }).padding({ left: 8, right: 8, top: 6, bottom: 6 })
           .borderRadius(8).backgroundColor(this.tokens().surface)
       }
-      if (this.showNibToggler || this.board) {
+      if (this.brush === InkBrush.Pen && (this.showNibToggler || this.board)) {
         Row({ space: 12 }) {
           if (this.showNibToggler) {
             this.SwitchItem(t('controls.boardPenPalette.nibMode'), this.nibMode, this.onNibMode)
@@ -256,11 +314,10 @@ export struct PenPalette {
         }.width('100%')
       }
       this.WidthRow(false)
-      PenNibRow({ dark: this.dark, penNib: this.penNib, uiScale: this.font(1), onNib: (index: number) => this.onNib(index) })
+      if (this.brush === InkBrush.Pen) {
+        PenNibRow({ dark: this.dark, penNib: this.penNib, uiScale: this.font(1), onNib: (index: number) => this.onNib(index) })
+      }
       this.Preview(false)
-      this.ColorGrid(false)
-      PenStyleGrid({ current: this.taperIndex, dark: this.dark, paint: this.paint,
-        choose: (index: number) => { this.activeWidth = -1; this.onTaper(taperKindForIndex(index)); } })
     }.width('100%')
   }
 
@@ -270,48 +327,59 @@ export struct PenPalette {
       this.WidthRow(true)
       this.AlphaRow()
       this.Preview(true)
-      this.ColorGrid(true)
     }.width('100%')
+  }
+
+  @Builder
+  private BrushControls() {
+    if (this.brush === InkBrush.Highlighter) this.MarkerControls()
+    else this.PenControls()
+  }
+
+  @Builder
+  private BrushDetails() {
+    if (this.brush === InkBrush.Highlighter) {
+      InkBrushSwatches({ useIconFont: this.useIconFont, dark: this.dark, marker: true,
+        selected: this.markerColor, onColor: this.onColor })
+    } else {
+      InkBrushSwatches({ useIconFont: this.useIconFont, dark: this.dark, marker: false,
+        lightColorScheme: this.lightColorScheme, selected: this.selectedColor(false),
+        onColor: this.onColor, onToggleScheme: this.onToggleScheme })
+      if (this.brush === InkBrush.Pen) {
+        PenStyleGrid({ current: this.taperIndex, dark: this.dark, paint: this.paint, ordinaryOnly: true,
+          choose: (index: number) => { this.activeWidth = -1; this.onTaper(taperKindForIndex(index)); } })
+      }
+    }
   }
 
   build() {
     Column() {
       this.TitleBand()
-      Divider().color(this.tokens().stroke)
-      Scroll() {
+      InkBrushPicker({ dark: this.dark, useIconFont: this.useIconFont, brush: this.brush, onPick: this.onBrush })
+        .margin({ left: 12, right: 12, bottom: 4 })
+      Scroll(this.scroll) {
         if (this.wide()) {
           Row({ space: 16 }) {
             Column({ space: 4 }) {
-              Text(t('controls.boardPenPalette.writingInk')).width('100%')
-                .fontSize(14).fontWeight(FontWeight.Medium).fontColor(this.tokens().textPrimary)
-              this.PenControls()
-            }.layoutWeight(1.34)
-            Column({ space: 4 }) {
-              Text(t('controls.boardPenPalette.highlighter')).width('100%')
-                .fontSize(14).fontWeight(FontWeight.Medium).fontColor(this.tokens().textPrimary)
-              this.MarkerControls()
+              this.BrushControls()
             }.layoutWeight(1)
-          }.alignItems(VerticalAlign.Top).padding(14).width('100%')
+            Column({ space: 4 }) {
+              this.BrushDetails()
+            }.layoutWeight(1)
+          }.alignItems(VerticalAlign.Top).padding({ left: 14, right: 14, top: 6, bottom: 12 }).width('100%')
         } else {
-          Column() {
-            if (this.highlighter) {
-              this.MarkerControls()
-            } else {
-              this.PenControls()
-            }
+          Column({ space: 6 }) {
+            this.BrushControls()
+            this.BrushDetails()
           }.padding({ left: 14, right: 14, top: 6, bottom: 12 }).width('100%')
         }
-      }.width('100%').constraintSize({ maxHeight: Math.max(64, this.availableHeight - 60) })
+      }.width('100%').constraintSize({ maxHeight: Math.max(64, this.availableHeight - 114) })
         .scrollBar(BarState.Auto).align(Alignment.TopStart)
-    }.width(this.wide() ? 674 : this.highlighter ? 324 : 376)
+    }.width(this.wide() ? 674 : 376)
       .constraintSize({ maxWidth: Math.max(200, this.availableWidth - 24) })
       .backgroundColor(this.tokens().surfaceAlt)
       .border({ width: 0.8, radius: 12, color: this.tokens().stroke }).borderRadius(12)
       .shadow({ radius: 18, color: '#2A000000', offsetY: 5 })
       .hitTestBehavior(HitTestMode.BLOCK_HIERARCHY).clip(true)
   }
-}
-
-function CanvasInkRendererStyle(swatch: Swatch): string {
-  return 'rgb(' + swatch.R + ',' + swatch.G + ',' + swatch.B + ')';
 }

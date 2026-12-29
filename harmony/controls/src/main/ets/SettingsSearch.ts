@@ -1,3 +1,5 @@
+import { InkBrush } from '@inkcanvas/core';
+
 export enum SettingsPage {
   General, Writing, Canvas, Touch, Appearance, Presentation, Lottery, Extensions, Backup, Storage, About, Shortcuts
 }
@@ -27,12 +29,21 @@ const shortcutSections: string[] = ['settings.shortcuts.section.edit', 'settings
 
 export function settingsPageTitleKey(page: SettingsPage): string { return 'settings.nav.' + pageNames[page]; }
 
+export function settingsWritingBrush(titleKey: string): InkBrush {
+  if (titleKey.startsWith('settings.writing.inkWash')) return InkBrush.InkWash;
+  if (titleKey.startsWith('settings.writing.highlighter') || titleKey === 'controls.colorPalette.highlighterColors') {
+    return InkBrush.Highlighter;
+  }
+  return InkBrush.Pen;
+}
+
 export function settingsResultScope(item: SettingsSearchItem, translate: (key: string) => string): string {
   const page = translate(settingsPageTitleKey(item.page));
   let section = item.sectionKey;
   if (section === undefined && item.page === SettingsPage.Writing) {
-    if (item.titleKey.startsWith('settings.writing.inkWash')) section = 'settings.writing.section.inkWash';
-    else if (item.titleKey.startsWith('settings.writing.highlighter')) section = 'settings.writing.section.highlighter';
+    const brush = settingsWritingBrush(item.titleKey);
+    if (brush === InkBrush.InkWash) section = 'settings.writing.section.inkWash';
+    else if (brush === InkBrush.Highlighter) section = 'settings.writing.section.highlighter';
     else if (item.titleKey !== 'settings.writing.smartScript.title') section = writingSections[item.section];
   }
   if (section === undefined && item.page === SettingsPage.Shortcuts) section = shortcutSections[item.section];
@@ -126,9 +137,11 @@ export const mobileSettingsItems: SettingsSearchItem[] = [
   ...group(SettingsPage.General, 'settings.general.section.appManagement',
     ['settings.general.resetRecommended.title', 'settings.general.endSession.title']),
   ...entries(SettingsPage.Writing, ['settings.writing.inkStyle.title', 'settings.writing.penNib.title',
-    'controls.boardPenPalette.penWidth', 'settings.writing.cursor.title', 'settings.writing.inkWashWidth.title',
+    'controls.boardPenPalette.penWidth', 'settings.writing.cursor.title', 'controls.colorPalette.penColors',
+    'settings.writing.inkWashColor.title', 'settings.writing.inkWashWidth.title',
     'settings.writing.inkWashDryness.title', 'settings.writing.inkWashAngle.title', 'settings.writing.inkWashFlatness.title',
-    'settings.writing.highlighterFollow.title', 'settings.writing.highlighterWidth.title', 'settings.writing.highlighterOpacity.title']),
+    'controls.colorPalette.highlighterColors', 'settings.writing.highlighterFollow.title', 'settings.writing.highlighterWidth.title',
+    'settings.writing.highlighterOpacity.title']),
   ...entries(SettingsPage.Writing, ['settings.writing.pathMode.title', 'settings.writing.pressureCurve.title',
     'settings.writing.hardwarePressure.title', 'settings.writing.penTilt.title', 'settings.writing.pressureSensitivity.title',
     'settings.writing.pressureMin.title', 'settings.writing.pressureMax.title', 'settings.writing.repairLift.title'], 1),

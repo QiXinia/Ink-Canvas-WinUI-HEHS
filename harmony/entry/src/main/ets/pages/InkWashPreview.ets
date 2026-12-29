@@ -10,6 +10,7 @@ export struct InkWashPreview {
   @Prop @Watch('draw') angle: number = 44;
   @Prop @Watch('draw') flatness: number = 0.44;
   @Prop @Watch('draw') dark: boolean = false;
+  @Prop @Watch('draw') packedColor: number = 0xFF151821;
   private context: CanvasRenderingContext2D = new CanvasRenderingContext2D(new RenderingContextSettings(true));
   private ready: boolean = false;
 
@@ -19,7 +20,11 @@ export struct InkWashPreview {
     const h = this.context.height;
     this.context.clearRect(0, 0, w, h);
     const pen = new StrokeAttributes();
-    pen.Color = InkColor.fromPackedArgb(this.dark ? 0xFFF4F5F6 : 0xFF151821);
+    pen.Color = InkColor.fromPackedArgb(this.packedColor);
+    const luminance = ((this.packedColor >>> 16) & 255) * 0.2126 + ((this.packedColor >>> 8) & 255) * 0.7152 +
+      (this.packedColor & 255) * 0.0722;
+    this.context.fillStyle = luminance > 144 ? '#252A33' : '#FDFCF9';
+    this.context.fillRect(0, 0, w, h);
     pen.TaperKind = TaperKind.InkWash;
     pen.BaseWidth = this.brushWidth;
     const stroke = new InkStroke(pen);

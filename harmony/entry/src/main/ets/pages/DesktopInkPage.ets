@@ -1,4 +1,5 @@
-import { InkColor, InkDocument, PenNib, identityMatrix, matrixToArray, toEraserRadius, toTaperKind } from '@inkcanvas/core';
+import { InkBrush, InkColor, InkDocument, INK_WASH_PEN_STYLE, PenNib, identityMatrix, inkBrushColor,
+  matrixToArray, toEraserRadius, toTaperKind } from '@inkcanvas/core';
 import type { AppSettings } from '@inkcanvas/core';
 import type { InkStroke } from '@inkcanvas/core';
 import { InkController, InkTool, InkEraserMode, PointerKind, PointerSample, Invalidation,
@@ -168,7 +169,8 @@ struct DesktopInkPage {
     this.ink.ConfigurePenWidths(canvas.inkWidth, canvas.highlighterWidth ?? canvas.inkWidth);
     this.ink.CurrentAttributes.TaperKind = toTaperKind(canvas.inkStyle);
     this.ink.CurrentAttributes.Nib = canvas.penNib === 1 ? PenNib.Ellipse45 : PenNib.Round;
-    if (typeof canvas.penColor === 'number') this.ink.CurrentAttributes.Color = InkColor.fromPackedArgb(canvas.penColor);
+    const brush = canvas.inkStyle === INK_WASH_PEN_STYLE ? InkBrush.InkWash : InkBrush.Pen;
+    this.ink.CurrentAttributes.Color = InkColor.fromPackedArgb(inkBrushColor(canvas, brush, false));
     this.ink.EraserRadius = toEraserRadius(canvas.eraserSize);
     this.ink.EraserMode = canvas.eraserType === 1 ? InkEraserMode.Area : InkEraserMode.WholeStroke;
     this.ink.ConfigureShapeRecognition(settings.inkToShape);

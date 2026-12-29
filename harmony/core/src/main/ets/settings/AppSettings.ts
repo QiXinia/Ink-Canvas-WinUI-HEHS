@@ -62,8 +62,9 @@ export interface CanvasSettings {
   smartScriptStraightenStrokes?: boolean;
   smartScriptAlignLines?: boolean;
   smartScriptOptimizeCjk?: boolean;
-  // 笔/荧光笔颜色与图形种类（可空；null 省略写出，C# JsonIgnore WhenWritingNull）。
+  // 可空颜色使用随纸色的默认颜色。水墨与普通笔各自保留最近选色。
   penColor?: number | null;
+  inkWashColor?: number | null;
   highlighterColor?: number | null;
   shapeKind?: number | null;
   inkWidth: number;
@@ -73,6 +74,7 @@ export interface CanvasSettings {
   isCompressPicturesUploaded: boolean;
   isShowCursor: boolean;
   inkStyle: number;
+  regularInkStyle?: number;
   eraserSize: number;
   eraserDiameter?: number | null;
   eraserType: number;
@@ -351,6 +353,7 @@ export function createDefaultSettings(): AppSettings {
       isCompressPicturesUploaded: false,
       isShowCursor: false,
       inkStyle: 0,
+      regularInkStyle: 0,
       eraserSize: 2,
       eraserType: 0,
       hideStrokeWhenSelecting: true,
@@ -526,6 +529,7 @@ export function resetToRecommendation(settings: AppSettings): void {
   settings.canvas.isCompressPicturesUploaded = false;
   settings.canvas.isShowCursor = false;
   settings.canvas.inkStyle = 0;
+  settings.canvas.regularInkStyle = 0;
   settings.canvas.penNib = 0;
   settings.canvas.strokePathMode = 0;
   settings.canvas.pressureCurve = 0;

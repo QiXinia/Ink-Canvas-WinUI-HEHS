@@ -5,7 +5,8 @@ import { stripTypeScriptTypes } from 'node:module';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
 import { InkColor, InkDocument, InkPoint, InkStroke, StrokeAttributes, UndoStack, identityMatrix, matrixFromArray,
-  matrixToArray } from '@inkcanvas/core';
+  matrixToArray, InkBrush, INK_WASH_PEN_STYLE, isRegularInkStyle, regularInkStyle, inkBrushColor,
+  toTaperKind, TaperKind, encodePdfInk } from '@inkcanvas/core';
 import { InkController, InkTool } from '@inkcanvas/ink';
 import { PointerKind, PointerSample } from '../harmony/ink/src/main/ets/ControllerTypes.ts';
 import { isInkEditingCommand } from '../harmony/controls/src/main/ets/FloatingBarCatalog.ts';
@@ -21,6 +22,7 @@ import * as grants from '../harmony/entry/src/main/ets/pages/IncomingCourseware.
 import { CoursewareReturn } from '../harmony/entry/src/main/ets/pages/CoursewareReturn.ts';
 import { DocumentScroll } from '../harmony/entry/src/main/ets/pages/DocumentScroll.ts';
 import { VerifiedBoardPdf } from '../harmony/core/src/main/ets/persistence/BoardArchive.ts';
+import { restorePdfPages } from '../harmony/entry/src/main/ets/pages/PdfEditableInk.ts';
 import { loadAdapter } from './node/arkts-adapter.mjs';
 
 const local = name => readFileSync(new URL('../' + name, import.meta.url), 'utf8').replaceAll('\r', '');
@@ -153,6 +155,7 @@ function handler(name) {
 const handlers = ['canReceiveDocument', 'workspaceHasContent', 'writingInProgress', 'receiveDocument', 'onBackPress', 'showStart',
   'writingLayout', 'writingCommand', 'reflowWriting', 'switchWritingBar', 'setWritingSize', 'closeSettingsPage',
   'chooseShape', 'chooseBoardColor', 'toolOptions', 'tapSelectionTool', 'activeEraserDiameter', 'changeEraserDiameter',
+  'savedPenBrush', 'currentInkBrush', 'darkShapePaper', 'changeBrushColor', 'changeRegularInkStyle', 'activateInkBrush',
   'changeFingerPan',
   'handleKey', 'openBoard', 'exitBoard', 'syncBoard', 'applyInkColor', 'toggleSideBoard', 'rememberBoardPage', 'canReplaceCourseware',
   'startCourseware', 'exitCourseware', 'openPdfCourseware', 'loadPdfCourseware', 'openCourseware', 'cancelCoursewarePassword',
@@ -179,6 +182,7 @@ function page(kit = {}) {
     ...grants, matrixToArray, matrixFromArray, identityMatrix, CoursewareReturn, CoursewareSession, UndoStack, InkTool,
     documentViewport, supportsWritingBar, writingViewport, SETTINGS_WIDE_MIN_WIDTH: 740,
     containPlacement, InkColor, BoardBackground, BoardDocument, PointerKind, isInkEditingCommand,
+    InkBrush, INK_WASH_PEN_STYLE, isRegularInkStyle, regularInkStyle, inkBrushColor, toTaperKind,
     setTimeout: callback => queueMicrotask(callback),
     boardNativeText, transformedBounds, boardPreview, MAX_BOARD_BYTES: 1024 * 1024,
     boardPaper, backgroundName, t: key => key, getContext: () => context,
@@ -206,10 +210,10 @@ function page(kit = {}) {
     inkCastForeground: { setVisible: noop }, flushCoursewareCheckpoint: noop, scheduleCoursewareCheckpoint: noop,
     pptAudioPlayer: null, videoControllers: new Map(), classroomPanel: '', pptMediaPath: '',
     overlayBlocksInk: () => !!p.overlay, wordDraftChanged: () => false, coursewareBusy: false,
-    settings: { appearance: {}, behavior: {}, canvas: {}, gesture: { isEnableTwoFingerZoom: true } },
+    settings: { appearance: {}, behavior: {}, canvas: { inkStyle: 0 }, gesture: { isEnableTwoFingerZoom: true } },
     windowWidth: 320, windowHeight: 240,
     writingActions: false, writingFocus: false, writingPages: false, pdfOrganizerBack: 0,
-    selectedShape: -1,
+    selectedShape: -1, taperIndex: 0, paletteBrush: InkBrush.Pen,
     touchSettings: noop, applyPenWidths: noop,
     closeFormulaEditor: noop, finishFormulaDrag: noop, finishImageDrag: noop, releaseBoardPixelMaps: noop,
     applyGestures: noop, refreshScene: noop, refreshNativeBoardObjects: noop, resetOfficePage: noop,
@@ -382,10 +386,9 @@ test('tablet tools restore the last shape, keep marker and wash widths separate,
   p.handleMobileCommand('shapes');
   assert.ok(p.shapeOpen);
   p.toolOptions('highlighter');
-  assert.ok(p.paletteOpen && p.paletteHighlighter && !p.shapeOpen);
+  assert.ok(p.paletteOpen && p.paletteBrush === InkBrush.Highlighter && !p.shapeOpen);
   p.setWritingSize(36);
-  p.toolOptions('pen');
-  p.taperIndex = 7;
+  p.toolOptions('inkWash');
   p.setWritingSize(60);
   assert.equal(p.settings.canvas.highlighterWidth, 18);
   assert.equal(p.settings.canvas.InkWashWidth, 60);
@@ -393,6 +396,69 @@ test('tablet tools restore the last shape, keep marker and wash widths separate,
     p.changeEraserDiameter(v);
     assert.equal(p.controller.EraserRadius, r);
   }
+});
+
+test('independent pen, ink-wash and highlighter preferences produce the actual board and editable PDF strokes', () => {
+  const p = page();
+  p.openBoard();
+  p.controller.ConfigurePenWidths(3, 12);
+  p.controller.InkWashWidth = 25;
+  p.changeRegularInkStyle(5);
+  const colors = [0xff2266a0, 0xffa03042, 0xff84cc16];
+  const brushKinds = [InkBrush.Pen, InkBrush.InkWash, InkBrush.Highlighter];
+  const signature = strokes => strokes.map(item => [
+    item.Attributes.Color.packedArgb() >>> 0, item.Attributes.effectiveTaper(), item.Attributes.BaseWidth,
+    item.Attributes.IsHighlighter, item.Attributes.effectiveTaper() === TaperKind.InkWash && item.InkWash !== null
+  ]);
+  const expected = [
+    [colors[0], TaperKind.Natural, 3, false, false],
+    [colors[1], TaperKind.InkWash, 25, false, true],
+    [colors[2], TaperKind.None, 12, true, false]
+  ];
+  let clock = 0;
+  function drawRow(brush, index) {
+    p.activateInkBrush(brush, true);
+    assert.equal(p.paletteBrush, brush);
+    assert.equal(p.onBackPress(), true, 'Back closes the palette and keeps the selected tool');
+    const sample = (x, delta) => new PointerSample(1, x, 60 + index * 40, 0.65, 0, 0,
+      PointerKind.Pen, clock + delta);
+    p.controller.onPointerDown(sample(22, 0));
+    p.controller.onPointerMove(sample(55, 12));
+    p.controller.onPointerMove(sample(99, 24));
+    p.controller.onPointerUp(sample(140, 36));
+    p.controller.FlushTouchLift();
+    clock += 250;
+  }
+  brushKinds.forEach((brush, i) => p.changeBrushColor(colors[i], brush));
+  brushKinds.forEach(drawRow);
+  assert.deepEqual(signature(p.board.Current.Document.Strokes), expected);
+  const boardCopy = new BoardDocument();
+  boardCopy.loadJson(p.board.saveBoardJson());
+  assert.deepEqual(signature(boardCopy.Current.Document.Strokes), expected);
+  assert.equal(p.settings.canvas.regularInkStyle, 5);
+
+  p.activateInkBrush(InkBrush.InkWash, false);
+  p.pdfCanAnnotate = true;
+  start(p, 'pdf');
+  assert.equal(p.mode, 'courseware');
+  brushKinds.forEach(drawRow);
+  assert.deepEqual(signature(p.courseware.Current.Strokes), expected);
+  const bytes = encodePdfInk(p.courseware.Current.Strokes);
+  const restored = restorePdfPages([{ page: 0, width: 750, data: Buffer.from(bytes).toString('base64'), layers: '',
+    contours: '' }], 1, base64 => Buffer.from(base64, 'base64')).pages.get(0);
+  assert.deepEqual(signature(restored), expected);
+
+  p.activateInkBrush(InkBrush.Pen, false);
+  p.pdfCanAnnotate = false;
+  p.handleMobileCommand('inkWash');
+  assert.equal(p.controller.Tool, InkTool.Pen);
+  assert.equal(p.taperIndex, 5);
+  assert.equal(p.paletteOpen, false);
+  p.exitCourseware(false, true, true);
+  assert.equal(p.mode, 'board');
+  assert.equal(p.currentInkBrush(), InkBrush.InkWash);
+  assert.equal(p.settings.canvas.regularInkStyle, 5);
+  assert.deepEqual(signature(p.board.Current.Document.Strokes), expected);
 });
 
 function stroke() {

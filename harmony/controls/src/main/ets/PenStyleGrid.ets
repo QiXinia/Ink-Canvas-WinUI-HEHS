@@ -28,9 +28,12 @@ export struct InkStrokeSample {
       this.paint(ctx, penPreviewStroke(this.styleIndex, this.colorValue, true, 96, 32));
     } else {
       const size = 12;
-      ctx.fillStyle = this.dark ? '#393F49' : '#E8EDF5';
+      const luminance = ((this.colorValue >>> 16) & 255) * 0.2126 + ((this.colorValue >>> 8) & 255) * 0.7152 +
+        (this.colorValue & 255) * 0.0722;
+      const darkPaper = luminance > 144;
+      ctx.fillStyle = darkPaper ? '#393F49' : '#E8EDF5';
       ctx.fillRect(0, 0, ctx.width, ctx.height);
-      ctx.fillStyle = this.dark ? '#48505D' : '#D2DBE9';
+      ctx.fillStyle = darkPaper ? '#48505D' : '#D2DBE9';
       for (let row = 0; row * size < ctx.height; row++) {
         for (let col = row % 2; col * size < ctx.width; col += 2) {
           ctx.fillRect(col * size, row * size, size, size);
@@ -58,6 +61,7 @@ export struct InkStrokeSample {
 export struct PenStyleGrid {
   @Prop current: number = 0;
   @Prop dark: boolean = false;
+  @Prop ordinaryOnly: boolean = false;
   paint: (ctx: CanvasRenderingContext2D, stroke: InkStroke) => void = () => {};
   choose: (style: number) => void = () => {};
 
@@ -91,7 +95,8 @@ export struct PenStyleGrid {
         this.Style(4)
         this.Style(5)
         this.Style(6)
-        this.Style(7)
+        if (!this.ordinaryOnly) this.Style(7)
+        else Row().layoutWeight(1)
       }.width('100%')
     }.width('100%')
   }

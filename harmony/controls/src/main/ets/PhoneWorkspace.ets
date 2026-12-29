@@ -1,4 +1,4 @@
-import { t, documentPageIndex } from '@inkcanvas/core';
+import { ERASER_DIAMETERS, t, documentPageIndex } from '@inkcanvas/core';
 import { IconGlyph, INK_ICON_REGULAR } from './IconGlyph';
 import { SelectionRegionIcon } from './SelectionRegionIcon';
 import { WindowsGlyph } from './WindowsGlyphs';
@@ -42,6 +42,7 @@ export struct PhoneWorkspace {
   @Prop writingBar: boolean = false;
   @Prop writingTop: number = 0;
   @Prop eraserDiameter: number = 90;
+  @Prop inkWashSelected: boolean = false;
   @Prop speedEraser: boolean = false;
   @Prop fingerPan: boolean = false;
   @State private sliderDiameter: number = 0;
@@ -130,6 +131,7 @@ export struct PhoneWorkspace {
 
   private active(id: string): boolean {
     if (id === 'fingerPan') return this.fingerPan;
+    if (id === 'inkWash') return this.inkWashSelected;
     if (id === 'eraser') return this.selected.startsWith('eraser');
     if (id === 'more') return this.sheet === 'more';
     if (id === 'search') return this.searchOpen;
@@ -138,8 +140,16 @@ export struct PhoneWorkspace {
 
   private primary(): PhoneTool[] {
     const out: PhoneTool[] = [];
-    for (const key of this.layout().tools) {
-      if (key === 'pen') out.push(new PhoneTool(key, t('app.toolHint.pen'), WindowsGlyph.PenWpf));
+    const slots = this.layout().tools;
+    for (const key of slots) {
+      if (key === 'pen') {
+        if (this.selected === 'highlighter' && !slots.includes('highlighter')) {
+          out.push(new PhoneTool('highlighter', t('floatingBar.highlighter.label'), WindowsGlyph.HighlightWpf));
+        } else {
+          out.push(new PhoneTool(key, t(this.inkWashSelected ? 'settings.writing.section.inkWash' : 'app.toolHint.pen'),
+            WindowsGlyph.PenWpf));
+        }
+      }
       if (key === 'eraser') out.push(new PhoneTool(key, t('board.toolbar.eraser'), WindowsGlyph.Eraser));
       if (key === 'select') out.push(new PhoneTool(key, t('board.toolbar.select'), WindowsGlyph.SelectWpf));
       if (key === 'undo') out.push(new PhoneTool(key, t('board.toolbar.undo'), WindowsGlyph.Undo));
@@ -249,6 +259,9 @@ export struct PhoneWorkspace {
     }
     if (this.hasSelection) tools.push(new PhoneTool('assistantSelection', t('controls.assistant.status.capturing'), WindowsGlyph.Agent));
     if (!shown.includes('pen')) tools.push(new PhoneTool('pen', t('app.toolHint.pen'), WindowsGlyph.PenWpf));
+    if (this.allowInkCommands) {
+      tools.push(new PhoneTool('inkWash', t('settings.writing.section.inkWash'), WindowsGlyph.PenWpf));
+    }
     if (!shown.includes('undo')) tools.push(new PhoneTool('undo', t('board.toolbar.undo'), WindowsGlyph.Undo));
     if (this.mode === 'courseware') {
       if (this.kind === 'pdf') {
@@ -857,8 +870,26 @@ export struct PhoneWorkspace {
     }.width('100%')
     Row() {
       Text(t('controls.eraserPalette.size')).fontSize(14).layoutWeight(1).fontColor(themeTokens(this.dark).textPrimary)
-      Text(Math.round(this.sliderDiameter || this.eraserDiameter) + ' px').fontSize(14).fontColor(themeTokens(this.dark).accent)
+      Text((this.sliderDiameter || this.eraserDiameter).toString() + ' px').fontSize(14).fontColor(themeTokens(this.dark).accent)
     }.height(42).width('100%').padding({ left: 6, right: 6 })
+    Row({ space: 4 }) {
+      ForEach(ERASER_DIAMETERS, (value: number, i: number) => {
+        Button({ type: ButtonType.Normal }) {
+          Column({ space: 3 }) {
+            Stack() {
+              Row().width(9 + i * 5).height(9 + i * 5).borderRadius(16)
+                .border({ radius: 16, width: 1.6, color: themeTokens(this.dark).accent })
+                .backgroundColor(themeTokens(this.dark).surface)
+            }.height(30).width('100%')
+            Text(value.toString()).fontSize(13).maxLines(1).fontColor(themeTokens(this.dark).textPrimary)
+          }
+        }.layoutWeight(1).height(57).padding(0).borderRadius(7)
+          .backgroundColor(Math.abs(this.eraserDiameter - value) < 0.6 ? themeTokens(this.dark).accentSoft : Color.Transparent)
+          .accessibilitySelected(Math.abs(this.eraserDiameter - value) < 0.6)
+          .accessibilityText(t('controls.eraserPalette.diameter') + ' ' + value.toString() + ' px')
+          .bindTips(value.toString() + ' px').onClick(() => { this.sliderDiameter = 0; this.onDiameter(value); })
+      }, (value: number) => value.toString())
+    }.width('100%')
     Slider({ min: 10, max: 200, step: 1, value: this.sliderDiameter || this.eraserDiameter })
       .width('100%').height(40).accessibilityText(t('controls.eraserPalette.diameter'))
       .onChange((value: number, mode: SliderChangeMode) => {
@@ -868,19 +899,6 @@ export struct PhoneWorkspace {
           this.sliderDiameter = 0;
         }
       })
-    Row({ space: 4 }) {
-      ForEach([45, 72, 90, 112.5, 162], (value: number, i: number) => {
-        Button({ type: ButtonType.Normal }) {
-          Row().width(9 + i * 5).height(9 + i * 5).borderRadius(16)
-            .border({ radius: 16, width: 1.6, color: themeTokens(this.dark).accent })
-            .backgroundColor(themeTokens(this.dark).surface)
-        }.layoutWeight(1).height(46).padding(0).borderRadius(7)
-          .backgroundColor(Math.abs(this.eraserDiameter - value) < 0.6 ? themeTokens(this.dark).accentSoft : Color.Transparent)
-          .accessibilitySelected(Math.abs(this.eraserDiameter - value) < 0.6)
-          .accessibilityText(t('controls.eraserPalette.diameter') + ' ' + Math.round(value))
-          .bindTips(Math.round(value) + ' px').onClick(() => { this.sliderDiameter = 0; this.onDiameter(value); })
-      }, (value: number) => value.toString())
-    }.width('100%')
     Row() {
       Text(t('settings.writing.speedEraser.title')).layoutWeight(1).fontSize(14).fontColor(themeTokens(this.dark).textPrimary)
       Toggle({ type: ToggleType.Switch, isOn: this.speedEraser })

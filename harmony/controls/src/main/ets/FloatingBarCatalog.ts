@@ -13,7 +13,7 @@ export interface FloatingBarButton {
 }
 
 export function isInkEditingCommand(id: string): boolean {
-  return id === 'pen' || id === 'highlighter' || id === 'laser' || id === 'clear' || id === 'clearAndMouse' ||
+  return id === 'pen' || id === 'inkWash' || id === 'highlighter' || id === 'laser' || id === 'clear' || id === 'clearAndMouse' ||
     id.startsWith('eraser') || id === 'select' || id === 'shapes' || id === 'undo' || id === 'redo' ||
     id === 'saveAnnotatedPdf' || id === 'smartScriptPage';
 }

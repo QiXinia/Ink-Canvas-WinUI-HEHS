@@ -1,5 +1,6 @@
 export const MODULE: string = 'core';
 export { toTaperKind, toPenStyle, toEraserRadius, menuCatalogProbe, PEN_NIB_KEYS, PEN_STYLE_KEYS, ERASER_SIZE_KEYS, ERASER_MODE_KEYS, AUTO_DELETE_DAYS, THEME_OPTION_KEYS, PEN_WIDTH_MINIMUM, PEN_WIDTH_MAXIMUM, HIGHLIGHTER_WIDTH_MAXIMUM, PEN_WIDTH_STEP, HIGHLIGHTER_ALPHA_MINIMUM, HIGHLIGHTER_ALPHA_MAXIMUM, HIGHLIGHTER_ALPHA_STEP } from './src/main/ets/settings/OriginalMenuCatalog';
+export { InkBrush, INK_WASH_PEN_STYLE, isRegularInkStyle, regularInkStyle, inkBrushColor, ERASER_DIAMETERS } from './src/main/ets/settings/OriginalMenuCatalog';
 export { resetToRecommendation } from './src/main/ets/settings/AppSettings';
 export { InkPoint } from './src/main/ets/ink/InkPoint';
 export { WASH_CHUNK, WASH_OPACITY, washOptions, washKey, usesInkWash, extendWashArcs, buildWashChunk } from './src/main/ets/ink/InkWashGeometry';

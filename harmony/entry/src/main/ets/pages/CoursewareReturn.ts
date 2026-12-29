@@ -1,6 +1,6 @@
 // @parity src/InkCanvas.Ink/InkController.cs
 import { InkDocument, InkStroke, Matrix3x2, matrixFromArray, matrixToArray, UndoStack } from '@inkcanvas/core';
-import type { ShapeKind } from '@inkcanvas/core';
+import type { InkBrush, ShapeKind } from '@inkcanvas/core';
 import { InkController, InkTool } from '@inkcanvas/ink';
 import type { ISelectionElement } from '@inkcanvas/ink';
 
@@ -9,6 +9,7 @@ import type { ISelectionElement } from '@inkcanvas/ink';
 // the same return point. No board contents or history actions are copied to storage.
 export class CoursewareReturn {
   readonly selectedId: string;
+  readonly penBrush: InkBrush | null;
   private readonly document: InkDocument;
   private readonly version: number;
   private readonly history: UndoStack;
@@ -21,7 +22,7 @@ export class CoursewareReturn {
   private readonly strokes: InkStroke[];
   private readonly elements: ISelectionElement[];
 
-  constructor(controller: InkController, selectedId: string) {
+  constructor(controller: InkController, selectedId: string, penBrush: InkBrush | null = null) {
     this.document = controller.Document;
     this.version = this.document.Version;
     this.history = controller.History;
@@ -34,6 +35,7 @@ export class CoursewareReturn {
     this.strokes = controller.Selection.slice();
     this.elements = controller.SelectedElements.slice();
     this.selectedId = selectedId;
+    this.penBrush = penBrush;
     controller.History = new UndoStack(this.history.Capacity);
   }
 

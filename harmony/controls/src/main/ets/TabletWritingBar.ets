@@ -144,7 +144,7 @@ export struct TabletWritingBar {
         Row() {
           this.Command('mouse', t('modules.infinite.command.pan'), WindowsGlyph.Hand)
           this.Command('select', t('board.toolbar.select'), WindowsGlyph.SelectWpf)
-          this.Command('pen', t('board.dock.pen'), WindowsGlyph.PenWpf)
+          this.Command('pen', t(this.wash ? 'settings.writing.section.inkWash' : 'board.dock.pen'), WindowsGlyph.PenWpf)
           this.Command('highlighter', t('floatingBar.highlighter.label'), WindowsGlyph.HighlightWpf)
           this.Command('eraser', t('board.toolbar.eraser'), WindowsGlyph.Eraser)
           this.Command('shapes', t('board.toolbar.shape'), WindowsGlyph.ShapesWpf)

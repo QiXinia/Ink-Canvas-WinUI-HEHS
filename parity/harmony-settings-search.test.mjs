@@ -3,9 +3,10 @@ import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
+import { InkBrush } from '@inkcanvas/core';
 import {
   SettingsPage, findSettingsItems, mobileSettingsItems, mobileShortcutItems, settingControlId, settingItemId,
-  settingsPrerequisite, settingsPrerequisiteKey, settingsResultScope, settingsRevealOffset
+  settingsPrerequisite, settingsPrerequisiteKey, settingsResultScope, settingsRevealOffset, settingsWritingBrush
 } from '../harmony/controls/src/main/ets/SettingsSearch.ts';
 
 const raw = path => readFileSync(new URL(path, import.meta.url), 'utf8');
@@ -85,6 +86,20 @@ test('search exposes real sections and explains settings controlled by another s
   assert.match(results, /Text\(this.requirement\(item\)\)/);
 });
 
+test('each independently saved brush color is searchable in its corresponding writing pane', () => {
+  for (const [key, brush, section] of [
+    ['controls.colorPalette.penColors', InkBrush.Pen, 'settings.writing.section.pen'],
+    ['settings.writing.inkWashColor.title', InkBrush.InkWash, 'settings.writing.section.inkWash'],
+    ['controls.colorPalette.highlighterColors', InkBrush.Highlighter, 'settings.writing.section.highlighter']
+  ]) {
+    const title = translated(key);
+    const item = findSettingsItems(title, translated, () => true).find(entry => entry.titleKey === key);
+    assert.equal(item?.section, 0);
+    assert.equal(settingsWritingBrush(item.titleKey), brush);
+    assert.ok(settingsResultScope(item, translated).endsWith(translated(section)));
+  }
+});
+
 test('a settings reveal brings clipped controls fully into view without moving a visible control', () => {
   assert.equal(settingsRevealOffset(0, 238, 55, 272), 226);
   assert.equal(settingsRevealOffset(100, -20, 52, 120), 68);
@@ -108,7 +123,7 @@ test('the actual settings handler waits for layout, reveals the prerequisite and
   const toasts = [];
   const page = runInNewContext(code + '\nnew SearchPage()', {
     setTimeout: task => scheduled.push(task), SettingsPage, settingItemId, settingControlId,
-    settingsPrerequisiteKey, settingsRevealOffset,
+    settingsPrerequisiteKey, settingsRevealOffset, settingsWritingBrush,
     promptAction: { showToast: toast => toasts.push(toast.message) },
     t: (key, name) => key + ':' + name
   });
@@ -170,7 +185,7 @@ test('settings ranking keeps direct matches ahead of category terms and honors m
 test('the same setting is applied by the selection popover and the Canvas category', () => {
   assert.match(host, /SettingToggle\('settings\.canvas\.fullRegion\.title'[\s\S]*?canvas\.requireFullRegionSelection = value/);
   assert.match(host, /onFull: \(full: boolean\)[\s\S]*?canvas\.requireFullRegionSelection = full/);
-  assert.match(host, /if \(item\.page === SettingsPage\.Writing\) this\.writingSection = item\.section/);
+  assert.match(host, /if \(item\.page === SettingsPage\.Writing\) \{\s*this.writingSection = item\.section;\s*this.settingsBrush = settingsWritingBrush\(item\.titleKey\)/);
   assert.match(host, /this.settingsRows.get\(this.settingsFocusItem\)/);
 });
 

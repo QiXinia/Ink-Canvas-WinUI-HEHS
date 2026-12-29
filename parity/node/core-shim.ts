@@ -17,6 +17,8 @@ export {
 } from '../../harmony/core/src/main/ets/ink/TaperProfile';
 export { OneEuroFilter } from '../../harmony/core/src/main/ets/ink/OneEuroFilter';
 export { toTaperKind, toPenStyle, toEraserRadius, menuCatalogProbe } from '../../harmony/core/src/main/ets/settings/OriginalMenuCatalog';
+export { InkBrush, INK_WASH_PEN_STYLE, isRegularInkStyle, regularInkStyle, inkBrushColor,
+  ERASER_DIAMETERS } from '../../harmony/core/src/main/ets/settings/OriginalMenuCatalog';
 export { WASH_CHUNK, WASH_OPACITY, washOptions, washKey, usesInkWash, extendWashArcs, buildWashChunk } from '../../harmony/core/src/main/ets/ink/InkWashGeometry';
 export type { InkWashChunk } from '../../harmony/core/src/main/ets/ink/InkWashGeometry';
 export type { InkWashOptions } from '../../harmony/core/src/main/ets/settings/AppSettings';
