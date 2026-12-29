@@ -4350,6 +4350,9 @@ public static class LocKeys
     public const string Settings_Archive_KeepCount_Title = "settings.archive.keepCount.title";
     public const string Settings_Archive_ManualDir_Title = "settings.archive.manualDir.title";
     public const string Settings_Archive_MinStrokes_Title = "settings.archive.minStrokes.title";
+    public const string Settings_Archive_MobileList_Title = "settings.archive.mobileList.title";
+    public const string Settings_Archive_MobileRetention_Confirm = "settings.archive.mobileRetention.confirm";
+    public const string Settings_Archive_MobileRetention_Title = "settings.archive.mobileRetention.title";
     public const string Settings_Archive_OnlyChanged_Note = "settings.archive.onlyChanged.note";
     public const string Settings_Archive_OnlyChanged_Title = "settings.archive.onlyChanged.title";
     public const string Settings_Archive_OpenAutoDir_Action = "settings.archive.openAutoDir.action";
