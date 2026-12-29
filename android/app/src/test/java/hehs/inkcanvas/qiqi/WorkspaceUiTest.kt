@@ -282,9 +282,12 @@ class WorkspaceUiTest {
             click("dialogs.common.close")
             host.menus.settings()
             settle()
+            click("settings.nav.appearance")
             click("settings.appearance.language.title")
             assertTrue(has("settings.appearance.language.auto"))
             click("dialogs.common.back")
+            assertTrue(has("settings.appearance.language.title"))
+            click("settings.nav.writing")
             assertTrue(has("controls.boardPenPalette.inkOptionsTitle"))
             assertFalse(has("dialogs.common.close"))
             click("dialogs.common.back")
@@ -301,8 +304,11 @@ class WorkspaceUiTest {
             assertTrue(has("app.construction.title"))
             click("board.more.quickTools")
             click("board.more.settings")
+            click("settings.nav.appearance")
             click("settings.appearance.language.title")
             click("dialogs.common.back")
+            assertTrue(has("settings.appearance.language.title"))
+            click("settings.nav.writing")
             assertTrue(has("controls.boardPenPalette.inkOptionsTitle"))
             click("dialogs.common.back")
             assertTrue(has("board.file.insertPdf"))
@@ -336,6 +342,7 @@ class WorkspaceUiTest {
             fun tap(key: String) = measuredSheet().tap(host.str(key))
             host.menus.settings()
             settle()
+            tap("settings.nav.writing")
             screenshot(measuredSheet(), "tablet-settings")
             tap("board.toolbar.eraser")
             assertFalse(measuredSheet().walk().any { it.contentDescription == host.str("board.toolbar.clear") })
@@ -372,6 +379,7 @@ class WorkspaceUiTest {
             assertFalse(captions())
             host.menus.settings()
             settle()
+            measuredSheet().tap(host.str("settings.nav.appearance"))
             val root = measuredSheet()
             screenshot(root, "phone-settings")
             val labels = root.walk().filterIsInstance<android.widget.Switch>().single {
@@ -407,6 +415,7 @@ class WorkspaceUiTest {
             val selectedCurve = host.board.writingOptions.curve
             host.menus.settings()
             settle()
+            measuredSheet().tap(host.str("settings.nav.writing"))
             val root = measuredSheet()
             val control = root.walk().filterIsInstance<android.widget.Switch>().single {
                 it.text == host.str("settings.writing.hardwarePressure.title")
@@ -423,6 +432,113 @@ class WorkspaceUiTest {
             host.board.useHardwarePressure = true
             host.menus.restorePreferences()
             assertFalse(host.board.useHardwarePressure)
+        } finally { controller.pause().stop().destroy() }
+    }
+
+    @Test fun settingsSearchNavigatesActualRowsAndRestoresTheQueryOnBack() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val host = controller.get()
+        try {
+            host.preferences.edit().putString("locale", "zh-Hans").remove("requireFullRegionSelection").apply()
+            host.reloadAppearance()
+            host.menus.restorePreferences()
+            layout(host, 360, 725)
+            host.menus.settings()
+            settle()
+            val dialog = dialog()
+            val root = measuredSheet()
+            fun click(key: String) = root.tap(host.str(key))
+            fun search() = root.walk().filterIsInstance<android.widget.EditText>().single()
+            fun shown(key: String) = root.walk().any { it.isShown && it.contentDescription == host.str(key) }
+            assertTrue(SettingsPage.entries.all { shown(it.title) })
+            screenshot(root, "phone-settings-categories")
+            val revision = host.board.revision
+            val key = "settings.canvas.fullRegion.title"
+            search().setText("完全框住")
+            settle()
+            assertTrue(shown(key))
+            assertFalse(shown("settings.nav.writing"))
+            screenshot(measuredSheet(), "phone-settings-search")
+            click(key)
+            val field = measuredSheet().walk().filterIsInstance<android.widget.Switch>().single {
+                it.isShown && it.text == host.str(key)
+            }
+            assertTrue(field.isChecked)
+            assertNotNull((field.parent as View).background)
+            assertTrue(field.performClick())
+            assertFalse(host.board.requireFullRegionSelection)
+            assertFalse(host.preferences.getBoolean("requireFullRegionSelection", true))
+            screenshot(measuredSheet(), "phone-settings-match")
+            click("dialogs.common.back")
+            assertEquals("完全框住", search().text.toString())
+            @Suppress("DEPRECATION")
+            dialog.onBackPressed()
+            settle()
+            assertEquals("", search().text.toString())
+            assertFalse(field.isShown)
+            assertTrue(shown("settings.nav.shortcuts"))
+            click("settings.nav.canvas")
+            assertTrue(measuredSheet().walk().filterIsInstance<android.widget.Switch>().single {
+                it.isShown && it.text == host.str(key)
+            }.let { !it.isChecked })
+            click("dialogs.common.back")
+            layout(host, 960, 670)
+            click("settings.nav.shortcuts")
+            search().setText("ＣＴＲＬ＋Ｙ")
+            settle()
+            assertTrue(shown("board.toolbar.redo"))
+            click("board.toolbar.redo")
+            assertTrue(measuredSheet().walk().any { it.isShown && it.tag == "shortcuts.redo" && it.background != null })
+            assertEquals(revision, host.board.revision)
+            screenshot(measuredSheet(), "tablet-settings-shortcuts")
+            search().setText("missing-setting-12345")
+            settle()
+            assertTrue(root.walk().filterIsInstance<android.widget.TextView>().any {
+                it.isShown && it.text == host.str("settings.search.noResults")
+            })
+            assertSame(dialog, this.dialog())
+        } finally { controller.pause().stop().destroy() }
+    }
+
+    @Test fun settingsUseDesktopGroupsAndDriveRealSessionPreferences() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val host = controller.get()
+        try {
+            layout(host, 1024, 725)
+            assertEquals(listOf("general", "writing", "canvas", "touch", "appearance", "shortcuts", "presentation",
+                "lottery", "modules", "archive", "storage", "about"), SettingsPage.entries.map { it.id })
+            val rows = host.menus.settingsRows(SettingsState()) {}
+            assertEquals(SettingsPage.entries.toSet(), rows.map { it.page }.toSet())
+            assertEquals(rows.size, rows.map { it.id }.distinct().size)
+            for (item in rows) assertNotEquals(item.title, host.str(item.title))
+            host.menus.settings()
+            settle()
+            val root = measuredSheet()
+            fun click(key: String) = root.tap(host.str(key))
+            fun switch(key: String) = root.walk().filterIsInstance<android.widget.Switch>().single {
+                it.isShown && it.text == host.str(key)
+            }
+            for (page in SettingsPage.entries) {
+                click(page.title)
+                assertTrue(measuredSheet().walk().any { it.isShown && it.tag == rows.first { r -> r.page == page }.id })
+            }
+            click("settings.nav.lottery")
+            assertTrue(switch("settings.lottery.noRepeat.title").performClick())
+            assertTrue(host.features.lottery.noRepeat)
+            click("settings.nav.touch")
+            assertTrue(switch("settings.touch.twoFingerZoom.title").performClick())
+            assertFalse(host.preferences.getBoolean("gesture.twoFingerZoom", true))
+            click("settings.nav.archive")
+            assertTrue(switch("settings.archive.clearSaveInk.title").performClick())
+            assertTrue(host.preferences.getBoolean("clearSaveInk", false))
+            click("settings.nav.general")
+            assertTrue(switch("settings.general.confirmExit.title").performClick())
+            click("dialogs.common.back")
+            host.exitWorkspace()
+            settle()
+            assertFalse(host.isFinishing)
+            measuredSheet().tap(host.str("board.common.cancel"))
+            assertFalse(host.isFinishing)
         } finally { controller.pause().stop().destroy() }
     }
 
@@ -1000,6 +1116,7 @@ class WorkspaceUiTest {
             layout(host, 1024, 720)
             assertEquals(TabletWritingLayout.FLOATING, host.chrome.tabletWritingLayout)
             host.chrome.tap(host.str("board.more.settings"))
+            measuredSheet().tap(host.str("settings.nav.appearance"))
             measuredSheet().tap(host.str("settings.appearance.toolbar.layout"))
             measuredSheet().tap(host.str(TabletWritingLayout.TOP.label))
             dialog().dismiss()

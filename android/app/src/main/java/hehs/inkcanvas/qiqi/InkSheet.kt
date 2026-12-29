@@ -46,6 +46,8 @@ internal class InkSheet(
 ) {
     private val context = ui.context
     private var navigateUp: (() -> Unit)? = null
+    var onNavigateUp: (() -> Boolean)? = null
+    var onFind: (() -> Unit)? = null
     private val scrim = ColorDrawable(Color.TRANSPARENT)
     private val surface = ui.frontPanel ?: boardViewport
 
@@ -101,6 +103,8 @@ internal class InkSheet(
     private val body = ScrollView(context).apply {
         addView(content)
     }
+    private var navigation: LinearLayout? = null
+    private var searchBox: View? = null
     private var fixedTop: LinearLayout? = null
     private var fixedBottom: LinearLayout? = null
     private var reveal: View? = null
@@ -149,7 +153,7 @@ internal class InkSheet(
     fun parent(back: (() -> Unit)?, showClose: Boolean) {
         if (back == null) return
         fun leave() {
-            if (!dialog.isShowing) return
+            if (!dialog.isShowing || onNavigateUp?.invoke() == true) return
             dismiss()
             back()
         }
@@ -159,7 +163,10 @@ internal class InkSheet(
         header.addView(ui.action(ui.tr("dialogs.common.back"), "ChevronLeft", caption = false, action = ::leave),
             0, LinearLayout.LayoutParams(context.dp(48), context.dp(48)))
         dialog.setOnKeyListener { _, key, event ->
-            if (key != android.view.KeyEvent.KEYCODE_ESCAPE) false else {
+            if (key == android.view.KeyEvent.KEYCODE_F && event.isCtrlPressed && onFind != null) {
+                if (event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0) onFind?.invoke()
+                true
+            } else if (key != android.view.KeyEvent.KEYCODE_ESCAPE) false else {
                 if (event.action == android.view.KeyEvent.ACTION_UP && !event.isCanceled) leave()
                 true
             }
@@ -248,6 +255,15 @@ internal class InkSheet(
             window.setDimAmount(if (bounds.tablet) 0.16f else 0.26f)
         }
         val width = context.dp(widthDp)
+        searchBox?.let { field ->
+            val inHeader = widthDp >= 640 || bounds.height < 370
+            val container = if (inHeader) header else requireNotNull(fixedTop)
+            if (field.parent !== container) {
+                (field.parent as? ViewGroup)?.removeView(field)
+                container.addView(field, LinearLayout.LayoutParams(if (inHeader) context.dp(minOf(324, widthDp / 2))
+                    else MATCH_PARENT, WRAP_CONTENT))
+            } else if (inHeader) field.layoutParams.width = context.dp(minOf(324, widthDp / 2))
+        }
         val workspace = ui.visibleWorkspace()
         val alignment = if (anchored) alignWith?.takeIf { it.isAttachedToWindow && it.width > 0 }?.let { target ->
             val targetPosition = IntArray(2)
@@ -279,10 +295,11 @@ internal class InkSheet(
             }
         }
         val visibleHeight = workspace?.height()?.minus(context.dp(bounds.margin * 2 + offset)) ?: Int.MAX_VALUE
-        val height = minOf(context.dp((bounds.panelHeight - offset).coerceAtLeast(1)), visibleHeight.coerceAtLeast(1))
+        val usable = minOf(context.dp((bounds.panelHeight - offset).coerceAtLeast(1)), visibleHeight.coerceAtLeast(1))
+        val height = if (navigation == null) usable else minOf(usable, context.dp(720))
         placeActions(width, height)
         root.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
-            View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.AT_MOST))
+            View.MeasureSpec.makeMeasureSpec(height, if (navigation == null) View.MeasureSpec.AT_MOST else View.MeasureSpec.EXACTLY))
         window.setLayout(width, root.measuredHeight.coerceAtMost(height))
     }
 
@@ -294,6 +311,56 @@ internal class InkSheet(
     }
 
     fun updateSize() { if (dialog.isShowing) fit(currentBounds) }
+
+    /** Master and detail lists keep independent scroll offsets while a window changes size. */
+    fun navigation(rail: ScrollView) {
+        check(navigation == null)
+        val index = root.indexOfChild(body)
+        root.removeView(body)
+        val panels = ui.row().apply {
+            gravity = Gravity.TOP
+            layoutDirection = ui.strings.direction
+            addView(rail)
+            addView(body, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
+        }
+        navigation = panels
+        root.addView(panels, index, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+    }
+
+    fun navigationSearch(field: View) {
+        check(navigation != null)
+        searchBox = field
+        actions { add(field) }
+    }
+
+    fun detailVisible(visible: Boolean) {
+        body.visibility = if (visible) View.VISIBLE else View.GONE
+    }
+
+    fun title(text: String) {
+        val heading = (0 until header.childCount).map(header::getChildAt).filterIsInstance<TextView>().first()
+        heading.text = text
+        heading.tooltipText = text
+        heading.contentDescription = text
+        dialog.setTitle(text)
+    }
+
+    /** Populate a custom container using the same accessible command, switch and slider rows. */
+    fun rows(target: LinearLayout, build: InkSheet.() -> Unit) {
+        val previous = content
+        content = target
+        try { build() } finally { content = previous }
+    }
+
+    fun scrollToRow(row: View? = null) {
+        if (row == null) body.scrollTo(0, 0)
+        else body.post {
+            if (!row.isAttachedToWindow) return@post
+            val rect = android.graphics.Rect(0, 0, row.width, row.height)
+            body.offsetDescendantRectToMyCoords(row, rect)
+            body.scrollTo(0, (rect.centerY() - body.height / 2).coerceAtLeast(0))
+        }
+    }
 
     /** Keep actions reachable over a long list, but let the whole page scroll in a short window. */
     fun actions(top: Boolean = true, build: InkSheet.() -> Unit) {
@@ -315,7 +382,7 @@ internal class InkSheet(
                 View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
             group.measuredHeight
         }
-        val pin = height - needed >= context.dp(224)
+        val pin = navigation != null || height - needed >= context.dp(224)
         for (group in groups) {
             if (!pin) group.setPadding(0, 0, 0, 0)
             val parent = if (pin) root else list
@@ -323,8 +390,8 @@ internal class InkSheet(
             (group.parent as? ViewGroup)?.removeView(group)
             val top = group === fixedTop
             val at = when {
-                pin && top -> root.indexOfChild(body)
-                pin -> root.indexOfChild(body) + 1
+                pin && top -> root.indexOfChild(navigation ?: body)
+                pin -> root.indexOfChild(navigation ?: body) + 1
                 top -> 0
                 else -> list.childCount
             }
@@ -374,7 +441,12 @@ internal class InkSheet(
                 ellipsize = TextUtils.TruncateAt.END
                 setPaddingRelative(0, 0, context.dp(8), 0)
             })
-            if (opensMenu || item.selected) addView(ui.icon(if (opensMenu) "ChevronRight" else "CheckMark",
+            if (item.selected && navigation != null) {
+                val stripe = ui.round(ui.accent, 2).apply { setSize(context.dp(3), context.dp(20)) }
+                foreground = stripe
+                foregroundGravity = Gravity.START or Gravity.CENTER_VERTICAL
+            }
+            if (opensMenu || item.selected && navigation == null) addView(ui.icon(if (opensMenu) "ChevronRight" else "CheckMark",
                 if (opensMenu) 15f else 18f, if (opensMenu) ui.secondary else ui.accent), context.dp(20), context.dp(20))
             isSelected = item.selected
             contentDescription = item.title

@@ -184,7 +184,7 @@ private fun BoardMenus.boardViewMenu(back: () -> Unit) {
         divider()
         command(option("board.toolbar.clear", "Delete", color = ui.danger) { clear() })
         command(option("board.more.exit", "PowerButton") {
-            host.replaceDocument { host.savedOrReplaced(); host.finish() }
+            host.exitWorkspace()
         })
     }
 }
@@ -241,7 +241,7 @@ private fun BoardMenus.renamePage(back: () -> Unit) {
 
 internal fun BoardMenus.layers() = layerMenu(null)
 
-private fun BoardMenus.layerMenu(back: (() -> Unit)?) {
+internal fun BoardMenus.layerMenu(back: (() -> Unit)?) {
     host.sheet(tr("app.module.inkLayers")) {
         parent(back)
         anchor = if (back == null) SheetAnchor.SETTINGS else SheetAnchor.TOOLS
@@ -290,7 +290,7 @@ private fun BoardMenus.layerMenu(back: (() -> Unit)?) {
 
 internal fun BoardMenus.canvas() = canvasMenu(null)
 
-private fun BoardMenus.canvasMenu(back: (() -> Unit)?) {
+internal fun BoardMenus.canvasMenu(back: (() -> Unit)?) {
     host.sheet(tr("board.more.canvasAndView")) {
         parent(back)
         anchor = if (back == null) SheetAnchor.SETTINGS else SheetAnchor.TOOLS
@@ -339,7 +339,7 @@ private fun BoardMenus.canvasMenu(back: (() -> Unit)?) {
 
 internal fun BoardMenus.settings() = settingsMenu(null)
 
-private fun BoardMenus.setFingerDraw(draw: Boolean) {
+internal fun BoardMenus.setFingerDraw(draw: Boolean) {
     board.fingerDraw = draw
     host.preferences.edit().putBoolean("finger", draw).apply()
     host.chrome.refresh(force = true)
@@ -356,82 +356,7 @@ internal fun BoardMenus.fingerMode(back: (() -> Unit)? = null) {
     }
 }
 
-private fun BoardMenus.settingsMenu(back: (() -> Unit)?) {
-    host.sheet(tr("board.more.settings")) {
-        parent(back ?: {}, showClose = false)
-        anchor = SheetAnchor.SETTINGS
-        section(tr("settings.nav.writing"))
-        fun finger(draw: Boolean) {
-            setFingerDraw(draw)
-            dismiss()
-            settingsMenu(back)
-        }
-        segments(
-            InkChoice(tr("board.more.oneFingerPan"), "Move", !board.fingerDraw) { finger(false) },
-            InkChoice(tr("controls.boardPenPalette.writingInk"), "PenPalette", board.fingerDraw) { finger(true) }
-        )
-        command(option("controls.boardPenPalette.inkOptionsTitle", "PenPalette") { penOptions { settingsMenu(back) } },
-            opensMenu = true)
-        command(option("settings.writing.pathMode.title", "DialShape3") { pathModeSettings { settingsMenu(back) } },
-            detail = tr(board.writingOptions.path.label), opensMenu = true)
-        toggle(tr("settings.writing.hardwarePressure.title"), board.useHardwarePressure) {
-            board.useHardwarePressure = it
-            savePreferences()
-        }
-        text(tr("app.smartScript.mobilePressureHint"))
-        command(option("settings.writing.pressureCurve.title", "PenPalette") { pressureSettings { settingsMenu(back) } },
-            detail = tr(board.writingOptions.curve.label), opensMenu = true)
-        command(option("settings.writing.smartScript.title", "Assistant") { smartScript { settingsMenu(back) } },
-            detail = tr(board.smartScriptSettings.mode.label), opensMenu = true)
-        command(option("board.toolbar.eraser", "EraseTool") { eraserOptions { settingsMenu(back) } },
-            detail = tr(if (board.eraseWholeStroke) "controls.eraserPalette.wholeStroke" else "controls.eraserPalette.area"),
-            opensMenu = true)
-        divider()
-        section(tr("settings.nav.appearance"))
-        val selected = host.preferences.getString("locale", null)
-        val name = ui.strings.languages.firstOrNull { it.tag == selected }?.name
-            ?: tr("settings.appearance.language.auto")
-        command(option("settings.appearance.language.title", "KeyboardClassic") { chooseLanguage { settingsMenu(back) } },
-            detail = name, opensMenu = true)
-        command(option("settings.appearance.toolbar.layout", "FitWidth") {
-            host.sheet(tr("settings.appearance.toolbar.layout")) {
-                parent { settingsMenu(back) }
-                anchor = SheetAnchor.SETTINGS
-                choices(TabletWritingLayout.entries.map { mode ->
-                    InkChoice(tr(mode.label), mode.glyph, selected = host.chrome.tabletWritingLayout == mode) {
-                        host.chrome.tabletWritingLayout = mode
-                        dismiss()
-                        settingsMenu(back)
-                    }
-                }, columns = 1)
-            }
-        }, detail = tr(host.chrome.tabletWritingLayout.label), opensMenu = true)
-        val labels = toggle(tr("settings.appearance.floatBarText.title"), host.chrome.showToolLabels) {
-            host.chrome.showToolLabels = it
-        }
-        onResize = {
-            labels.isEnabled = host.chrome.captionsAvailable
-            labels.isChecked = labels.isEnabled && host.chrome.showToolLabels
-            labels.alpha = if (labels.isEnabled) 1f else .5f
-        }
-        toggle(tr("settings.appearance.regularIcons.title"), !host.preferences.getBoolean("filled", false)) {
-            host.preferences.edit().putBoolean("filled", !it).apply()
-            host.reloadAppearance()
-            settingsMenu(back)
-        }
-        divider()
-        command(option("settings.nav.modules", "Settings") { pluginDirectory { settingsMenu(back) } }, opensMenu = true)
-        @Suppress("DEPRECATION")
-        host.packageManager.getPackageInfo(host.packageName, 0).versionName?.let { version ->
-            text(tr("settings.about.currentVersion", version)).apply {
-                textSize = 12f
-                gravity = android.view.Gravity.CENTER
-            }
-        }
-    }
-}
-
-private fun BoardMenus.chooseLanguage(back: () -> Unit) {
+internal fun BoardMenus.chooseLanguage(back: () -> Unit) {
     host.sheet(tr("settings.appearance.language.title")) {
         anchor = SheetAnchor.SETTINGS
         parent(back)

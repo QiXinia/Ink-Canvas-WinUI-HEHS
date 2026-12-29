@@ -651,6 +651,13 @@ internal open class MainActivity : Activity(), FeatureHost {
         result?.invoke(uri)
     }
 
+    internal fun exitWorkspace() {
+        val exit = { savedOrReplaced(); finish() }
+        if (!hasUnsavedBoard && preferences.getBoolean("confirmExit", false)) {
+            confirm(str("app.shell.exitConfirm"), str("board.more.exit"), exit)
+        } else replaceDocument(exit)
+    }
+
     internal fun back() {
         when {
             working -> Unit
@@ -663,7 +670,7 @@ internal open class MainActivity : Activity(), FeatureHost {
             menus.drawingShape -> menus.cancelShape()
             board.isSideBoard -> board.toggleSideBoard()
             chrome.leaveFocus() -> Unit
-            else -> replaceDocument { savedOrReplaced(); finish() }
+            else -> exitWorkspace()
         }
     }
 

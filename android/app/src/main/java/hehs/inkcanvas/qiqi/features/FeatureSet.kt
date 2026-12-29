@@ -28,6 +28,7 @@ internal class FeatureSet(private val host: FeatureHost) : AutoCloseable {
     private val assistant = AssistantTools(host)
     private val geometry = GeometryTools(host)
     private val classroom = ClassroomTools(host)
+    val lottery get() = classroom.lottery
     private val cloud = CloudTools(host)
     private val cloudLab = CloudLabTools(host)
     private val easyTier = EasyTierRoutes(host.activity)

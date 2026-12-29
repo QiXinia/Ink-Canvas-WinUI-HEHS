@@ -37,6 +37,11 @@ internal class LocalLibrary(private val host: MainActivity) {
 
     private fun title(item: LocalBoard) = if (item.checkpoint) date(item) else item.name
 
+    fun createSnapshot() {
+        val snapshot = board.snapshot()
+        host.task("app.board.snapshotFailed", { store.checkpoint(snapshot) }) { open(true) }
+    }
+
     fun open(history: Boolean = false) {
         host.task("app.notice.openLibraryFailed.title", { store.list(history) }) { items ->
             catalog(history, items)
@@ -59,8 +64,7 @@ internal class LocalLibrary(private val host: MainActivity) {
             if (history) {
                 choices(InkChoice(tr("controls.boardLibrary.createSnapshot"), "Add", color = ui.accent) {
                     dismiss()
-                    val snapshot = board.snapshot()
-                    host.task("app.board.snapshotFailed", { store.checkpoint(snapshot) }) { open(true) }
+                    createSnapshot()
                 }, columns = 1)
             } else {
                 choices(

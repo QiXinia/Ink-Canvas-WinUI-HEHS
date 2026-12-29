@@ -113,6 +113,9 @@ internal class BoardInput(
     private var resizeHandle: Handle? = null
     private var resizeSpace = Affine.IDENTITY
     private var pinchSpan = from
+    private var pinchZoom = true
+    private var pinchTranslate = true
+    private var pinchRotate = true
     private var startView = Affine.IDENTITY
     private var delta = Affine.IDENTITY
     private var erasing: BoardPage? = null
@@ -359,6 +362,10 @@ internal class BoardInput(
         val b = event.position(index)
         origin = (a + b) * .5f
         pinchSpan = b - a
+        val prefs = board.context.getSharedPreferences("workspace", 0)
+        pinchZoom = prefs.getBoolean("gesture.twoFingerZoom", true)
+        pinchTranslate = prefs.getBoolean("gesture.twoFingerTranslate", true)
+        pinchRotate = prefs.getBoolean("gesture.twoFingerRotateSelection", true)
         startView = editor.page.view
         mode = if (selectionArea?.contains(origin) == true) Mode.RESIZE else Mode.PINCH
     }
@@ -371,10 +378,10 @@ internal class BoardInput(
         if (i < 0 || j < 0) return
         val a = event.position(i)
         val b = event.position(j)
-        val center = (a + b) * .5f
-        val scale = a.distance(b) / max(2f * dp, pinchSpan.length())
+        val center = if (pinchTranslate) (a + b) * .5f else origin
+        val scale = if (pinchZoom) a.distance(b) / max(2f * dp, pinchSpan.length()) else 1f
         if (mode == Mode.RESIZE) {
-            val rotation = angle(b - a) - angle(pinchSpan)
+            val rotation = if (pinchRotate) angle(b - a) - angle(pinchSpan) else 0f
             val movement = Affine.translate(origin * -1f).then(Affine.scale(scale.coerceIn(.05f, 20f)))
                 .then(Affine.rotate(rotation)).then(Affine.translate(center))
             delta = screen.then(movement).then(screen.inverse())

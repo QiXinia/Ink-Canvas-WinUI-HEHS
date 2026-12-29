@@ -621,7 +621,14 @@ internal class BoardMenus(internal val host: MainActivity) {
         }
     }
 
-    fun clear() = host.confirm(tr("board.sideBoard.clearCurrentPage"), tr("board.toolbar.clear"), board::clearPage)
+    fun clear() = host.confirm(tr("board.sideBoard.clearCurrentPage"), tr("board.toolbar.clear")) {
+        if (host.preferences.getBoolean("clearSaveInk", false) && board.canClearLayer) {
+            val snapshot = board.snapshot()
+            host.task("app.board.snapshotFailed", { LocalBoardStore(host.filesDir).checkpoint(snapshot) }) {
+                if (board.revision == snapshot.revision) board.clearPage()
+            }
+        } else board.clearPage()
+    }
 
     fun textEditor(editing: Boolean = false, shared: String = "") {
         host.sheet(tr("modules.infinite.command.textBox")) {

@@ -7,7 +7,7 @@ import hehs.inkcanvas.qiqi.InkSheet
 /** Owns one activity's session. No roster, scores or results are sent to another service. */
 internal class ClassroomTools(private val host: FeatureHost) : AutoCloseable {
     private val timer = TimerPanel(host)
-    private val lottery = LotteryPanel(host)
+    val lottery = LotteryPanel(host)
     private val scores = ScorePanel(host)
     private val calculator = CalculatorPanel(host)
     private val spotlight = SpotlightPanel(host)

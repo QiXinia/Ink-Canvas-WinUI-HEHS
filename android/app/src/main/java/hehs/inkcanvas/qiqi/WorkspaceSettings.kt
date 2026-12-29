@@ -1,0 +1,187 @@
+package hehs.inkcanvas.qiqi
+
+import android.text.format.Formatter
+import hehs.inkcanvas.qiqi.SettingsPage.*
+
+/** Every listed setting has an Android implementation or opens the relevant native editor. */
+internal fun BoardMenus.settingsRows(state: SettingsState, reopen: () -> Unit) = buildList {
+    val prefs = host.preferences
+    fun row(page: SettingsPage, key: String, id: String = key.removePrefix("settings.").removeSuffix(".title"),
+            terms: String = "", render: InkSheet.() -> Unit) {
+        add(SettingsRow(page, key, id, terms, render))
+    }
+    fun link(page: SettingsPage, key: String, glyph: String, detail: () -> String = { "" }, open: () -> Unit) {
+        row(page, key) { command(option(key, glyph, click = open), detail(), opensMenu = true) }
+    }
+    fun preference(page: SettingsPage, key: String, value: String, default: Boolean, id: String = value) {
+        row(page, key, id) {
+            toggle(tr(key), prefs.getBoolean(value, default)) { prefs.edit().putBoolean(value, it).apply() }
+        }
+    }
+
+    preference(GENERAL, "settings.general.confirmExit.title", "confirmExit", false, "general.confirmExit")
+    link(GENERAL, "app.desktopToolbar.inkWindowTitle", "PenPalette") { host.screenInk(reopen) }
+    link(GENERAL, "settings.about.guide.shortcuts.title", "KeyboardClassic") {
+        state.page = SHORTCUTS
+        state.target = null
+        reopen()
+    }
+
+    link(WRITING, "controls.boardPenPalette.inkOptionsTitle", "PenPalette") { penOptions(reopen) }
+    link(WRITING, "settings.writing.pathMode.title", "DialShape3", { tr(board.writingOptions.path.label) }) {
+        pathModeSettings(reopen)
+    }
+    row(WRITING, "settings.writing.hardwarePressure.title") {
+        toggle(tr("settings.writing.hardwarePressure.title"), board.useHardwarePressure) {
+            board.useHardwarePressure = it
+            savePreferences()
+        }
+        text(tr("app.smartScript.mobilePressureHint")).textSize = 12f
+    }
+    link(WRITING, "settings.writing.pressureCurve.title", "Pen", { tr(board.writingOptions.curve.label) }) {
+        pressureSettings(reopen)
+    }
+    link(WRITING, "settings.writing.smartScript.title", "Assistant", { tr(board.smartScriptSettings.mode.label) }) {
+        smartScript(back = reopen)
+    }
+    link(WRITING, "board.toolbar.eraser", "EraseTool", {
+        tr(if (board.eraseWholeStroke) "controls.eraserPalette.wholeStroke" else "controls.eraserPalette.area")
+    }) { eraserOptions(reopen) }
+
+    row(CANVAS, "settings.canvas.fullRegion.title") {
+        toggle(tr("settings.canvas.fullRegion.title"), board.requireFullRegionSelection) {
+            board.requireFullRegionSelection = it
+            prefs.edit().putBoolean("requireFullRegionSelection", it).apply()
+        }
+        text(tr("settings.canvas.fullRegion.note")).textSize = 12f
+    }
+    link(CANVAS, "board.more.canvasPaper", "BackgroundToggle") { canvasMenu(reopen) }
+    link(CANVAS, "app.module.inkLayers", "MapLayers") { layerMenu(reopen) }
+
+    row(TOUCH, "app.shell.fingerMode", "gesture.fingerMode", tr("board.more.oneFingerPan")) {
+        section(tr("app.shell.fingerMode"))
+        fun finger(draw: Boolean) {
+            setFingerDraw(draw)
+            dismiss()
+            reopen()
+        }
+        segments(
+            InkChoice(tr("board.more.oneFingerPan"), "Move", !board.fingerDraw) { finger(false) },
+            InkChoice(tr("controls.boardPenPalette.writingInk"), "PenPalette", board.fingerDraw) { finger(true) }
+        )
+    }
+    preference(TOUCH, "settings.touch.twoFingerZoom.title", "gesture.twoFingerZoom", true)
+    preference(TOUCH, "settings.touch.twoFingerTranslate.title", "gesture.twoFingerTranslate", true)
+    preference(TOUCH, "settings.touch.twoFingerRotateSelection.title", "gesture.twoFingerRotateSelection", true)
+
+    link(APPEARANCE, "settings.appearance.language.title", "KeyboardClassic", {
+        val locale = prefs.getString("locale", null)
+        ui.strings.languages.firstOrNull { it.tag == locale }?.name ?: tr("settings.appearance.language.auto")
+    }) { chooseLanguage(reopen) }
+    link(APPEARANCE, "settings.appearance.toolbar.layout", "FitWidth", { tr(host.chrome.tabletWritingLayout.label) }) {
+        host.sheet(tr("settings.appearance.toolbar.layout")) {
+            parent(reopen)
+            anchor = SheetAnchor.SETTINGS
+            choices(TabletWritingLayout.entries.map { mode ->
+                InkChoice(tr(mode.label), mode.glyph, selected = host.chrome.tabletWritingLayout == mode) {
+                    host.chrome.tabletWritingLayout = mode
+                    dismiss()
+                    reopen()
+                }
+            }, columns = 1)
+        }
+    }
+    row(APPEARANCE, "settings.appearance.floatBarText.title") {
+        state.toolbarLabels = toggle(tr("settings.appearance.floatBarText.title"), host.chrome.showToolLabels) {
+            host.chrome.showToolLabels = it
+        }
+    }
+    row(APPEARANCE, "settings.appearance.regularIcons.title") {
+        toggle(tr("settings.appearance.regularIcons.title"), !prefs.getBoolean("filled", false)) {
+            prefs.edit().putBoolean("filled", !it).apply()
+            host.reloadAppearance()
+            reopen()
+        }
+    }
+
+    fun shortcut(id: String, title: String, chord: String) {
+        row(SHORTCUTS, title, "shortcuts.$id", chord) {
+            val line = ui.row().apply {
+                minimumHeight = host.dp(48)
+                setPaddingRelative(host.dp(10), host.dp(4), host.dp(10), host.dp(4))
+                addView(ui.label(tr(title), 14f), android.widget.LinearLayout.LayoutParams(0, -2, 1f))
+                addView(ui.label(chord, 13f, ui.secondary, true).apply {
+                    setPadding(host.dp(9), host.dp(5), host.dp(9), host.dp(5))
+                    background = ui.round(ui.card, 6, ui.border)
+                    textDirection = android.view.View.TEXT_DIRECTION_LTR
+                })
+            }
+            add(line)
+        }
+    }
+    shortcut("undo", "board.toolbar.undo", "Ctrl+Z")
+    shortcut("redo", "board.toolbar.redo", "Ctrl+Y / Ctrl+Shift+Z")
+    shortcut("selectAll", "controls.selectionPalette.selectAll", "Ctrl+A")
+    shortcut("delete", "dialogs.common.delete", "Del")
+    shortcut("new", "mobile.quickNote", "Ctrl+N")
+    shortcut("open", "board.more.openTooltip", "Ctrl+O")
+    shortcut("save", "board.common.save", "Ctrl+S")
+    shortcut("library", "app.module.library", "Ctrl+L")
+    shortcut("resetView", "modules.infinite.command.resetView", "Ctrl+0")
+    shortcut("previousPage", "board.toolbar.previousPage", "Page Up")
+    shortcut("nextPage", "board.toolbar.nextPage", "Page Down")
+    shortcut("back", "dialogs.common.back", "Esc")
+    shortcut("findSettings", "settings.search.placeholder", "Ctrl+F")
+
+    link(PRESENTATION, "app.module.visualizer", "Video") { host.features.showVisualizer() }
+    link(PRESENTATION, "app.inkCast.title", "Share") { host.features.actions.first { it.id == "inkcast" }.run() }
+    link(PRESENTATION, "app.presentation.cloud", "Slideshow") {
+        host.features.actions.first { it.id == "cloud-presentation" }.run()
+    }
+
+    val lottery = host.features.lottery
+    row(LOTTERY, "settings.lottery.drawCount.title") {
+        slider(tr("settings.lottery.drawCount.title"), lottery.drawCount, 1..lottery.maxCount, changed = lottery::setCount)
+    }
+    row(LOTTERY, "settings.lottery.noRepeat.title") {
+        toggle(tr("settings.lottery.noRepeat.title"), lottery.noRepeat) { lottery.noRepeat = it }
+    }
+    link(LOTTERY, "settings.lottery.openPanel.title", "People") { lottery.open() }
+
+    link(MODULES, "settings.nav.modules", "Library") { pluginDirectory(reopen) }
+
+    preference(ARCHIVE, "settings.archive.clearSaveInk.title", "clearSaveInk", false, "archive.clearSaveInk")
+    link(ARCHIVE, "settings.archive.backupNow.title", "SaveCopy") { files.library.createSnapshot() }
+    link(ARCHIVE, "controls.boardLibrary.historySnapshots", "History") { files.library.open(true) }
+    link(ARCHIVE, "modules.infinite.command.saveAs", "Save") { files.export(OutputKind.BOARD) }
+
+    link(STORAGE, "app.module.library", "Library") { files.library.open() }
+    link(STORAGE, "settings.storage.refresh.title", "Folder") {
+        val store = LocalBoardStore(host.filesDir)
+        host.task("app.notice.openLibraryFailed.title", { store.list(false) to store.list(true) }) { (books, history) ->
+            host.sheet(tr("settings.storage.section.application")) {
+                parent(reopen)
+                fun total(list: List<LocalBoard>) = Formatter.formatShortFileSize(host, list.sumOf { it.bytes })
+                text(tr("settings.storage.library.title", books.size, history.size))
+                command(option("controls.boardLibrary.localBoards", "Library") { files.library.open() }, total(books), true)
+                command(option("controls.boardLibrary.historySnapshots", "History") { files.library.open(true) }, total(history), true)
+            }
+        }
+    }
+
+    row(ABOUT, "settings.about.section.version", "about.version") {
+        @Suppress("DEPRECATION")
+        val version = host.packageManager.getPackageInfo(host.packageName, 0).versionName.orEmpty()
+        text(tr("settings.about.currentVersion", version))
+    }
+    row(ABOUT, "settings.about.section.license", "about.license") {
+        section(tr("settings.about.section.license"))
+        text(tr("settings.about.license.text"))
+        for (name in listOf("LICENSE", "FluentSystemIcons.txt")) {
+            command(InkChoice(if (name == "LICENSE") "GNU GPL v3" else "Fluent System Icons", "Document") {
+                val license = host.assets.open("licenses/$name").bufferedReader().use { it.readText() }
+                host.sheet(name) { parent(reopen); text(license).setTextIsSelectable(true) }
+            }, opensMenu = true)
+        }
+    }
+}

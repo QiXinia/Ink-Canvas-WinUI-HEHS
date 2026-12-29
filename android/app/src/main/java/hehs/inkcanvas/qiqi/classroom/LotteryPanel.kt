@@ -20,10 +20,21 @@ import java.util.concurrent.Future
 
 internal class LotteryPanel(host: FeatureHost) : ClassroomPage(host) {
     override val title get() = tr("board.more.lottery")
-    private val engine = ClassroomLottery()
+    private val defaults = host.activity.getSharedPreferences("workspace", 0)
+    private val engine = ClassroomLottery().apply {
+        noRepeat = defaults.getBoolean("lottery.noRepeat", false)
+    }
     private var namesText = ""
     private var rulesText = ""
-    private var drawCount = 1
+    var drawCount = defaults.getInt("lottery.drawCount", 1).coerceIn(1, minOf(99, engine.poolSize))
+        private set
+    val maxCount get() = minOf(99, engine.poolSize)
+    var noRepeat: Boolean
+        get() = engine.noRepeat
+        set(value) {
+            engine.noRepeat = value
+            defaults.edit().putBoolean("lottery.noRepeat", value).apply()
+        }
     private var single = false
     private var result = emptyList<String>()
     private val animation = Handler(Looper.getMainLooper())
@@ -123,8 +134,9 @@ internal class LotteryPanel(host: FeatureHost) : ClassroomPage(host) {
         panel.addView(area, down())
     }
 
-    private fun setCount(value: Int) {
-        drawCount = value.coerceIn(1, minOf(99, engine.poolSize))
+    fun setCount(value: Int) {
+        drawCount = value.coerceIn(1, maxCount)
+        defaults.edit().putInt("lottery.drawCount", drawCount).apply()
         layoutChanged()
     }
 
@@ -192,7 +204,7 @@ internal class LotteryPanel(host: FeatureHost) : ClassroomPage(host) {
                 InkChoice(tr("dialogs.common.save"), "Save", selected = true) {
                     if (engine.names.isEmpty() && pool != engine.peopleCount) result = emptyList()
                     engine.setRoster(engine.names, pool)
-                    engine.noRepeat = unique
+                    noRepeat = unique
                     single = autoClose
                     dismiss()
                     setCount(count)
