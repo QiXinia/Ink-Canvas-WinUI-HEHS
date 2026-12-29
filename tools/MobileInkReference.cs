@@ -24,6 +24,7 @@ Write("ink-reference.json", new
     smartScript = SmartScript(),
 });
 Write("ink-reference-enb.json", await EnbAsync());
+Write("ink-styles.json", SmartScriptStyles());
 
 static (object Curves, IReadOnlyList<object> Strokes) PressureAndPaths()
 {
@@ -129,6 +130,76 @@ static object Replay(string id, Sample[] input, Style style)
             counts, stable, beforeComplete, points = Points(stroke),
             stableAfterComplete = stroke.StablePointCount, usesHardwarePressure = stroke.UsesHardwarePressure,
         },
+    };
+}
+
+static object SmartScriptStyles()
+{
+    static InkStroke Line(float x1, float y1, float x2, float y2, bool pressure = false)
+    {
+        var a = new Vector2(x1, y1);
+        var b = new Vector2(x2, y2);
+        return CreateInk(Enumerable.Range(0, 11).Select(i => Vector2.Lerp(a, b, i / 10f)).ToArray(), pressure);
+    }
+
+    // Earlier desktop engines have the same six settings with only the Natural style.
+    // Discover the optional enum from the actual engine so this tool can check both versions.
+    var factory = typeof(SmartScriptOptions).GetMethod(nameof(SmartScriptOptions.FromSettings))!;
+    var parameters = factory.GetParameters();
+    var naturalOnly = parameters.Length == 6;
+    var variants = naturalOnly ? new object[] { 0 } : Enum.GetValues(parameters[6].ParameterType).Cast<object>();
+    if (naturalOnly) Console.WriteLine("MOBILE_INK_NATURAL_ONLY");
+
+    object Selection(string id, InkStroke[] strokes, int[] indices, SmartScriptMode mode,
+        bool straightenStrokes = true, bool alignLines = true, bool optimizeCjk = true)
+    {
+        var selected = indices.Select(i => strokes[i]).ToArray();
+        var styles = variants.Select(style =>
+        {
+            var options = naturalOnly
+                ? SmartScriptOptions.FromSettings(mode, 1f, 1f, straightenStrokes, alignLines, optimizeCjk)
+                : (SmartScriptOptions)factory.Invoke(null, [mode, 1f, 1f, straightenStrokes, alignLines, optimizeCjk, style])!;
+            var after = SmartScriptEngine.RefineStrokes(selected, options);
+            var expected = after is null ? [] : indices.Select((index, i) => (index, i))
+                .Where(x => !ReferenceEquals(selected[x.i], after[x.i]))
+                .Select(x => Replacement(strokes[x.index], after[x.i], x.index)).ToArray();
+            return new { style = Convert.ToInt32(style), name = naturalOnly ? "Natural" : style.ToString(), expected };
+        }).ToArray();
+        return new
+        {
+            id, mode = (int)mode, straightenStrokes, alignLines, optimizeCjk, selectedIndices = indices,
+            strokes = strokes.Select(Snapshot).ToArray(), styles,
+        };
+    }
+
+    InkStroke[] axes =
+    [
+        Line(30, 100, 100, 100), Line(140, 70, 140, 140),
+        Line(210, 75, 170, 138), Line(240, 75, 280, 138),
+    ];
+    var fold = CreateInk(
+        [new(30, 40), new(37, 40.3f), new(45, 39.7f), new(53, 40), new(60, 40.5f), new(68, 39.8f),
+         new(75, 40), new(83, 40), new(90, 40), new(90, 48), new(90, 56), new(89.7f, 64), new(90, 72),
+         new(90.3f, 80), new(90, 88), new(90, 96), new(90, 104)], pressure: true);
+    InkStroke[] selection =
+    [
+        Glyph(30, 70, 32, 46), Line(23, 94, 68, 94), Glyph(83, 73, 34, 45, pressure: true),
+        Glyph(144, 68, 36, 46), Line(134, 88, 190, 88, pressure: true),
+    ];
+    object[] cases =
+    [
+        Selection("axes-and-sweeps", axes, [0, 1, 2, 3], SmartScriptMode.Strong),
+        Selection("fold-hardware-pressure", [fold], [0], SmartScriptMode.Strong),
+        Selection("three-glyphs-with-crossing-neighbors", selection, [0, 2, 3], SmartScriptMode.Strong),
+        Selection("balanced-spacing-disabled", [Line(20, 70, 95, 78, pressure: true), Line(118, 39, 110, 111)],
+            [0, 1], SmartScriptMode.Balanced, straightenStrokes: false, alignLines: false, optimizeCjk: false),
+        Selection("off-keeps-source", [fold], [0], SmartScriptMode.Off),
+    ];
+    return new
+    {
+        version = 1,
+        pointFields = new[] { "x", "y", "pressure", "width", "timeMs", "hasPressure", "tiltX", "tiltY" },
+        cases,
     };
 }
 

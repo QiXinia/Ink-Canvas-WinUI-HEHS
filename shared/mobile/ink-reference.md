@@ -1,9 +1,10 @@
 # Windows 书写与 ENB 参考向量
 
-在装有 .NET 11 SDK 的 Windows x64 上从仓库根目录执行以下命令。`--check` 会运行当前生产实现并比较 JSON 内容。确认 Windows 行为有意变更后，用 `--update` 更新两份向量并审查差异。Android 和 Harmony 的测试可以直接读取 JSON。
+在装有 .NET 11 SDK 的 Windows x64 上从仓库根目录执行以下命令。`--check` 会运行当前生产实现并比较 JSON 内容。确认 Windows 行为有意变更后，用 `--update` 更新三份向量并审查差异。仅更新五种随写风格时，使用 `--update-styles`，其他两份向量仍须通过比较。只有自然风格的旧 Windows 引擎可以检查同一批自然风格输入，工具会明确提示覆盖范围并保留五种风格的样例文件。Android 和鸿蒙的测试可以直接读取 JSON。
 
 ```powershell
 node tools/check-mobile-ink.mjs --check
+node tools/check-mobile-ink.mjs --update-styles
 node tools/check-mobile-ink.mjs --update
 ```
 
