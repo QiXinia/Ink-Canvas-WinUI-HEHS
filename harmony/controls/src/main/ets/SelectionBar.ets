@@ -1,5 +1,5 @@
 import { t } from '@inkcanvas/core';
-import { IconGlyph, INK_ICON_REGULAR } from './IconGlyph';
+import { ToolbarGlyph, INK_ICON_REGULAR } from './IconGlyph';
 import { WindowsGlyph } from './WindowsGlyphs';
 import { selectionActions } from './MobileLayout';
 import { themeTokens } from './ThemeTokens';
@@ -55,58 +55,39 @@ export struct SelectionBar {
   }
 
   @Builder
-  private Item(key: string, label: string, glyph: number, fallback: string) {
+  private Item(key: string, label: string, glyph: number) {
     Row({ space: 6 }) {
-      if (key === 'clone') {
-        Stack() {
-          Row().width(15).height(15).border({ color: this.foreground(key), width: 1.6, radius: 3 })
-            .offset({ x: -3, y: -3 })
-          Row().width(15).height(15).border({ color: this.foreground(key), width: 1.6, radius: 3 })
-            .backgroundColor(this.cloneMode ? '#FF0067C0' : themeTokens(this.dark).surface).offset({ x: 3, y: 3 })
-        }.width(24).height(24)
-      } else if (key === 'thicker' || key === 'thinner') {
-        Column({ space: 3 }) {
-          Row().width(22).height(key === 'thicker' ? 5 : 2).backgroundColor(this.foreground(key)).borderRadius(3)
-          Text(fallback).fontSize(16).lineHeight(16).fontWeight(FontWeight.Medium).fontColor(this.foreground(key))
-        }
-      } else if (key === 'colors') {
-        Row({ space: 2 }) {
-          ForEach(['#FFEA580C', '#FF16A34A', '#FF2563EB'], (hex: string) => {
-            Row().height(20).width(6).backgroundColor(hex).borderRadius(3)
-          }, (hex: string) => hex)
-        }.rotate({ angle: 18 })
-      } else {
-        IconGlyph({ symbol: '', fallback: fallback, size: 21, color: this.foreground(key), enabled: false,
-          fluentCodepoint: glyph, regular: this.regular, useIconFont: this.useIconFont })
-      }
+      ToolbarGlyph({ codepoint: glyph, iconSize: 22, color: this.foreground(key),
+        regular: this.regular, useIconFont: this.useIconFont })
       if (this.widthVp >= 590 && ['clone', 'delete', 'colors', 'more'].includes(key)) {
         Text(label).fontSize(13).fontColor(this.foreground(key)).maxLines(1)
           .constraintSize({ maxWidth: 54 }).textOverflow({ overflow: TextOverflow.Ellipsis })
       }
     }.height(48).padding({ left: 10, right: 10 }).constraintSize({ minWidth: 48 }).justifyContent(FlexAlign.Center)
       .backgroundColor(key === 'clone' && this.cloneMode ? '#FF0067C0' : Color.Transparent).borderRadius(10)
-      .accessibilityText(label).bindTips(label).focusable(true).onClick(() => this.activate(key))
+      .accessibilityText(label).accessibilitySelected(key === 'clone' && this.cloneMode)
+      .bindTips(label).focusable(true).onClick(() => this.activate(key))
   }
 
   @Builder
   private CloneButton() {
-    this.Item('clone', this.cloneMode ? t('app.selection.cloneOn') : t('controls.selectionToolbar.clone'), 0, '⧉')
+    this.Item('clone', this.cloneMode ? t('app.selection.cloneOn') : t('controls.selectionToolbar.clone'), WindowsGlyph.Copy)
   }
 
   @Builder
   private ColorsButton() {
-    this.Item('colors', t('modules.infinite.pens.inkColor'), 0, '')
+    this.Item('colors', t('modules.infinite.pens.inkColor'), WindowsGlyph.Color)
   }
 
   @Builder
   private WidthButtons() {
-    this.Item('thicker', t('controls.selectionToolbar.thicker'), 0, '+')
-    this.Item('thinner', t('controls.selectionToolbar.thinner'), 0, '−')
+    this.Item('thicker', t('controls.selectionToolbar.thicker'), WindowsGlyph.Add)
+    this.Item('thinner', t('controls.selectionToolbar.thinner'), WindowsGlyph.Subtract)
   }
 
   @Builder
   private DeleteButton() {
-    this.Item('delete', t('controls.selectionToolbar.delete'), WindowsGlyph.Delete, '×')
+    this.Item('delete', t('controls.selectionToolbar.delete'), WindowsGlyph.Delete)
   }
 
   @Builder
@@ -159,9 +140,9 @@ export struct SelectionBar {
           if (!selectionActions(this.widthVp).widths) {
             this.WidthButtons()
           }
-          this.Item('restore', t('controls.selectionToolbar.resetThickness'), WindowsGlyph.Undo, '↶')
+          this.Item('restore', t('controls.selectionToolbar.resetThickness'), WindowsGlyph.Restart)
         }
-        this.Item('recognize', t('app.ai.recognizeQuestion'), WindowsGlyph.Agent, 'AI')
+        this.Item('recognize', t('app.ai.recognizeQuestion'), WindowsGlyph.Assistant)
         if (this.canRaise) {
           this.Arrange(0, t('controls.selectionToolbar.bringToFront'), true)
           this.Arrange(1, t('controls.selectionToolbar.moveForward'), true)
@@ -183,6 +164,20 @@ export struct SelectionBar {
   }
 
   @Builder
+  private FlipButton(vertical: boolean) {
+    Button({ type: ButtonType.Normal }) {
+      Stack() {
+        ToolbarGlyph({ codepoint: WindowsGlyph.LRSwitch, iconSize: 22, color: themeTokens(this.dark).accent,
+          regular: this.regular, useIconFont: this.useIconFont })
+      }.rotate({ angle: vertical ? 90 : 0 })
+    }.constraintSize({ minWidth: 44 }).height(44).margin({ right: 3 }).padding(0)
+      .borderRadius(8).backgroundColor(themeTokens(this.dark).accentSoft)
+      .accessibilityText(t(vertical ? 'controls.selectionToolbar.flipVertical' : 'controls.selectionToolbar.flipHorizontal'))
+      .bindTips(t(vertical ? 'controls.selectionToolbar.flipVertical' : 'controls.selectionToolbar.flipHorizontal'))
+      .onClick(() => this.activate(vertical ? 'selectionFlipY' : 'selectionFlipX'))
+  }
+
+  @Builder
   private TransformActions() {
     Scroll() {
       Row() {
@@ -190,8 +185,8 @@ export struct SelectionBar {
         this.TransformButton('selectionRotate:90', '+90°', this.rotationLabel(90))
         this.TransformButton('selectionShrink', '80%', t('controls.selectionToolbar.shrink') + ' 80%')
         this.TransformButton('selectionEnlarge', '125%', t('controls.selectionToolbar.enlarge') + ' 125%')
-        this.TransformButton('selectionFlipX', '\u2194', t('controls.selectionToolbar.flipHorizontal'))
-        this.TransformButton('selectionFlipY', '\u2195', t('controls.selectionToolbar.flipVertical'))
+        this.FlipButton(false)
+        this.FlipButton(true)
         ForEach([-45, 45, -15, 15], (degrees: number) => {
           this.TransformButton('selectionRotate:' + degrees, (degrees > 0 ? '+' : '\u2212') + Math.abs(degrees) + '°',
             this.rotationLabel(degrees))
@@ -208,8 +203,8 @@ export struct SelectionBar {
   private SmartScriptButton() {
     Button({ type: ButtonType.Normal }) {
       Row({ space: 6 }) {
-        IconGlyph({ symbol: 'square_and_pencil', fallback: '✎', size: 20, color: themeTokens(this.dark).accent,
-          enabled: false, fluentCodepoint: WindowsGlyph.PenWpf, regular: this.regular, useIconFont: this.useIconFont })
+        ToolbarGlyph({ codepoint: WindowsGlyph.Assistant, iconSize: 20, color: themeTokens(this.dark).accent,
+          regular: this.regular, useIconFont: this.useIconFont })
         Text(t('controls.selectionToolbar.smartScript')).fontSize(13).maxLines(2)
           .constraintSize({ maxWidth: 112 }).fontColor(themeTokens(this.dark).accent)
       }
@@ -285,7 +280,7 @@ export struct SelectionBar {
   private Toolbar() {
     Row() {
       if (this.group.length) {
-        this.Item('', t('dialogs.common.back'), WindowsGlyph.PageLeft, '‹')
+        this.Item('', t('dialogs.common.back'), WindowsGlyph.Back)
         if (this.group === 'colors' && this.hasInk) {
           this.Palette()
         } else if (this.group === 'transform') {
@@ -314,10 +309,10 @@ export struct SelectionBar {
         if (selectionActions(this.widthVp).remove) {
           this.DeleteButton()
         }
-        this.Item('more', t('modules.library.inspector.more'), WindowsGlyph.Tools, '…')
+        this.Item('more', t('modules.library.inspector.more'), WindowsGlyph.Tools)
       }
       if (!this.group.length || selectionActions(this.widthVp).clone) {
-        this.Item('clear', t('controls.selectionToolbar.cancel'), WindowsGlyph.Close, '×')
+        this.Item('clear', t('controls.selectionToolbar.cancel'), WindowsGlyph.Close)
       }
     }.padding(4).justifyContent(FlexAlign.SpaceEvenly).width(this.barWidth()).height(56)
       .backgroundColor(panelBackground(this.dark, this.enableBlur)).backgroundBlurStyle(panelBlurStyle(this.enableBlur))

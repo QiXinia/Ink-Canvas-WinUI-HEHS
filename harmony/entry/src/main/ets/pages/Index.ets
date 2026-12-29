@@ -4060,7 +4060,6 @@ struct Index {
             pageIndex: this.boardIndex,
             pageCount: this.boardPageCount,
             boardBackground: this.boardBackground,
-            boardPaperColor: this.boardBackgroundColor(),
             selectedId: this.shapeOpen ? 'shapes' : this.selectedId,
             currentPacked: this.currentPacked,
             materialBlur: this.blurEnabled && this.glassEnabled,

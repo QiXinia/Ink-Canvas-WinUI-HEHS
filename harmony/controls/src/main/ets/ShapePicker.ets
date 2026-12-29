@@ -3,7 +3,7 @@ import { ShapeKind, t } from '@inkcanvas/core';
 import { QUICK_SHAPES, SHAPE_TAB_KEYS, SHAPE_TAB_ICONS, shapeTab, shapeGridRows, polygonGridRows, ShapePickerLayout, ShapeMenuEntry } from './ShapePickerCatalog';
 import { shapePreview } from './ShapePreview';
 import { themeTokens } from './ThemeTokens';
-import { IconGlyph, INK_ICON_REGULAR } from './IconGlyph';
+import { ToolbarGlyph, INK_ICON_REGULAR } from './IconGlyph';
 import { WindowsGlyph } from './WindowsGlyphs';
 import { packedSwatch, PEN_COLORS_DARK, PEN_COLORS_LIGHT, PEN_WIDTH_MIN, PEN_WIDTH_MAX, PEN_WIDTH_STEP } from './PenPaletteCatalog';
 
@@ -228,9 +228,9 @@ export struct ShapePicker {
   }
 
   @Builder
-  private Action(code: number, label: string, fallback: string, action: () => void, active: boolean = false) {
+  private Action(code: number, label: string, action: () => void, active: boolean = false) {
     Button({ type: ButtonType.Normal }) {
-      IconGlyph({ symbol: '', fallback: fallback, size: 20, enabled: false, fluentCodepoint: code,
+      ToolbarGlyph({ codepoint: code, iconSize: 20,
         color: active ? themeTokens(this.dark).accent : themeTokens(this.dark).textPrimary,
         regular: this.regular, useIconFont: this.useIconFont })
     }.width(44).height(44).padding(0).borderRadius(8)
@@ -241,7 +241,7 @@ export struct ShapePicker {
 
   @Builder
   private Pin() {
-    this.Action(WindowsGlyph.Pin, t('controls.a11y.continuousDraw'), '∞',
+    this.Action(WindowsGlyph.Pin, t('controls.a11y.continuousDraw'),
       () => this.toggleContinuous(), this.continuous)
   }
 
@@ -263,21 +263,21 @@ export struct ShapePicker {
       }.layoutWeight(1).scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off)
       Divider().vertical(true).color(themeTokens(this.dark).stroke).height(20).margin({ left: 4, right: 4 })
       this.Pin()
-      this.Action(WindowsGlyph.Library, t('controls.shapeMenu.chooseLibrary'), '▦', () => this.onLibrary(false))
+      this.Action(WindowsGlyph.Library, t('controls.shapeMenu.chooseLibrary'), () => this.onLibrary(false))
     }.width('100%').height(52).padding({ left: 5, right: 5 })
   }
 
   @Builder
   private LibraryHeader() {
     Row({ space: 3 }) {
-      this.Action(WindowsGlyph.Back, t('dialogs.common.back'), '←', () => this.onBack())
+      this.Action(WindowsGlyph.Back, t('dialogs.common.back'), () => this.onBack())
       Text(this.polygons ? t('controls.shapeMenu.polygons') : t('controls.shapeMenu.library').replace('▾', '').trim())
         .fontSize(17).fontWeight(FontWeight.Medium).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
         .fontColor(themeTokens(this.dark).textPrimary).layoutWeight(1)
       if (this.layout().width >= 452) {
         Button({ type: ButtonType.Normal }) {
           Row({ space: 6 }) {
-            IconGlyph({ symbol: '', fallback: '∞', size: 17, enabled: false, fluentCodepoint: WindowsGlyph.Pin,
+            ToolbarGlyph({ codepoint: WindowsGlyph.Pin, iconSize: 17,
               color: this.continuous ? themeTokens(this.dark).accent : themeTokens(this.dark).textSecondary,
               regular: this.regular, useIconFont: this.useIconFont })
             Text(t('controls.a11y.continuousDraw')).fontSize(13).maxLines(1)
@@ -289,7 +289,7 @@ export struct ShapePicker {
       } else {
         this.Pin()
       }
-      this.Action(WindowsGlyph.Close, t('controls.popupHeader.close'), '×', () => this.onClose())
+      this.Action(WindowsGlyph.Close, t('controls.popupHeader.close'), () => this.onClose())
     }.width('100%').height(54).padding({ left: 6, right: 6 })
     if (!this.polygons) {
       Row({ space: 2 }) {

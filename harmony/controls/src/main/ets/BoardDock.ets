@@ -30,7 +30,6 @@ export struct BoardDock {
   @Prop materialBlur: boolean = false;
   @Prop glassIntensity: number = 55;
   @Prop boardBackground: number = 0;
-  @Prop boardPaperColor: string = '#FF1F1F1F';
   onCommand: (id: string) => void = () => {};
   onSelectionAnchor: (x: number) => void = () => {};
   @Prop shapeKind: number = -1;
@@ -93,18 +92,13 @@ export struct BoardDock {
     Button({ type: ButtonType.Normal }) {
       Column({ space: 2 }) {
         Stack({ alignContent: Alignment.TopEnd }) {
-          if (id === 'paper') {
-            Row().width(23).height(18).borderRadius(3).backgroundColor(this.boardPaperColor)
-              .border({ width: 1, color: themeTokens(this.dark).textSecondary })
+          if (id === 'shapes' && this.shapeKind >= 0) {
+            ShapeSymbol({ kind: this.shapeKind, sides: this.polygonCount, sticky: this.shapeSticky,
+              ink: this.active(id) ? themeTokens(this.dark).accent : themeTokens(this.dark).textPrimary })
           } else {
-            if (id === 'shapes' && this.shapeKind >= 0) {
-              ShapeSymbol({ kind: this.shapeKind, sides: this.polygonCount, sticky: this.shapeSticky,
-                ink: this.active(id) ? themeTokens(this.dark).accent : themeTokens(this.dark).textPrimary })
-            } else {
-              ToolbarGlyph({ codepoint: glyph, iconSize: this.layout().cell * 0.44,
-                color: this.active(id) ? this.accent() : themeTokens(this.dark).textPrimary,
-                regular: this.regularIcons, useIconFont: this.useIconFont })
-            }
+            ToolbarGlyph({ codepoint: glyph, iconSize: this.layout().cell * 0.44,
+              color: this.active(id) ? this.accent() : themeTokens(this.dark).textPrimary,
+              regular: this.regularIcons, useIconFont: this.useIconFont })
           }
           if ((id === 'pen' || id === 'highlighter') && this.active(id)) {
             Row().width(9).height(9).backgroundColor('#' + (this.currentPacked >>> 0).toString(16).padStart(8, '0'))
@@ -228,7 +222,7 @@ export struct BoardDock {
       this.Command('select', t('board.toolbar.select'), WindowsGlyph.SelectWpf, true)
       this.Command('mouse', t('modules.infinite.command.pan'), WindowsGlyph.Hand, true)
       this.Split()
-      this.Command('pen', t('board.dock.pen'), WindowsGlyph.PenWpf, true)
+      this.Command('pen', t('board.dock.pen'), WindowsGlyph.Pen, true)
       this.Command('highlighter', t('floatingBar.highlighter.label'), WindowsGlyph.HighlightWpf, true)
       this.Command('eraser', t('board.toolbar.eraser'), WindowsGlyph.Eraser, true)
       this.Command('shapes', t('board.toolbar.shape'), WindowsGlyph.ShapesWpf, true)
@@ -249,11 +243,11 @@ export struct BoardDock {
       if (this.layout().capacity >= 13) {
         this.Command('boardFormula', t('app.assistant.formulaLabel'), WindowsGlyph.Formula, true)
       }
-      this.Command('paper', t('board.toolbar.canvas'), WindowsGlyph.BoardWpf, true)
+      this.Command('paper', t('board.toolbar.canvas'), WindowsGlyph.ColorBackground, true)
       if (this.layout().capacity >= 17) {
         this.Command('boardSide', t('board.window.sideBoardTitle'), WindowsGlyph.BoardWpf, true)
       }
-      this.Command('more', t('board.toolbar.more'), WindowsGlyph.More, true)
+      this.Command('more', t('board.toolbar.more'), WindowsGlyph.Tools, true)
     }.surface()
   }
 

@@ -458,7 +458,7 @@ export struct ToolbarGlyph {
 
   build() {
     if (this.useIconFont && this.glyph().char !== '') {
-      Text(this.glyph().char).fontFamily(this.glyph().family).fontSize(this.iconSize).fontColor(this.color)
+      Text(this.glyph().char).fontFamily(this.glyph().family).fontSize(this.iconSize).fontColor(this.color).accessibilityLevel('no')
     } else {
       IconGlyph({ symbol: this.symbol || toolbarNativeSymbol(this.codepoint), fallback: '', size: this.iconSize,
         enabled: true, color: this.color })

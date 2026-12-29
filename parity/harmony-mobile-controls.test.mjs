@@ -74,7 +74,8 @@ test('the frozen photo keeps its ink on cancellation and resuming restores the l
 
 test('selection launchers use the Windows icon and the lasso chooser uses the Windows mode contour', () => {
   const paths = control('SelectionRegionIcon');
-  assert.match(paths, /M5 22 C24 31 34 8 19 4 C2 -1 -1 16 10 22 C15 25 20 20 15 17/);
+  assert.match(paths, /Canvas\(this\.canvas\)\.width\(24\)\.height\(24\)/);
+  assert.match(paths, /moveTo\(5, 22\)[\s\S]*bezierCurveTo\(24, 31, 34, 8, 19, 4\)[\s\S]*bezierCurveTo\(2, -1, -1, 16, 10, 22\)[\s\S]*bezierCurveTo\(15, 25, 20, 20, 15, 17\)/);
   for (const host of ['PhoneWorkspace', 'BoardDock', 'TabletWritingBar']) {
     const source = control(host);
     assert.match(source, /WindowsGlyph\.SelectWpf/);
@@ -86,6 +87,19 @@ test('selection launchers use the Windows icon and the lasso chooser uses the Wi
   const phone = control('PhoneWorkspace');
   assert.match(phone, /this\.primary\(\)\.map\(\(item: PhoneTool\): string => item\.id\)/);
   assert.match(phone, /this\.unavailableTools\.includes\('visualizer'\) \?[\s\S]{0,95}new PhoneTool\('paperScan'/);
+});
+
+test('the BoardDock uses the desktop command glyphs and keeps paper and side board distinct', () => {
+  const dock = control('BoardDock');
+  assert.match(dock, /'pen', t\('board\.dock\.pen'\), WindowsGlyph\.Pen,/);
+  assert.match(dock, /'more', t\('board\.toolbar\.more'\), WindowsGlyph\.Tools,/);
+  assert.match(dock, /'paper', t\('board\.toolbar\.canvas'\), WindowsGlyph\.ColorBackground,/);
+  assert.match(dock, /'boardSide', t\('board\.window\.sideBoardTitle'\), WindowsGlyph\.BoardWpf,/);
+  const options = control('SelectionBar');
+  for (const glyph of ['Copy', 'Color', 'Add', 'Subtract', 'Restart', 'Assistant', 'LRSwitch', 'Back', 'Close']) {
+    assert.match(options, new RegExp(`WindowsGlyph\\.${glyph}\\b`));
+  }
+  assert.doesNotMatch(options, /Text\(fallback\)|'\\u219[45]'|[⧉↶✎]/u);
 });
 
 test('default illustration-only bars preserve visible labels by explicit preference and retain named long-press targets', () => {

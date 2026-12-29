@@ -176,7 +176,7 @@ export struct TabletWritingBar {
         this.Command('fingerPan', t('board.more.oneFingerPan'), WindowsGlyph.Gesture)
       }
       if (this.board) {
-        this.Command('paper', t('board.toolbar.canvas'), WindowsGlyph.BoardWpf)
+        this.Command('paper', t('board.toolbar.canvas'), WindowsGlyph.ColorBackground)
       } else {
         this.Command('viewTools', t('app.courseware.page'), WindowsGlyph.Tools)
       }

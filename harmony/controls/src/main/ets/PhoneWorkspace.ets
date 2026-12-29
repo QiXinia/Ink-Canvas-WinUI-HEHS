@@ -229,7 +229,7 @@ export struct PhoneWorkspace {
         pages.push(new PhoneTool('pageMoveUp', t('controls.pdfOrganizer.moveUp'), WindowsGlyph.PageLeft, this.page > 0));
         pages.push(new PhoneTool('pageMoveDown', t('controls.pdfOrganizer.moveDown'), WindowsGlyph.PageRight, this.page + 1 < this.count));
       }
-      pages.push(new PhoneTool('paper', t('board.more.canvasPaper'), WindowsGlyph.BoardWpf));
+      pages.push(new PhoneTool('paper', t('board.more.canvasPaper'), WindowsGlyph.ColorBackground));
       pages.push(new PhoneTool('layers', t('app.module.inkLayers'), WindowsGlyph.MapLayers));
       if (this.hasSelection) pages.push(new PhoneTool('clonePage', t('app.board.cloneToNewPage'), WindowsGlyph.InsertMedia, this.count < 99));
       if (this.canClear) pages.push(new PhoneTool('fitContent', t('app.courseware.fitPage'), WindowsGlyph.FitPage));
@@ -311,7 +311,7 @@ export struct PhoneWorkspace {
         tools.push(new PhoneTool('files', t('board.more.file'), WindowsGlyph.OpenStrokes));
         tools.push(new PhoneTool('layers', t('app.module.inkLayers'), WindowsGlyph.MapLayers));
         tools.push(new PhoneTool('pages', t('board.more.pageManagement'), WindowsGlyph.SlideList));
-        tools.push(new PhoneTool('paper', t('board.more.canvasPaper'), WindowsGlyph.BoardWpf));
+        tools.push(new PhoneTool('paper', t('board.more.canvasPaper'), WindowsGlyph.ColorBackground));
         tools.push(new PhoneTool('boardSide', this.sideBoard ? t('app.menu.backToMainBoard') : t('app.menu.editSideBoard'), WindowsGlyph.BoardWpf));
         tools.push(new PhoneTool('boardNavigator', t('board.more.minimap'), WindowsGlyph.ZoomOut));
         tools.push(new PhoneTool('fitContent', t('modules.infinite.command.fitContent'), WindowsGlyph.FitPage));

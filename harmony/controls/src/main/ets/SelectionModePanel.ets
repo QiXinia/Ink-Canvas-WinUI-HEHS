@@ -34,11 +34,12 @@ export struct SelectionModePanel {
             color: this.chosen(id) ? themeTokens(this.dark).accent : themeTokens(this.dark).textPrimary,
             iconSize: 22, regular: this.regular, useIconFont: this.useIconFont })
         }
-        Text(label).fontSize(14).textAlign(TextAlign.Center).fontColor(themeTokens(this.dark).textPrimary)
-          .flexShrink(1)
-      }.justifyContent(FlexAlign.Center)
+        Text(label).fontSize(14).minFontSize(11).maxFontSize(14).maxLines(2).layoutWeight(1)
+          .textAlign(TextAlign.Start).textOverflow({ overflow: TextOverflow.Ellipsis })
+          .fontColor(themeTokens(this.dark).textPrimary).accessibilityLevel('no')
+      }.width('100%').alignItems(VerticalAlign.Center)
     }.layoutWeight(1).constraintSize({ minHeight: 48 })
-      .padding({ left: 8, right: 8, top: 5, bottom: 5 }).borderRadius(8)
+      .padding({ left: 10, right: 10, top: 5, bottom: 5 }).borderRadius(8)
       .backgroundColor(this.chosen(id) ? themeTokens(this.dark).accentSoft : themeTokens(this.dark).surfaceAlt)
       .id('SelectionMode-' + id).accessibilityText(label).accessibilitySelected(this.chosen(id)).bindTips(label)
       .hoverEffect(HoverEffect.Highlight).onClick(() => this.onCommand(id))
