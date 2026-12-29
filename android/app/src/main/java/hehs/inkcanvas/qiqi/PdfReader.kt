@@ -799,8 +799,10 @@ internal class PdfReader(
                 return@work
             }
             if (!host.board.addBackgroundPages(pages)) throw PageLimitException()
+            val imagePages = pages.pdfImageFallbackCount
             if (ink.dirty && !ordered.map { it.source }.containsAll(ink.changedPages())) requestClose()
             else close()
+            if (imagePages > 0) host.message(tr("board.file.pdfImageFallback", imagePages))
         }
     }
 

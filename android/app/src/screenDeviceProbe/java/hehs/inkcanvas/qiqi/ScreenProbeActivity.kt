@@ -11,6 +11,7 @@ import android.os.Handler
 import android.os.Looper
 import hehs.inkcanvas.qiqi.plugins.InkCastVideoFrame
 import java.io.File
+import org.json.JSONObject
 
 /** Exercises the production pairing and transport with generated images in a separate package. */
 internal class ScreenProbeActivity : MainActivity() {
@@ -61,6 +62,16 @@ internal class ScreenProbeActivity : MainActivity() {
         val probe = enb
         if (probe == null || mime != hehs.inkcanvas.qiqi.board.ENB_MIME) super.saveAs(name, mime, result)
         else result(probe.output())
+    }
+
+    override fun message(text: String) {
+        super.message(text)
+        if (intent.getBooleanExtra("synthetic-reader", false) && text == str("board.file.pdfImageFallback", 1)) {
+            val paper = board.snapshot().document.page.pageBackground
+            File(filesDir, "qa-pdf-image-fallback.json").writeText(JSONObject()
+                .put("notice", text).put("readerClosed", reader == null)
+                .put("lockedImageInserted", paper?.locked == true && paper.pdfSource == null).toString())
+        }
     }
 
     private fun showSyntheticReader() {

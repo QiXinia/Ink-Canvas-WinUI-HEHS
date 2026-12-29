@@ -86,6 +86,8 @@ class BoardSnapshot internal constructor(
 
 /** A prepared batch owns its original bytes. The view only publishes it after every page succeeds. */
 class BackgroundPages private constructor(internal val pages: List<BoardPage>) {
+    internal val pdfImageFallbackCount get() = pages.count { it.pageBackground?.pdfSource == null }
+
     companion object {
         fun prepare(images: List<ByteArray>, ink: List<String> = emptyList()): BackgroundPages {
             require(images.size in 1..MAX_PAGES && (ink.isEmpty() || ink.size == images.size))
