@@ -40,6 +40,7 @@ public interface IDocumentWorkspaceHost
     Task<bool> CloseActiveDocumentAsync() => Task.FromResult(true);
     Task<bool> CloseActiveBoardAsync() => Task.FromResult(true);
     void SavePreferences() { }
+    void ShowDocumentNotice(string title, string message) { }
     void OfferResume(string title, string description, Func<Task> resume, Func<Task> dismiss) { }
     void Attach(IDocumentWorkspace workspace);
     void Detach(IDocumentWorkspace workspace);

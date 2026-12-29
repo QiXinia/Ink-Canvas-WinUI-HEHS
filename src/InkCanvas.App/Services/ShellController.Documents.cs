@@ -172,6 +172,18 @@ public sealed partial class ShellController
     private sealed class DocumentHost(ShellController shell) : IDocumentWorkspaceHost
     {
         public IAiDocumentBridge DocumentAi => shell._documentAi;
+        public void ShowDocumentNotice(string title, string message)
+        {
+            shell._dispatcher.TryEnqueue(async () =>
+            {
+                try { await shell.NotifyAsync(title, message); }
+                catch (Exception ex)
+                {
+                    Core.Diagnostics.FileLog.WriteLogToFile($"Document notice: {ex}", Core.Diagnostics.LogType.Error);
+                }
+            });
+        }
+
         public Window Owner => shell.DocumentActive ? shell._documentWorkspace.Window : (Window)shell._board ?? shell._bar;
         public bool IsBoardOpen => shell._board is not null;
         public Core.Settings.AppSettings Settings => shell.Services.Settings;

@@ -12,9 +12,10 @@ public static class PdfInkCodec
     private const int PressureMagic = 0x334B4349;
     private const int Magic = 0x344B4349;
     public const int MaximumPoints = 2_000_000;
+    public const int MaximumStrokes = 100_000;
     public static byte[] Encode(IReadOnlyList<InkStroke> strokes)
     {
-        if (strokes is null || strokes.Count > 100_000 || strokes.Any(stroke => stroke is null || stroke.Count == 0)
+        if (strokes is null || strokes.Count > MaximumStrokes || strokes.Any(stroke => stroke is null || stroke.Count == 0)
             || strokes.Sum(stroke => (long)stroke.Count) > MaximumPoints) throw new InvalidDataException("Invalid PDF ink count.");
         using var output = new MemoryStream();
         int sourceBytes = 0;
@@ -79,7 +80,7 @@ public static class PdfInkCodec
         int magic = reader.ReadInt32();
         if (magic != Magic && magic != PressureMagic && magic != ShapeMagic && magic != LegacyMagic) throw new InvalidDataException("Unsupported PDF ink metadata.");
         int count = reader.ReadInt32();
-        if (count < 0 || count > 100_000) throw new InvalidDataException("Invalid PDF ink count.");
+        if (count < 0 || count > MaximumStrokes) throw new InvalidDataException("Invalid PDF ink count.");
         var result = new List<InkStroke>(count); int total = 0, sourceBytes = 0;
         bool tabletData = magic is Magic or PressureMagic;
         Span<byte> pointBuffer = stackalloc byte[29 * 256];

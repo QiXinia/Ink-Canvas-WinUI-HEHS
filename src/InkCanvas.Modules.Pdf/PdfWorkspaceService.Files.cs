@@ -72,18 +72,23 @@ internal sealed partial class PdfWorkspaceService
         using var operation = CancellationTokenSource.CreateLinkedTokenSource(token, _lifetime.Token);
         operation.Token.ThrowIfCancellationRequested();
         var pages = board.CaptureDocumentPages(entireBoard, operation.Token);
-        await Task.Run(() => ExportDocumentAsync(pages, path, operation.Token), operation.Token).ConfigureAwait(false);
+        bool merged = await Task.Run(() => ExportDocumentAsync(pages, path, operation.Token), operation.Token).ConfigureAwait(false);
+        if (merged && !_disposed) host?.ShowDocumentNotice("PDF", Loc.T("app.board.pdfPartialInk"));
     }
 
-    private static async Task ExportDocumentAsync(IEnumerable<(BoardService Board, Rect Area)> pages, string path, CancellationToken token)
+    private static async Task<bool> ExportDocumentAsync(IEnumerable<(BoardService Board, Rect Area)> pages, string path, CancellationToken token)
     {
         using var document = new PdfDocument();
         document.Info.Title = Path.GetFileNameWithoutExtension(path);
         long imageBytes = 0;
+        bool anyMerged = false;
         foreach (var (board, area) in pages)
         {
             token.ThrowIfCancellationRequested();
             var info = board.GetPageInfo(0);
+            var objects = info.Controller.DrawingObjects;
+            var merged = BoardPdfLayers.MergedInk(objects, area, token, PdfInkCodec.MaximumPoints, PdfInkCodec.MaximumStrokes);
+            anyMerged |= merged.Count > 0;
             var page = document.AddPage();
             const float defaultPointsPerDip = 72f / 96;
             float pointsPerDip = Math.Min(defaultPointsPerDip, 14400f / Math.Max(area.Width, area.Height));
@@ -98,9 +103,14 @@ internal sealed partial class PdfWorkspaceService
                 var drawing = new PdfBoardObjectDrawing(graphics);
                 using var textRenderer = new AiTextSceneRenderer();
                 using var formulaRenderer = new FormulaSceneRenderer();
-                foreach (var item in info.Controller.DrawingObjects)
+                foreach (var item in objects)
                 {
                     token.ThrowIfCancellationRequested();
+                    if (item.Stroke is { } stroke)
+                    {
+                        if (merged.Contains(stroke)) PdfAnnotationFile.DrawPageInk(graphics, stroke, token);
+                        continue;
+                    }
                     switch (item.Element)
                     {
                         case IBoardTextElement text:
@@ -153,13 +163,14 @@ internal sealed partial class PdfWorkspaceService
             foreach (var stroke in info.Controller.Document.Strokes)
             {
                 token.ThrowIfCancellationRequested();
-                if (stroke.Count == 0) continue;
+                if (stroke.Count == 0 || merged.Contains(stroke)) continue;
                 if (!transform.IsIdentity) stroke.Transform(transform, scaleWidth: scale != 1);
                 ink.Add(stroke);
             }
             PdfAnnotationFile.AddEditableInk(document, page, ink, geometry, geometry, token);
         }
         PdfAnnotationFile.WriteDocument(document, path, token);
+        return anyMerged;
     }
 
     private static void DrawPaper(XGraphics graphics, BoardPageInfo info, float width, float height)

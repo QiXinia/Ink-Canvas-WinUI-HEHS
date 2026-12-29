@@ -5,6 +5,7 @@ using System.Text;
 using Clipper2Lib;
 using InkCanvas.Core.Ink;
 using InkCanvas.Core.Localization;
+using PdfSharp.Drawing;
 using PdfSharp.Pdf;
 using PdfSharp.Pdf.Annotations;
 using PdfSharp.Pdf.IO;
@@ -54,7 +55,10 @@ public sealed class PdfAnnotationFile : IDisposable
         {
             token.ThrowIfCancellationRequested();
             var page = document.Pages[index];
-            var box = page.CropBox; if (box.Width <= 0 || box.Height <= 0) box = page.MediaBox;
+            // PDFsharp's CropBox getter creates [0 0 0 0] when the optional box is absent.
+            // Saving that dictionary can move the entire sheet in other PDF readers.
+            var box = page.Elements.ContainsKey("/CropBox") ? page.CropBox : page.MediaBox;
+            if (box.Width <= 0 || box.Height <= 0) box = page.MediaBox;
             double unit = page.Elements.GetReal("/UserUnit"); if (unit <= 0) unit = 1;
             var geometry = new PdfPageGeometry(box.X1, box.Y1, box.X2, box.Y2, page.Rotate, unit);
             if (!float.IsFinite(geometry.DipWidth) || !float.IsFinite(geometry.DipHeight) || geometry.DipWidth <= 0 || geometry.DipHeight <= 0)
@@ -184,7 +188,14 @@ public sealed class PdfAnnotationFile : IDisposable
         {
             token.ThrowIfCancellationRequested();
             var displayed = originalPages[index];
-            if (!PdfSpacingContent.TryRestore(document.Pages[index], displayed, out var original, out var spacing)) continue;
+            var page = document.Pages[index];
+            // Repair previously exported empty crops only in the working copy.
+            if (page.Elements.ContainsKey("/CropBox") && page.CropBox is { Width: <= 0 } or { Height: <= 0 })
+            {
+                page.Elements.Remove("/CropBox");
+                changed = true;
+            }
+            if (!PdfSpacingContent.TryRestore(page, displayed, out var original, out var spacing)) continue;
             changed = true;
             originalPages[index] = original;
             _spacing[index] = spacing;
@@ -513,6 +524,73 @@ public sealed class PdfAnnotationFile : IDisposable
         dictionary.CreateStream(alreadyCompressed ? data : Compress(data)); dictionary.Elements.SetName("/Filter", "/FlateDecode");
         document.Internals.AddObject(dictionary); return dictionary;
     }
+    /// <summary>Paints one stroke into page content at its original position in the board drawing order.</summary>
+    public static void DrawPageInk(XGraphics graphics, InkStroke source, CancellationToken token = default)
+    {
+        token.ThrowIfCancellationRequested();
+        foreach (var stroke in InkCanvas.Core.Shapes.ShapeDefinition.RenderContours(source))
+        {
+            if (stroke.Count == 0) continue;
+            var waterInk = InkBrush.UsesInkWash(stroke) ? WaterInkPaths(stroke, token) : null;
+            var layers = InkBrush.Layers(stroke);
+            for (int i = 0; i < layers.Length; i++)
+            {
+                var path = new XGraphicsPath { FillMode = XFillMode.Winding };
+                bool filled = false;
+                VisitInkPaths(stroke, layers[i].WidthScale, waterInk?[i], outlines =>
+                {
+                    foreach (var outline in outlines)
+                    {
+                        if (outline.Count < 3) continue;
+                        var points = new XPoint[outline.Count];
+                        for (int j = 0; j < points.Length; j++)
+                            points[j] = new XPoint(outline[j].X / 10000d, outline[j].Y / 10000d);
+                        path.AddPolygon(points);
+                        filled = true;
+                    }
+                }, token);
+                if (!filled) continue;
+                // One fill per brush layer avoids dark seams at the edges of translucent batches.
+                var c = layers[i].Color(stroke.Attributes.EffectiveColor);
+                graphics.DrawPath(new XSolidBrush(XColor.FromArgb(c.A, c.R, c.G, c.B)), path);
+            }
+        }
+    }
+
+    private static void VisitInkPaths(InkStroke stroke, float widthScale, Paths64 waterInk,
+        Action<Paths64> emit, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (stroke.ShapeSource?.IsFill == true)
+        {
+            emit(FilledInkGeometry.ToPaths(stroke, 10000d));
+            return;
+        }
+        if (waterInk is not null)
+        {
+            emit(Clipper.Union(waterInk, FillRule.NonZero));
+            return;
+        }
+        var points = stroke.Points;
+        Span<Vector2> contour = stackalloc Vector2[26];
+        // Union bounded groups of the renderer's exact polygon capsules. This removes
+        // covered cap edges from the PDF without fitting a different curve or rasterizing.
+        for (int batch = 0; batch < Math.Max(1, points.Count - 1); batch += 256)
+        {
+            token.ThrowIfCancellationRequested();
+            var paths = new Paths64();
+            int end = Math.Min(batch + 256, Math.Max(1, points.Count - 1));
+            for (int segment = batch; segment < end; segment++)
+            {
+                int length = StrokeGeometry.WriteInkSegment(stroke, segment, widthScale, contour);
+                var path = new Path64(length);
+                for (int p = 0; p < length; p++) path.Add(new Point64(Math.Round(contour[p].X * 10000d), Math.Round(contour[p].Y * 10000d)));
+                paths.Add(path);
+            }
+            emit(Clipper.Union(paths, FillRule.NonZero));
+        }
+    }
+
     private static PdfDictionary Appearance(PdfDocument document, IReadOnlyList<InkStroke> strokes,
         PdfPageGeometry geometry, PdfPageGeometry extent, CancellationToken token)
     {
@@ -527,7 +605,6 @@ public sealed class PdfAnnotationFile : IDisposable
             gs.Elements.SetReal("/ca", alpha / 255d); gs.Elements.SetReal("/CA", alpha / 255d);
             states.Elements["/GS" + alpha] = gs;
         }
-        Span<Vector2> contour = stackalloc Vector2[26];
         foreach (var stroke in InkStroke.InDrawingOrder(strokes).SelectMany(InkCanvas.Core.Shapes.ShapeDefinition.RenderContours))
         {
             var waterInk = InkBrush.UsesInkWash(stroke) ? WaterInkPaths(stroke, token) : null;
@@ -538,34 +615,8 @@ public sealed class PdfAnnotationFile : IDisposable
                 token.ThrowIfCancellationRequested();
                 var color = layer.Color(stroke.Attributes.EffectiveColor);
                 content.Append('/').Append("GS").Append(color.A).Append(" gs\n").Append(Number(color.R / 255d)).Append(' ').Append(Number(color.G / 255d)).Append(' ').Append(Number(color.B / 255d)).Append(" rg\n");
-                var points = stroke.Points;
-                if (points.Count == 0) continue;
-                if (stroke.ShapeSource?.IsFill == true)
-                {
-                    AppendPaths(FilledInkGeometry.ToPaths(stroke, 10000d)); content.Append("f\n"); continue;
-                }
-                if (waterInk is not null)
-                {
-                    AppendPaths(Clipper.Union(waterInk[layerIndex], FillRule.NonZero));
-                    content.Append("f\n");
-                    continue;
-                }
-                // Union bounded groups of the renderer's exact polygon capsules. This removes
-                // covered cap edges from the PDF without fitting a different curve or rasterizing.
-                for (int batch = 0; batch < Math.Max(1, points.Count - 1); batch += 256)
-                {
-                    token.ThrowIfCancellationRequested();
-                    var paths = new Paths64();
-                    int end = Math.Min(batch + 256, Math.Max(1, points.Count - 1));
-                    for (int segment = batch; segment < end; segment++)
-                    {
-                        int length = StrokeGeometry.WriteInkSegment(stroke, segment, layer.WidthScale, contour);
-                        var path = new Path64(length);
-                        for (int p = 0; p < length; p++) path.Add(new Point64(Math.Round(contour[p].X * 10000d), Math.Round(contour[p].Y * 10000d)));
-                        paths.Add(path);
-                    }
-                    AppendPaths(Clipper.Union(paths, FillRule.NonZero));
-                }
+                if (stroke.Count == 0) continue;
+                VisitInkPaths(stroke, layer.WidthScale, waterInk?[layerIndex], AppendPaths, token);
                 content.Append("f\n");
             }
         }
