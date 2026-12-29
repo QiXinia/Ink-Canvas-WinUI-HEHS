@@ -82,6 +82,8 @@ export class InkScene {
   Laser: LaserPoint[] = [];
   Clip: number[] | null = null;
   Selection: SelectionOverlay | null = null;
+  SelectedInkOutline: number[][] = [];
+  SelectedElementFrames: HandlePoint[][] = [];
   // F3：形状拖动预览（世界坐标，与 Active 同款描边，叠在 Live 之后）；默认空数组，存量调用方不受影响。
   Preview: DrawCommand[] = [];
   // F3：框选橡皮筋（视图 DIP [left, top, right, bottom]）；无橡皮筋时为 null。

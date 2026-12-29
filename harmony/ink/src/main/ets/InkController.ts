@@ -48,7 +48,7 @@ interface HeldBoardInk {
 }
 import type { InkWashOptions } from '@inkcanvas/core';
 import { attachGeometry, Construction, detachCutGeometry, expandGroups, fallbackGroupId,
-  rekeyClones, transformGeometry } from './ShapeGroups';
+  oneLogicalStroke, rekeyClones, transformGeometry } from './ShapeGroups';
 import {
   InkDocument,
   InkStroke,
@@ -1131,6 +1131,19 @@ export class InkController {
 
   get HasSelection(): boolean {
     return this.Selection.length > 0 || this.SelectedElements.length > 0;
+  }
+
+  private multiSelect = false;
+
+  get MultiSelect(): boolean { return this.multiSelect; }
+
+  SetMultiSelect(enabled: boolean): boolean {
+    if (this._tool !== InkTool.Select || this.multiSelect === enabled) return false;
+    this.finishSelectionInput();
+    this.multiSelect = enabled;
+    this.notifySelectionChanged();
+    this.invalidate();
+    return true;
   }
 
   /** 世界坐标选区 AABB；空选区返回 Rect.empty()。预览笔画按预览矩阵变换后再并集；元素按其定向框角点并集。 */
@@ -3263,6 +3276,7 @@ export class InkController {
 
   ClearSelection(): void {
     this.finishSelectionInput();
+    this.multiSelect = false;
     this.Selection = [];
     this.spacingSelection = null;
     this.SelectedElements = [];
@@ -3285,7 +3299,10 @@ export class InkController {
 
   SelectAll(): void {
     this.Tool = InkTool.Select;
-    this.ClearSelection();
+    this.finishSelectionInput();
+    this.spacingSelection = null;
+    this.Selection = [];
+    this.SelectedElements = [];
     for (let i = 0; i < this.Document.Strokes.length; i++) {
       const stroke = this.Document.Strokes[i];
       if (stroke.InkLayerIndex === this.ActiveInkLayer) this.Selection.push(stroke);
@@ -3330,10 +3347,17 @@ export class InkController {
     const viewPointY = p.Y;
     this._selectionPointerId = p.Id;
     const visualFrame = this.HasAnimatedSelection ? this.displaySelectionFrame() : null;
-    let handle = this.HasSelection && !p.Control && !p.Shift
+    const additive = this.multiSelect || p.Control || p.Shift;
+    let handle = this.HasSelection && !additive
       ? frameHitTest(visualFrame ?? this.selectionFrame(), viewPointX, viewPointY, this.ViewTransform)
       : SelectionHandle.None;
-    const hit = handle === SelectionHandle.None ? this.hitTestDrawingObject(world.X, world.Y) : null;
+    const oneObject = this.SelectedElements.length === 1 && this.Selection.length === 0 ||
+      this.SelectedElements.length === 0 && oneLogicalStroke(this.Selection);
+    const hit = handle === SelectionHandle.None || handle === SelectionHandle.Move && oneObject
+      ? this.hitTestDrawingObject(world.X, world.Y) : null;
+    if (handle === SelectionHandle.Move && oneObject && hit !== null && !this.isSelectedObject(hit)) {
+      handle = SelectionHandle.None;
+    }
     this.SmartScriptMorphs.clear();
     this._possibleElementTap = null;
 
@@ -3346,20 +3370,20 @@ export class InkController {
 
     if (handle === SelectionHandle.None) {
       // D1：z 序统一命中（自顶向下，元素框与墨迹带宽混合；C# HitTestDrawingObject）。
-      if (this.UseLassoSelection || hit === null || hit.Element !== null && !this.isSelectedObject(hit)) {
+      if (additive || this.UseLassoSelection || hit === null || hit.Element !== null && !this.isSelectedObject(hit)) {
         this._isMarqueeSelecting = true;
         this._dragFromViewX = viewPointX;
         this._dragFromViewY = viewPointY;
         this._marqueeView = cloneMatrix(this.ViewTransform);
-        this._marqueeAdditive = p.Control || p.Shift;
-        this._marqueeToggle = p.Control;
+        this._marqueeAdditive = additive;
+        this._marqueeToggle = this.multiSelect || p.Control;
         this._marqueeTap = hit;
         this._marqueePoints = [{ X: viewPointX, Y: viewPointY }];
         this.invalidate();
         return;
       }
-      this.selectHit(hit, p.Control || p.Shift, p.Control);
-      if (p.Control || !this.HasSelection) {
+      this.selectHit(hit, false, false);
+      if (!this.HasSelection) {
         this.invalidate();
         return;
       }
@@ -3575,9 +3599,9 @@ export class InkController {
     const stroke = hit?.Stroke;
     if (stroke !== null && stroke !== undefined) {
       const group = expandGroups(this.Document.Strokes, [stroke]);
-      if (toggle && this.Selection.includes(stroke)) {
-        const removed = new Set<InkStroke>(group);
-        this.Selection = this.Selection.filter((candidate: InkStroke) => !removed.has(candidate));
+      const groupMembers = new Set<InkStroke>(group);
+      if (toggle && this.Selection.some((candidate: InkStroke) => groupMembers.has(candidate))) {
+        this.Selection = this.Selection.filter((candidate: InkStroke) => !groupMembers.has(candidate));
       } else this.extendSelection(group);
     }
     this.notifySelectionChanged();
@@ -3615,6 +3639,11 @@ export class InkController {
       const tap = Math.max(box.width(), box.height()) < 4;
       if (!tap) return;
       const hit = this._marqueeTap;
+      if (hit === null && this.multiSelect) {
+        this.multiSelect = false;
+        this.notifySelectionChanged();
+        return;
+      }
       this.selectHit(hit, this._marqueeAdditive, this._marqueeToggle);
       if (!this._marqueeAdditive && hit?.Element) this.SelectionElementTapped?.(hit.Element.id());
       return;
@@ -3639,7 +3668,7 @@ export class InkController {
       const elementIds = new Set<string>(elements.map((element: ISelectionElement) => element.id()));
       const previousStrokes = new Set<InkStroke>(this.Selection);
       const previousElements = new Set<string>(this.SelectedElements.map((element: ISelectionElement) => element.id()));
-      if (this._marqueeToggle) {
+      if (this._marqueeToggle && !this.multiSelect) {
         this.Selection = this.Selection.filter((stroke: InkStroke) => !strokeSet.has(stroke));
         this.SelectedElements = this.SelectedElements.filter((element: ISelectionElement) => !elementIds.has(element.id()));
       }
@@ -3846,6 +3875,8 @@ export class InkController {
       if (!handleVisible(handle, width, height)) continue;
       const point = frameHandlePosition(frame, handle, this.ViewTransform);
       handles.push({ X: point.X, Y: point.Y });
+      // The four corners still outline selected content while multi-select reserves dragging for regions.
+      if (this.multiSelect && handles.length === 4) break;
     }
     return handles;
   }

@@ -28,6 +28,7 @@ export enum WindowsGlyph {
   EraserOverlayStroke = 0xEBCB,
   SelectWpf = 0xF6A1,
   SelectOverlay = 0xF2C0,
+  MultiselectLtr = 0xE85B,
   ShapesWpf = 0xF6B7,
   InsertMedia = 0xF490,
   Video = 0xF865,

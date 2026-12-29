@@ -151,7 +151,7 @@ import {
   SmartScriptApplyResult,
   SmartScriptMorphEvent
 } from '@inkcanvas/ink';
-import type { DrawCommand, SceneSelectionInput, ISelectionElement, SmartScriptJob } from '@inkcanvas/ink';
+import type { DrawCommand, HandlePoint, SceneSelectionInput, ISelectionElement, SmartScriptJob } from '@inkcanvas/ink';
 import type { AnnotatedPdfResult, PagePlacement } from '@inkcanvas/platform';
 import { InkStroke, InkColor, InkDocument, parseSettings, stringifySettings, createDefaultSettings, matrixToArray, transformPointByMatrix, PenNib, calibrationMultiplier, normalizePenOffset, PEN_OFFSET_LIMIT, toTaperKind, toPenStyle, toEraserRadius, resetToRecommendation, TaperKind, placeToolbar, summarizeInk, recognizeFromText, buildLectureNotes, shapeSnapOptions, t, languageTags, languageNativeName } from '@inkcanvas/core';
 import { SmartScriptMode, SmartScriptStyle, smartScriptOptions, refineReaderPen, StrokePathMode, PressureCurve,
@@ -588,8 +588,8 @@ struct Index {
   @State private selectionCharacterSpacing: number = 1;
   @State private selectionLineSpacing: number = 1;
   @State cloneMode: boolean = false;
-  @State canRaiseSelection: boolean = false;
-  @State canLowerSelection: boolean = false;
+  @State selectionMultiMode: boolean = false;
+  @State selectionOrderAvailable: boolean[] = [false, false, false, false];
   @State hasInkSelection: boolean = false;
   @State private hasHandwritingSelection: boolean = false;
   @State selectionToolbarX: number = 0;
@@ -1025,6 +1025,7 @@ struct Index {
   private assistantCardDragY: number = 0;
   private assistantTimeoutTimer: number = -1;
   private ctrlHeld: boolean = false;
+  private shiftHeld: boolean = false;
 
   // ---- AI 教学助手（鸿蒙端增强；内容来自端侧确定性演示引擎） ----
   @State aiCaptureOpen: boolean = false;
@@ -1204,15 +1205,16 @@ struct Index {
       this.controller.MarkLayerOrderDirty();
       this.boardImagesVersion++;
       this.selectionToolbarOpen = this.controller.HasSelection;
+      this.selectionMultiMode = this.controller.MultiSelect;
       this.refreshSelectionSpacing();
       if (this.selectionToolbarOpen) {
         this.cloneMode = this.controller.CloneMode;
         this.hasInkSelection = this.controller.Selection.length > 0;
         this.hasHandwritingSelection = this.controller.HasHandwritingSelection;
-        this.canRaiseSelection = this.controller.CanArrangeSelection(0);
-        this.canLowerSelection = this.controller.CanArrangeSelection(3);
-        this.updateSelectionToolbarPosition();
+        this.selectionOrderAvailable = [0, 1, 2, 3].map((action: number): boolean =>
+          this.controller.CanArrangeSelection(action));
       }
+      if (this.selectionToolbarOpen || this.selectionMultiMode) this.updateSelectionToolbarPosition();
       this.refreshScene();
     };
     this.controller.CurrentAttributes.BaseWidth = 2.5;
@@ -2849,16 +2851,17 @@ struct Index {
         .height('100%')
         .hitTestBehavior(HitTestMode.None)
         .onReady(() => { this.drawLassoOverlay(); })
-      if (this.selectionToolbarOpen && !this.selectionModeOpen && !this.regionSelectionActive &&
+      if ((this.selectionToolbarOpen || this.selectionMultiMode) && !this.selectionModeOpen && !this.regionSelectionActive &&
         !this.mobileSheet && !this.presentationFullscreen && !this.assistantOpen) {
         SelectionBar({
           dark: this.dark, enableBlur: this.blurEnabled, useIconFont: this.iconFontReady,
           widthVp: this.selectionToolbarWidth, cloneMode: this.cloneMode, hasInk: this.hasInkSelection,
+          multiSelect: this.selectionMultiMode, hasSelection: this.selectionToolbarOpen,
           hasHandwriting: this.hasHandwritingSelection,
           canExport: this.toolAvailable('shareCanvas') && !this.shareBusy && !this.pdfExportBusy && !this.boardFileBusy,
           historyRevision: this.selectionToolbarHistory,
           characterSpacing: $selectionCharacterSpacing, lineSpacing: $selectionLineSpacing,
-          canRaise: this.canRaiseSelection, canLower: this.canLowerSelection,
+          arrangeAvailable: this.selectionOrderAvailable,
           onCommand: (key: string) => this.handleSelectionCommand(key),
           onColor: (packed: number) => this.recolorSelection(packed),
           onArrange: (layer: number) => this.controller.ArrangeSelection(layer)
@@ -2877,7 +2880,7 @@ struct Index {
             availableWidth: this.windowWidth,
             availableHeight: this.windowHeight - this.floatingBarMenuBottomInset() -
               (this.writingLayout() ? this.writingTop() + 68 : 0),
-            lasso: this.lassoSelection, full: this.selectFullyEnclosed,
+            lasso: this.lassoSelection, full: this.selectFullyEnclosed, multiSelect: this.selectionMultiMode,
             onCommand: (id: string) => this.chooseSelectionMode(id),
             onFull: (full: boolean) => {
               this.selectFullyEnclosed = full;
@@ -4693,6 +4696,8 @@ struct Index {
     this.controller.ResetCalibratedPalm();
     this.pdfPanPoints.clear();
     this.controller.ResetBoardViewportPinch();
+    this.ctrlHeld = false;
+    this.shiftHeld = false;
     if (this.visualizerDownloading) this.cancelVisualizerInstall();
     if (this.boardFileBusy && this.openingDocumentName) this.openingDocumentCancelled = true;
     this.controller.CancelSmartScriptWork();
@@ -4910,6 +4915,7 @@ struct Index {
     if (this.paletteOpen) { this.paletteOpen = false; return true; }
     if (this.selectionModeOpen) { this.selectionModeOpen = false; return true; }
     if (this.boardNavigatorOpen) { this.boardNavigatorOpen = false; return true; }
+    if (this.controller.SetMultiSelect(false)) return true;
     if (this.controller.CancelRegionSelection()) return true;
     if (this.selectionToolbarOpen) { this.controller.ClearSelection(); return true; }
     if (this.controller.Tool === InkTool.Shape && this.selectedId === 'shapes') {
@@ -6984,6 +6990,7 @@ struct Index {
       return;
     }
     this.ctrlHeld = ctrl;
+    this.shiftHeld = shift;
     if (event.type !== KeyType.Down) {
       return;
     }
@@ -7939,8 +7946,15 @@ struct Index {
   // G3 选区工具条放置：选区 AABB → 视图矩形 → FloatingToolbarLayout 候选评分（G16）。
   private updateSelectionToolbarPosition(): void {
     const bounds = this.boardOpen ? this.controller.DisplaySelectionBounds : this.controller.SelectionBounds;
+    const space = selectionSpace(this.windowWidth, this.windowHeight, this.presentationFullscreen,
+      this.collapsed, this.coursewareKind === 'pdf' && this.pdfSearchOpen, this.boardOpen ? this.boardArea() : undefined);
     if (bounds.isEmpty()) {
       this.selectionToolbarOpen = false;
+      if (this.selectionMultiMode) {
+        this.selectionToolbarWidth = Math.min(142, space.width);
+        this.selectionToolbarX = space.work[0];
+        this.selectionToolbarY = Math.max(space.work[1], space.work[3] - space.height);
+      }
       return;
     }
     const view = this.controller.ViewTransform;
@@ -7959,8 +7973,6 @@ struct Index {
       right = Math.max(right, p.X);
       bottom = Math.max(bottom, p.Y);
     }
-    const space = selectionSpace(this.windowWidth, this.windowHeight, this.presentationFullscreen,
-      this.collapsed, this.coursewareKind === 'pdf' && this.pdfSearchOpen, this.boardOpen ? this.boardArea() : undefined);
     const placed = placeToolbar(space.work, [left, top, right, bottom], [0, 0, 0, 0], space.width, space.height, 10);
     this.selectionToolbarWidth = space.width;
     this.selectionToolbarX = placed[0];
@@ -7995,6 +8007,7 @@ struct Index {
       case 'scriptLineStandard': this.adjustHandwritingSpacing(undefined, 1); break;
       case 'scriptLineWider': this.adjustHandwritingSpacing(undefined, 1.18); break;
       case 'assistantSelection': this.triggerMagicLasso(); break;
+      case 'multiSelect': this.controller.SetMultiSelect(!this.controller.MultiSelect); break;
       case 'clone': this.controller.CloneMode = !this.controller.CloneMode; break;
       case 'thicker': this.controller.ScaleSelectionWidth(1.25); break;
       case 'thinner': this.controller.ScaleSelectionWidth(0.8); break;
@@ -10131,6 +10144,12 @@ struct Index {
       !this.pdfSource.canAnnotate && this.controller.Tool !== InkTool.Pan) return;
     const timeMs = event.timestamp / 1000000;
     const touches = event.changedTouches;
+    let shift = this.shiftHeld;
+    let control = this.ctrlHeld;
+    try {
+      shift = event.getModifierKeyState?.(['Shift']) ?? shift;
+      control = event.getModifierKeyState?.(['Ctrl']) ?? control;
+    } catch {}
     // ArkUI SourceTool.Pen=2；pressure/tiltX/tiltY 定义在 BaseEvent 上（API9，已归一化 [0,1]），
     // TouchObject 自身不携带倾角；同一次 TouchEvent 内各触点共享该笔状态。
     // 压感：优先触点级采样（TouchObject.pressure 为 [0,65535)，与 event.pressure [0,1] 量纲不同），
@@ -10199,8 +10218,8 @@ struct Index {
         height,
         pointerKind(event.source, event.sourceTool),
         timeMs,
-        false,
-        false,
+        shift,
+        control,
         tiltX,
         tiltY,
         pressure.HasPressure
@@ -10218,10 +10237,10 @@ struct Index {
         this.cursorY = inkY;
         this.cursorVisible = event.type === TouchType.Down || event.type === TouchType.Move;
       }
-      if ((this.lassoArmed || this.ctrlHeld) && !this.assistantOpen &&
-        this.handleLassoTouch(event.type, touch.id, px, py)) continue;
+      if (this.lassoArmed && !this.assistantOpen && this.handleLassoTouch(event.type, touch.id, px, py)) continue;
       if (this.routeBoardHandTouch(event.type, sample)) continue;
-      if (this.routeFormulaDrag(event.type, touch.id, px, py)) continue;
+      if ((!shift && !control && !this.controller.MultiSelect || this.formulaPointer === touch.id) &&
+        this.routeFormulaDrag(event.type, touch.id, px, py)) continue;
       if (this.routeBoardImageDrag(event.type, touch.id, px, py)) {
         if (sample.Kind === PointerKind.Touch && this.dragPointerId === sample.Id) this.boardImageTouch = sample;
         continue;
@@ -10560,6 +10579,43 @@ struct Index {
       committed, null, selection, view,
       previewCommands, marquee
     );
+    if (selection !== null && this.controller.MultiSelect) {
+      const strokes = this.controller.Selection;
+      let outlineBudget = 16384;
+      let pointBudget = 8192;
+      if (strokes.length <= 128) {
+        for (const stroke of strokes) {
+          pointBudget -= stroke.Count;
+          if (pointBudget < 0) {
+            scene.SelectedInkOutline = [];
+            break;
+          }
+          const command = this.committedCommands.get(stroke, this.inkSmoothEnabled);
+          const contours = command.Contours;
+          for (const contour of contours) outlineBudget -= contour.length;
+          if (outlineBudget < 0) {
+            scene.SelectedInkOutline = [];
+            break;
+          }
+          for (const contour of contours) scene.SelectedInkOutline.push(contour);
+        }
+      }
+      const elements = this.controller.SelectedElements;
+      if (elements.length <= 64) {
+        for (const element of elements) {
+          if (!element.isPresent()) continue;
+          const frame = element.getFrame();
+          const b = frame.Bounds;
+          const corners: HandlePoint[] = [];
+          for (const xy of [[b.Left, b.Top], [b.Right, b.Top], [b.Right, b.Bottom], [b.Left, b.Bottom]]) {
+            const world = transformPointByMatrix(frame.Transform, xy[0], xy[1]);
+            const point = transformPointByMatrix(this.controller.ViewTransform, world.X, world.Y);
+            corners.push({ X: point.X, Y: point.Y });
+          }
+          scene.SelectedElementFrames.push(corners);
+        }
+      }
+    }
     scene.LiveInk = this.controller.HasHeldShapePreview ? null : this.liveCommands.get(this.controller.ActiveStroke, this.inkSmoothEnabled);
     scene.Laser = this.controller.LaserTrail;
     const renderStart = this.renderHudOpen ? Date.now() : 0;
@@ -12303,12 +12359,6 @@ struct Index {
     if (this.controller.Tool !== InkTool.Select) {
       return false;
     }
-    // 桌面/2in1：按住 Ctrl 框选直接进入魔法套索（触摸设备仍走入口/Q）。
-    if (!this.lassoArmed && this.ctrlHeld && type === TouchType.Down) {
-      this.lassoArmed = true;
-      this.lassoPoints = [];
-      this.lassoActive = false;
-    }
     if (!this.lassoArmed) {
       return false;
     }
@@ -13312,6 +13362,7 @@ struct Index {
     this.selectionModeOpen = false;
     if (id === 'all') this.controller.SelectAll();
     else if (id === 'invert') this.controller.InvertSelection();
+    else if (id === 'multiSelect') this.controller.SetMultiSelect(!this.controller.MultiSelect);
     else {
       this.controller.CancelRegionSelection();
       this.lassoSelection = id === 'lasso';

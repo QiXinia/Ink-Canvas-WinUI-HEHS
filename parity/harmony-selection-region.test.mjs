@@ -10,6 +10,8 @@ import { SelectionRegion } from '../harmony/core/src/main/ets/selection/LassoGeo
 import { InkController } from '../harmony/ink/src/main/ets/InkController.ts';
 import { InkTool, PointerKind, PointerSample } from '../harmony/ink/src/main/ets/ControllerTypes.ts';
 import { LayerAction } from '../harmony/ink/src/main/ets/DrawingObject.ts';
+import { InkScene, Invalidation } from '../harmony/ink/src/main/ets/Renderer.ts';
+import { loadAdapter } from './node/arkts-adapter.mjs';
 
 const fixture = JSON.parse(readFileSync(new URL('../shared/mobile/selection-regions.json', import.meta.url), 'utf8'));
 const square = [[0, 0], [100, 0], [100, 100], [0, 100]];
@@ -58,7 +60,8 @@ test('full containment rejects an internal hole but includes a path retraced acr
   assert.equal(retraced.MatchesFrame(frame, identityMatrix(), true), true);
 });
 
-const pointer = ([x, y], time = 0) => new PointerSample(1, x, y, 0.5, 0, 0, PointerKind.Touch, time);
+const pointer = ([x, y], time = 0, shift = false, control = false) =>
+  new PointerSample(1, x, y, 0.5, 0, 0, PointerKind.Touch, time, shift, control);
 
 function trace(controller, points, end = 'up') {
   controller.onPointerDown(pointer(points[0]));
@@ -226,6 +229,116 @@ test('a sole selected object cannot be reordered across another ink layer', () =
   }
   assert.equal(controller.History.UndoCount, 0);
   assert.deepEqual([base.LayerOrder, upper.LayerOrder], [null, null]);
+});
+
+test('rectangle and lasso multi-select toggle whole groups, union repeated regions and keep selection on empty tap', () => {
+  for (const useLasso of [false, true]) {
+    const controller = new InkController();
+    controller.Tool = InkTool.Select;
+    controller.UseLassoSelection = useLasso;
+    controller.RequireFullRegionSelection = false;
+    controller.Document.restoreInkLayers(2);
+    const one = stroke([[20, 25], [140, 25]]);
+    const two = stroke([[20, 105], [140, 105]]);
+    const hidden = stroke([[20, 65], [140, 65]]);
+    one.ShapeSource = two.ShapeSource = hidden.ShapeSource = { Provider: 'inkcanvas.shape', GroupId: 'shape' };
+    hidden.InkLayerIndex = 1;
+    const separate = stroke([[178, 65], [280, 65]]);
+    controller.Document.addRange([one, two, hidden, separate]);
+    assert.ok(controller.SetMultiSelect(true));
+    trace(controller, [[60, 25]]);
+    assert.deepEqual(controller.Selection, [one, two]);
+    assert.equal(controller.selectionScreenHandles().length, 4);
+    const fromInside = useLasso ? [[60, 40], [250, 40], [250, 90], [60, 90]] : [[60, 40], [250, 90]];
+    for (let repeats = 0; repeats < 2; repeats++) trace(controller, fromInside);
+    assert.deepEqual(controller.Selection, [one, two, separate]);
+    trace(controller, [[60, 105]]);
+    assert.deepEqual(controller.Selection, [separate]);
+    assert.equal(controller.MultiSelect, true);
+    trace(controller, [[300, 180]]);
+    assert.equal(controller.MultiSelect, false);
+    assert.deepEqual(controller.Selection, [separate]);
+    assert.ok(controller.selectionScreenHandles().length > 4);
+    assert.equal(controller.History.UndoCount, 0);
+    trace(controller, [[300, 180]]);
+    assert.deepEqual(controller.Selection, []);
+  }
+});
+
+test('Shift adds a hit and Ctrl toggles its whole group without dragging the current selection', () => {
+  const controller = new InkController();
+  controller.Tool = InkTool.Select;
+  const first = stroke([[20, 25], [140, 25]]);
+  const second = stroke([[20, 105], [140, 105]]);
+  const free = stroke([[170, 70], [270, 70]]);
+  first.ShapeSource = second.ShapeSource = { Provider: 'inkcanvas.shape', GroupId: 'group' };
+  controller.Document.addRange([first, second, free]);
+  trace(controller, [[190, 70]]);
+  const tap = (position, shift, control) => {
+    controller.onPointerDown(pointer(position, 0, shift, control));
+    controller.onPointerUp(pointer(position, 30, shift, control));
+  };
+  tap([45, 25], true, false);
+  assert.deepEqual(controller.Selection, [free, first, second]);
+  tap([45, 105], false, true);
+  assert.deepEqual(controller.Selection, [free]);
+  tap([45, 25], false, true);
+  assert.deepEqual(controller.Selection, [free, first, second]);
+  assert.equal(controller.MultiSelect, false);
+  assert.equal(controller.History.UndoCount, 0);
+});
+
+test('a single shape frame defers to unselected foreground ink and a multi-object frame still moves together', () => {
+  const controller = new InkController();
+  controller.Tool = InkTool.Select;
+  const lower = stroke([[20, 25], [140, 25]]);
+  const lowerEdge = stroke([[20, 105], [140, 105]]);
+  const top = stroke([[80, 10], [80, 139]]);
+  const another = stroke([[150, 40], [220, 40]]);
+  lower.ShapeSource = lowerEdge.ShapeSource = { Provider: 'inkcanvas.shape', GroupId: 'frame-shape' };
+  controller.Document.addRange([lower, lowerEdge, top, another]);
+  controller.Selection = [lower, lowerEdge];
+  trace(controller, [[80, 65]]);
+  assert.deepEqual(controller.Selection, [top]);
+  controller.Selection = [lower, lowerEdge, another];
+  trace(controller, [[80, 65], [100, 75]]);
+  assert.deepEqual(controller.Selection, [lower, lowerEdge, another]);
+  assert.equal(lower.Points[0].X, 40);
+  assert.equal(top.Points[0].X, 80);
+  assert.equal(controller.History.UndoCount, 1);
+});
+
+test('multi-selection draws an outline, keeps unrelated ink untouched, and redraws only the overlay coverage', async () => {
+  const { CanvasInkRenderer } = await loadAdapter(new URL(
+    '../harmony/platform/src/main/ets/rendering/CanvasInkRenderer.ets', import.meta.url), {});
+  const makeCanvas = () => {
+    const lines = [], curves = [], clears = [], colors = [], transforms = [];
+    const context = new Proxy({ lineTo(...p) { lines.push(p); }, arc(...p) { curves.push(p); },
+      clearRect(...p) { clears.push(p); }, stroke() { colors.push([this.strokeStyle, this.lineWidth]); },
+      setTransform(...p) { transforms.push(p); } }, { get: (target, key) => target[key] ?? (() => {}) });
+    return { context, lines, curves, clears, colors, transforms };
+  };
+  const base = makeCanvas(), overlay = makeCanvas();
+  const renderer = new CanvasInkRenderer(base.context, overlay.context);
+  renderer.resize(360, 420);
+  const scene = new InkScene();
+  scene.View = [2, 0, 0, 2, 0, 0];
+  scene.Selection = { Handles: [{ X: 40, Y: 40 }, { X: 200, Y: 40 }, { X: 200, Y: 180 }, { X: 40, Y: 180 }],
+    Bounds: [20, 20, 100, 90], RotationRadians: 0, ScreenSpace: true };
+  scene.SelectedInkOutline = [[20, 20, 35, 20, 35, 24, 20, 24]];
+  scene.SelectedElementFrames = [[{ X: 95, Y: 90 }, { X: 150, Y: 80 }, { X: 163, Y: 152 }, { X: 103, Y: 158 }]];
+  renderer.render(scene, Invalidation.full());
+  assert.equal(overlay.curves.length, 0);
+  assert.ok(overlay.lines.some(([x, y]) => x === 35 && y === 24));
+  assert.ok(overlay.lines.some(([x, y]) => x === 163 && y === 152));
+  assert.ok(overlay.colors.some(([, width]) => width === 1.25));
+  assert.ok(overlay.transforms.some(matrix => matrix[0] === 1));
+  assert.deepEqual(base.lines, []);
+  const baseClears = base.clears.length;
+  scene.SelectedInkOutline = [];
+  renderer.render(scene, Invalidation.full());
+  assert.equal(base.clears.length, baseClears);
+  assert.ok(overlay.clears.at(-1)[2] < 220 && overlay.clears.at(-1)[3] < 220);
 });
 
 test('region preferences retain defaults and round-trip using Windows setting names', () => {

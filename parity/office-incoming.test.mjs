@@ -377,6 +377,24 @@ test('system Back and Escape unwind only the top surface before leaving a side b
   assert.ok(!p.boardOpen && p.mode === 'annotate');
 });
 
+test('system Back first disarms multi-select and leaves the selection and its history intact', () => {
+  const p = page();
+  p.openBoard();
+  const selected = stroke();
+  p.controller.InsertStrokes([selected], 'original');
+  p.controller.SelectAll();
+  p.selectionToolbarOpen = true;
+  assert.ok(p.controller.SetMultiSelect(true));
+  const count = p.controller.History.UndoCount;
+  assert.ok(p.onBackPress());
+  assert.equal(p.controller.MultiSelect, false);
+  assert.deepEqual(p.controller.Selection, [selected]);
+  assert.equal(p.controller.History.UndoCount, count);
+  assert.ok(p.onBackPress());
+  assert.deepEqual(p.controller.Selection, []);
+  assert.equal(p.boardOpen, true);
+});
+
 test('page organizer receives Escape and Back so the editor can protect drafts and cancel import safely', () => {
   const p = page();
   p.mode = 'courseware';

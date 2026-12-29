@@ -444,14 +444,17 @@ export class CanvasInkRenderer implements InkRenderer {
     if (scene.Active !== null) CanvasInkRenderer.drawCommands(context, [scene.Active]);
     this.drawPrediction(view);
     CanvasInkRenderer.drawCommands(context, scene.Preview);
-    if (selection) this.drawSelection(scene);
+    if (selection) {
+      this.drawSelectionMarks(scene);
+      this.drawSelection(scene);
+    }
     if (scene.Marquee !== null) this.drawMarquee(scene.Marquee);
     if (laser.length > 0) this.drawLaser(laser, view, laserScale);
     context.restore();
   }
 
   private screenSelectionBounds(handles: HandlePoint[]): number[] | null {
-    if (handles.length < 5) return null;
+    if (handles.length < 4) return null;
     let left = Infinity;
     let top = Infinity;
     let right = -Infinity;
@@ -611,13 +614,43 @@ export class CanvasInkRenderer implements InkRenderer {
     }
   }
 
+  private drawSelectionMarks(scene: InkScene): void {
+    if (!scene.SelectedInkOutline.length && !scene.SelectedElementFrames.length) return;
+    const context = this.active;
+    context.save();
+    if (scene.SelectedInkOutline.length) {
+      context.strokeStyle = 'rgba(76,178,255,0.88)';
+      context.lineWidth = 2.5 / (Math.hypot(scene.View[0], scene.View[1]) || 1);
+      context.lineJoin = 'round';
+      context.beginPath();
+      CanvasInkRenderer.addContours(context, scene.SelectedInkOutline);
+      context.stroke();
+    }
+    if (scene.SelectedElementFrames.length) {
+      context.setTransform(1, 0, 0, 1, 0, 0);
+      context.fillStyle = 'rgba(76,178,255,0.12)';
+      context.strokeStyle = 'rgba(76,178,255,0.88)';
+      context.lineWidth = 1.5;
+      context.beginPath();
+      for (const corners of scene.SelectedElementFrames) {
+        if (corners.length !== 4 || !corners.every(p => Number.isFinite(p.X) && Number.isFinite(p.Y))) continue;
+        context.moveTo(corners[0].X, corners[0].Y);
+        for (let i = 1; i < 4; i++) context.lineTo(corners[i].X, corners[i].Y);
+        context.closePath();
+      }
+      context.fill('nonzero');
+      context.stroke();
+    }
+    context.restore();
+  }
+
   private drawSelection(scene: InkScene): void {
     const selection = scene.Selection;
     if (selection === null) {
       return;
     }
     const handles = selection.Handles;
-    if (handles.length < 5 || !handles.every(p => Number.isFinite(p.X) && Number.isFinite(p.Y))) return;
+    if (handles.length < 4 || !handles.every(p => Number.isFinite(p.X) && Number.isFinite(p.Y))) return;
     const context = this.active;
     context.save();
     let scale = 1;
@@ -637,16 +670,20 @@ export class CanvasInkRenderer implements InkRenderer {
     context.moveTo(handles[0].X, handles[0].Y);
     for (let i = 1; i < 4; i++) context.lineTo(handles[i].X, handles[i].Y);
     context.closePath();
-    context.moveTo((handles[0].X + handles[1].X) / 2, (handles[0].Y + handles[1].Y) / 2);
-    context.lineTo(handles[4].X, handles[4].Y);
+    if (handles.length > 4) {
+      context.moveTo((handles[0].X + handles[1].X) / 2, (handles[0].Y + handles[1].Y) / 2);
+      context.lineTo(handles[4].X, handles[4].Y);
+    }
     context.stroke();
     context.fillStyle = '#FFFFFF';
-    for (let i = 0; i < handles.length; i++) {
-      const radius = (i === 4 ? 7 : i < 4 ? 6 : 4.5) / scale;
-      context.beginPath();
-      context.arc(handles[i].X, handles[i].Y, radius, 0, Math.PI * 2);
-      context.fill();
-      context.stroke();
+    if (handles.length > 4) {
+      for (let i = 0; i < handles.length; i++) {
+        const radius = (i === 4 ? 7 : i < 4 ? 6 : 4.5) / scale;
+        context.beginPath();
+        context.arc(handles[i].X, handles[i].Y, radius, 0, Math.PI * 2);
+        context.fill();
+        context.stroke();
+      }
     }
     context.restore();
   }

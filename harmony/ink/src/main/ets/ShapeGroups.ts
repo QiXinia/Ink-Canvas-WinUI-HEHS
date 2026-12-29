@@ -99,6 +99,12 @@ function shapeKey(stroke: InkStroke, geometryOnly: boolean = false): string {
   return stroke.InkLayerIndex + ':' + source.Provider.length + ':' + source.Provider + ':' + source.GroupId;
 }
 
+export function oneLogicalStroke(strokes: InkStroke[]): boolean {
+  if (strokes.length <= 1) return strokes.length === 1;
+  const first = shapeKey(strokes[0]);
+  return first !== '' && strokes.every((stroke: InkStroke) => shapeKey(stroke) === first);
+}
+
 // Keep document order, including fills and partially erased fragments. Never cross layers or providers.
 export function expandGroups(all: InkStroke[], hits: InkStroke[], geometryOnly: boolean = false,
   requireAll: boolean = false): InkStroke[] {

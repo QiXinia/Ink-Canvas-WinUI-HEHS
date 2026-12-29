@@ -2,6 +2,7 @@ import { t } from '@inkcanvas/core';
 import { ToolbarGlyph, INK_ICON_REGULAR } from './IconGlyph';
 import { WindowsGlyph } from './WindowsGlyphs';
 import { selectionActions } from './MobileLayout';
+import type { SelectionActions } from './MobileLayout';
 import { themeTokens } from './ThemeTokens';
 import { panelBackground, panelBlurStyle } from './PanelStyle';
 import { packedSwatch, PEN_COLORS_DARK, Swatch } from './PenPaletteCatalog';
@@ -14,11 +15,12 @@ export struct SelectionBar {
   @Prop useIconFont: boolean = false;
   @Prop widthVp: number = 344;
   @Prop cloneMode: boolean = false;
+  @Prop multiSelect: boolean = false;
+  @Prop hasSelection: boolean = true;
   @Prop hasInk: boolean = true;
   @Prop hasHandwriting: boolean = false;
   @Prop canExport: boolean = false;
-  @Prop canRaise: boolean = false;
-  @Prop canLower: boolean = false;
+  @Prop arrangeAvailable: boolean[] = [false, false, false, false];
   @Prop @Watch('resetMenu') historyRevision: number = 0;
   @Link characterSpacing: number;
   @Link lineSpacing: number;
@@ -54,6 +56,8 @@ export struct SelectionBar {
     return compactScript ? Math.min(this.widthVp, 386) : this.widthVp;
   }
 
+  private actions(): SelectionActions { return selectionActions(this.widthVp - 48); }
+
   @Builder
   private Item(key: string, label: string, glyph: number) {
     Row({ space: 6 }) {
@@ -72,6 +76,25 @@ export struct SelectionBar {
   @Builder
   private CloneButton() {
     this.Item('clone', this.cloneMode ? t('app.selection.cloneOn') : t('controls.selectionToolbar.clone'), WindowsGlyph.Copy)
+  }
+
+  @Builder
+  private MultiSelectButton() {
+    Button({ type: ButtonType.Normal }) {
+      Row({ space: 5 }) {
+        ToolbarGlyph({ codepoint: WindowsGlyph.MultiselectLtr, iconSize: 22, symbol: 'square_dashed',
+          color: this.multiSelect ? Color.White : themeTokens(this.dark).textPrimary,
+          regular: this.regular, useIconFont: this.useIconFont })
+        if (!this.hasSelection) {
+          Text(t('controls.selectionPalette.multiSelect')).fontSize(13).fontColor(Color.White).maxLines(1)
+            .layoutWeight(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+        }
+      }
+    }.width(this.hasSelection ? 48 : '100%').height(48).padding({ left: 10, right: 10 }).borderRadius(10)
+      .backgroundColor(this.multiSelect ? '#FF0067C0' : Color.Transparent)
+      .id('SelectionBar-multiSelect').accessibilityText(t('controls.selectionPalette.multiSelect'))
+      .accessibilitySelected(this.multiSelect).accessibilityDescription(t('controls.selectionPalette.multiSelectHint'))
+      .bindTips(t('controls.selectionPalette.multiSelectHint')).onClick(() => this.onCommand('multiSelect'))
   }
 
   @Builder
@@ -127,30 +150,26 @@ export struct SelectionBar {
         Button(t('controls.assistant.status.capturing')).height(44).fontSize(14)
           .constraintSize({ minWidth: 92, maxWidth: 146 }).margin({ left: 3, right: 3 })
           .onClick(() => { this.group = ''; this.onCommand('assistantSelection'); })
-        if (!selectionActions(this.widthVp).clone) {
+        if (!this.actions().clone) {
           this.CloneButton()
         }
-        if (this.hasInk && !selectionActions(this.widthVp).colors) {
+        if (this.hasInk && !this.actions().colors) {
           this.ColorsButton()
         }
-        if (!selectionActions(this.widthVp).remove) {
+        if (!this.actions().remove) {
           this.DeleteButton()
         }
         if (this.hasInk) {
-          if (!selectionActions(this.widthVp).widths) {
+          if (!this.actions().widths) {
             this.WidthButtons()
           }
           this.Item('restore', t('controls.selectionToolbar.resetThickness'), WindowsGlyph.Restart)
         }
         this.Item('recognize', t('app.ai.recognizeQuestion'), WindowsGlyph.Assistant)
-        if (this.canRaise) {
-          this.Arrange(0, t('controls.selectionToolbar.bringToFront'), true)
-          this.Arrange(1, t('controls.selectionToolbar.moveForward'), true)
-        }
-        if (this.canLower) {
-          this.Arrange(2, t('controls.selectionToolbar.moveBackward'), true)
-          this.Arrange(3, t('controls.selectionToolbar.sendToBack'), true)
-        }
+        this.Arrange(0, t('controls.selectionToolbar.bringToFront'), this.arrangeAvailable[0])
+        this.Arrange(1, t('controls.selectionToolbar.moveForward'), this.arrangeAvailable[1])
+        this.Arrange(2, t('controls.selectionToolbar.moveBackward'), this.arrangeAvailable[2])
+        this.Arrange(3, t('controls.selectionToolbar.sendToBack'), this.arrangeAvailable[3])
       }
     }.scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Auto).layoutWeight(1)
   }
@@ -279,7 +298,9 @@ export struct SelectionBar {
   @Builder
   private Toolbar() {
     Row() {
-      if (this.group.length) {
+      if (!this.hasSelection) {
+        this.MultiSelectButton()
+      } else if (this.group.length) {
         this.Item('', t('dialogs.common.back'), WindowsGlyph.Back)
         if (this.group === 'colors' && this.hasInk) {
           this.Palette()
@@ -295,23 +316,24 @@ export struct SelectionBar {
           this.More()
         }
       } else {
-        if (selectionActions(this.widthVp).clone) {
+        this.MultiSelectButton()
+        if (this.actions().clone) {
           this.CloneButton()
         }
         if (this.hasInk) {
-          if (selectionActions(this.widthVp).colors) {
+          if (this.actions().colors) {
             this.ColorsButton()
           }
-          if (selectionActions(this.widthVp).widths) {
+          if (this.actions().widths) {
             this.WidthButtons()
           }
         }
-        if (selectionActions(this.widthVp).remove) {
+        if (this.actions().remove) {
           this.DeleteButton()
         }
         this.Item('more', t('modules.library.inspector.more'), WindowsGlyph.Tools)
       }
-      if (!this.group.length || selectionActions(this.widthVp).clone) {
+      if (this.hasSelection && (!this.group.length || this.actions().clone)) {
         this.Item('clear', t('controls.selectionToolbar.cancel'), WindowsGlyph.Close)
       }
     }.padding(4).justifyContent(FlexAlign.SpaceEvenly).width(this.barWidth()).height(56)

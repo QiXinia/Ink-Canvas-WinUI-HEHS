@@ -1,0 +1,135 @@
+{
+  "version": 1,
+  "strokes": [
+    {"id":"slope","points":[[48,56],[168,176]]},
+    {"id":"upper","points":[[104,128],[150,82]]},
+    {"id":"railA","group":"rails","points":[[238,70],[338,70]]},
+    {"id":"railB","group":"rails","points":[[238,142],[338,142]]},
+    {"id":"third","points":[[74,262],[169,262]]},
+    {"id":"inactive","layer":1,"points":[[44,300],[338,300]]}
+  ],
+  "cases": [
+    {
+      "name": "rectangle toggles entire groups and keeps the result on exit",
+      "steps": [
+        {"path":[[73,81]],"expect":["slope"],"mode":false},
+        {"multi":true,"expect":["slope"],"mode":true},
+        {"path":[[284,70]],"expect":["slope","railA","railB"],"mode":true},
+        {"path":[[300,142]],"expect":["slope"],"mode":true},
+        {"path":[[126,262]],"expect":["slope","third"],"mode":true},
+        {"path":[[73,81]],"expect":["third"],"mode":true},
+        {"multi":false,"expect":["third"],"mode":false}
+      ]
+    },
+    {
+      "name": "rectangle can start inside a selected frame without dragging it",
+      "steps": [
+        {"path":[[73,81]],"expect":["slope"],"mode":false},
+        {"multi":true,"expect":["slope"],"mode":true},
+        {"path":[[88,111],[199,284]],"expect":["slope","upper","third"],"mode":true},
+        {"path":[[88,111],[199,284]],"expect":["slope","upper","third"],"mode":true},
+        {"path":[[340,224]],"expect":["slope","upper","third"],"mode":false},
+        {"path":[[340,224]],"expect":[],"mode":false}
+      ]
+    },
+    {
+      "name": "rectangle cancels an unfinished addition without changing existing ink",
+      "steps": [
+        {"path":[[73,81]],"expect":["slope"],"mode":false},
+        {"multi":true,"expect":["slope"],"mode":true},
+        {"path":[[208,43],[350,168]],"cancel":true,"expect":["slope"],"mode":true},
+        {"path":[[208,43],[350,168]],"expect":["slope","railA","railB"],"mode":true},
+        {"multi":false,"expect":["slope","railA","railB"],"mode":false}
+      ]
+    },
+    {
+      "name": "rectangle respects the active layer on taps and sweeps",
+      "steps": [
+        {"multi":true,"expect":[],"mode":true},
+        {"path":[[187,300]],"expect":[],"mode":false},
+        {"multi":true,"expect":[],"mode":true},
+        {"path":[[24,228],[345,346]],"expect":["third"],"mode":true}
+      ]
+    },
+    {
+      "name": "rectangle accepts keyboard modifiers without latching touch multi-select",
+      "steps": [
+        {"path":[[73,81]],"expect":["slope"],"mode":false},
+        {"path":[[284,70]],"shift":true,"expect":["slope","railA","railB"],"mode":false},
+        {"path":[[300,142]],"control":true,"expect":["slope"],"mode":false},
+        {"path":[[126,262]],"control":true,"expect":["slope","third"],"mode":false}
+      ]
+    },
+    {
+      "name": "rectangle rechecks a higher object inside a single selection",
+      "steps": [
+        {"path":[[73,81]],"expect":["slope"],"mode":false},
+        {"path":[[127,105]],"expect":["upper"],"mode":false}
+      ]
+    },
+    {
+      "name": "lasso toggles entire groups and keeps the result on exit",
+      "lasso": true,
+      "steps": [
+        {"path":[[73,81]],"expect":["slope"],"mode":false},
+        {"multi":true,"expect":["slope"],"mode":true},
+        {"path":[[284,70]],"expect":["slope","railA","railB"],"mode":true},
+        {"path":[[300,142]],"expect":["slope"],"mode":true},
+        {"path":[[126,262]],"expect":["slope","third"],"mode":true},
+        {"path":[[73,81]],"expect":["third"],"mode":true},
+        {"multi":false,"expect":["third"],"mode":false}
+      ]
+    },
+    {
+      "name": "lasso can start inside a selected frame without dragging it",
+      "lasso": true,
+      "steps": [
+        {"path":[[73,81]],"expect":["slope"],"mode":false},
+        {"multi":true,"expect":["slope"],"mode":true},
+        {"path":[[88,111],[203,111],[204,289],[45,285],[45,220],[88,111]],"expect":["slope","upper","third"],"mode":true},
+        {"path":[[88,111],[203,111],[204,289],[45,285],[45,220],[88,111]],"expect":["slope","upper","third"],"mode":true},
+        {"path":[[340,224]],"expect":["slope","upper","third"],"mode":false},
+        {"path":[[340,224]],"expect":[],"mode":false}
+      ]
+    },
+    {
+      "name": "lasso cancels an unfinished addition without changing existing ink",
+      "lasso": true,
+      "steps": [
+        {"path":[[73,81]],"expect":["slope"],"mode":false},
+        {"multi":true,"expect":["slope"],"mode":true},
+        {"path":[[208,43],[350,43],[350,168],[208,168],[208,43]],"cancel":true,"expect":["slope"],"mode":true},
+        {"path":[[208,43],[350,43],[350,168],[208,168],[208,43]],"expect":["slope","railA","railB"],"mode":true},
+        {"multi":false,"expect":["slope","railA","railB"],"mode":false}
+      ]
+    },
+    {
+      "name": "lasso respects the active layer on taps and sweeps",
+      "lasso": true,
+      "steps": [
+        {"multi":true,"expect":[],"mode":true},
+        {"path":[[187,300]],"expect":[],"mode":false},
+        {"multi":true,"expect":[],"mode":true},
+        {"path":[[24,228],[345,228],[345,346],[24,346],[24,228]],"expect":["third"],"mode":true}
+      ]
+    },
+    {
+      "name": "lasso accepts keyboard modifiers without latching touch multi-select",
+      "lasso": true,
+      "steps": [
+        {"path":[[73,81]],"expect":["slope"],"mode":false},
+        {"path":[[284,70]],"shift":true,"expect":["slope","railA","railB"],"mode":false},
+        {"path":[[300,142]],"control":true,"expect":["slope"],"mode":false},
+        {"path":[[126,262]],"control":true,"expect":["slope","third"],"mode":false}
+      ]
+    },
+    {
+      "name": "lasso rechecks a higher object inside a single selection",
+      "lasso": true,
+      "steps": [
+        {"path":[[73,81]],"expect":["slope"],"mode":false},
+        {"path":[[127,105]],"expect":["upper"],"mode":false}
+      ]
+    }
+  ]
+}
