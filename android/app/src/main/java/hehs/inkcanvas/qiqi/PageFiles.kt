@@ -150,7 +150,9 @@ internal enum class OutputKind(val extension: String, val mime: String) {
     BOARD("icink", "application/octet-stream"), ENB("enb", ENB_MIME), IMAGE("png", "image/png"), PDF("pdf", "application/pdf")
 }
 
-internal fun BoardSnapshot.writeDocument(kind: OutputKind, output: OutputStream) {
+/** Returns whether any PDF ink has been merged into the page images. */
+internal fun BoardSnapshot.writeDocument(kind: OutputKind, output: OutputStream): Boolean {
+    var mergedInk = false
     when (kind) {
         OutputKind.BOARD -> save(output)
         OutputKind.ENB -> saveEnb(output)
@@ -166,9 +168,11 @@ internal fun BoardSnapshot.writeDocument(kind: OutputKind, output: OutputStream)
                 if (Thread.currentThread().isInterrupted) throw InterruptedException()
                 val size = rasterSize(pageRatio(index), 2048)
                 val paper = rasterSize(size.width.toFloat() / size.height, 792)
-                val ink = transformedStrokes(index, paper.width * 4f / 3f, paper.height * 4f / 3f)
+                val rasterInk = rasterizedPdfInk(index, size.width, size.height)
+                mergedInk = mergedInk || rasterInk.isNotEmpty()
+                val ink = transformedStrokes(index, paper.width * 4f / 3f, paper.height * 4f / 3f, excluding = rasterInk)
                 val stamp = if (ink.isEmpty()) null else inkStamp(ink, paper)
-                val bitmap = exportPageBitmap(index, size.width, size.height, includeInk = false)
+                val bitmap = exportPdfBackground(index, size.width, size.height, rasterInk)
                 try {
                     val bytes = ByteArrayOutputStream()
                     check(bitmap.compress(Bitmap.CompressFormat.JPEG, 94, bytes))
@@ -178,4 +182,5 @@ internal fun BoardSnapshot.writeDocument(kind: OutputKind, output: OutputStream)
             writer.finish()
         }
     }
+    return mergedInk
 }

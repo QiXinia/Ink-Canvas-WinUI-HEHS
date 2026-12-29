@@ -31,7 +31,8 @@ internal class BoardRenderer {
         ink.clear()
     }
 
-    fun render(page: BoardPage, fallback: Vec, width: Int, height: Int, includeInk: Boolean): Bitmap {
+    fun render(page: BoardPage, fallback: Vec, width: Int, height: Int, includeInk: Boolean,
+               rasterInk: Set<String> = emptySet()): Bitmap {
         require(width in 1..8192 && height in 1..8192 && width.toLong() * height <= 16_777_216L) {
             "Requested export dimensions exceed the bitmap limit"
         }
@@ -43,13 +44,13 @@ internal class BoardRenderer {
         canvas.drawColor(color(page.paper))
         canvas.clipRect(frame.transformed(fit).rectF())
         draw(canvas, page, page.outputView.then(fit), includeInk,
-            boardClip = frame.transformed(page.outputView.inverse()))
+            boardClip = frame.transformed(page.outputView.inverse()), rasterInk = rasterInk)
         return bitmap
     }
 
     fun draw(canvas: Canvas, page: BoardPage, matrix: Affine, includeInk: Boolean = true,
              selected: Set<String> = emptySet(), delta: Affine = Affine.IDENTITY,
-             preview: SmartScriptPreview.Frame? = null, boardClip: Box? = null) {
+             preview: SmartScriptPreview.Frame? = null, boardClip: Box? = null, rasterInk: Set<String> = emptySet()) {
         val saved = canvas.save()
         canvas.drawColor(color(page.paper))
         val viewport = boardClip ?: Box(0f, 0f, canvas.width.toFloat(), canvas.height.toFloat()).transformed(matrix.inverse())
@@ -57,7 +58,7 @@ internal class BoardRenderer {
         pattern(canvas, page, viewport, matrix.scale)
         var formulaPaper: Int? = color(page.paper)
         for (item in page.ordered) {
-            if (!includeInk && item is Stroke) continue
+            if (!includeInk && item is Stroke && item.id !in rasterInk) continue
             val transform = if (item.id in selected) delta else Affine.IDENTITY
             val inkBounds = (item as? Stroke)?.let { preview?.bounds?.invoke(it) } ?: item.bounds
             val bounds = if (transform == Affine.IDENTITY) inkBounds else inkBounds.transformed(transform)
@@ -88,6 +89,7 @@ internal class BoardRenderer {
 
     private fun media(canvas: Canvas, item: BoardObject) {
         val video = item.kind == ObjectKind.VIDEO
+        if (!video && item.opacity == 0f) return
         val image = textures.bitmap(if (video) item.poster else item.data)
         val rect = item.rect.rectF()
         paint.style = Paint.Style.FILL

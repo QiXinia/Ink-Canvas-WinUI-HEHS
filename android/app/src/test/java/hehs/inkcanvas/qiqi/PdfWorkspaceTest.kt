@@ -20,7 +20,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /** Exercises text with actual vector ink, pressure, highlighter alpha, layers and a second page. */
-internal fun lessonBoard(): BoardSnapshot {
+internal fun lessonBoard(textBelowInk: Boolean = true): BoardSnapshot {
     val ink = 0xff192943.toInt()
     val blue = 0xff126cc4.toInt()
     val orange = 0xffd05128.toInt()
@@ -65,7 +65,15 @@ internal fun lessonBoard(): BoardSnapshot {
             Vec(139f + 740f * step / 240, 396f - 122 * y.toFloat())
         }, if (phase == 0) blue else orange, 4.5f, layer = phase + 1)
     }
-    val graph = BoardPage(items, layers = 3, layer = 1, paper = BoardBackground.DOTS,
+    // Keep this shared interoperability sample wholly editable. Covered ink has a separate fixture.
+    val text = items.filterIsInstance<BoardObject>()
+    val marks = items.filterIsInstance<Stroke>()
+    val ordered = if (textBelowInk) {
+        text.mapIndexed { index, item -> item.copy(order = index.toLong()) } +
+            marks.mapIndexed { index, item -> item.copy(order = (text.size + index).toLong()) }
+    } else items
+    val graph = BoardPage(ordered,
+        layers = 3, layer = 1, paper = BoardBackground.DOTS,
         spacing = 24f, name = "三角函数", viewport = Vec(1024f, 720f))
     val brush = Stroke((0..90).map { i ->
         Sample(Vec(90f + 5f * i, 218f - 72f * sin(i * .065f)), .55f, 30f, 8L * i, 4f, -8f, true)
@@ -78,6 +86,27 @@ internal fun lessonBoard(): BoardSnapshot {
 @Config(sdk = [35])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class PdfWorkspaceTest {
+    @Test fun lessonWithTextAboveSomeInkExportsThirteenEditableStrokes() {
+        val original = lessonBoard(textBelowInk = false)
+        val pdf = ByteArrayOutputStream()
+        assertTrue(original.writeDocument(OutputKind.PDF, pdf))
+        val data = pdf.toByteArray()
+        val text = String(data, Charsets.ISO_8859_1)
+        val coverage = listOf(listOf(0, 1, 2, 4, 5, 9, 10, 11, 12, 13, 14, 15), listOf(0))
+        val streams = Regex("/InkCanvasData (\\d+) 0 R").findAll(text).toList()
+        assertEquals(2, streams.size)
+        for ((page, match) in streams.withIndex()) {
+            val number = match.groupValues[1]
+            val stream = Regex("\\n$number 0 obj\\n.*?/Length (\\d+) >>\\nstream\\n").find(text)!!
+            val start = stream.range.last + 1
+            val payload = InflaterInputStream(data.inputStream(start, stream.groupValues[1].toInt()))
+                .use { it.readBytes() }
+            val remaining = PdfInkBinary.decode(PdfPayload(payload))
+            val source = original.document.main.pages[page].ordered.filterIsInstance<Stroke>()
+            assertEquals(coverage[page].map { source[it].id }, remaining.map { it.id })
+        }
+    }
+
     @Test fun readerAttachmentsAreGeneratedInSourcePageCoordinates() {
         val source = lessonBoard()
         val pages = (0 until source.pageCount).associateWith { page ->

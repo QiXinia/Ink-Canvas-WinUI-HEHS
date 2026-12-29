@@ -24,12 +24,36 @@ class BoardSnapshot internal constructor(
     fun exportPageBitmap(index: Int, width: Int, height: Int, includeInk: Boolean = true): Bitmap =
         BoardRenderer().render(document.deck.pages[index], fallback, width, height, includeInk)
 
-    /** Same transform as exportPageBitmap so PDF annotations follow the untouched raster background. */
-    internal fun transformedStrokes(index: Int, width: Float, height: Float): List<Stroke> {
+    internal fun rasterizedPdfInk(index: Int, width: Int, height: Int): Set<String> {
+        val page = document.deck.pages[index]
+        val frame = page.outputFrame(fallback)
+        val scale = minOf(width / frame.width, height / frame.height)
+        val items = page.ordered
+        val paint = items.map { item ->
+            val bounds = item.bounds.transformed(page.outputView)
+            when (item) {
+                is Stroke -> PdfPaintBounds(bounds, item.samples.size, occludesInk = item.samples.isNotEmpty())
+                is BoardObject -> PdfPaintBounds(bounds, occludesInk = !item.isPageBackground &&
+                    !(item.kind == ObjectKind.IMAGE && item.opacity == 0f))
+            }
+        }
+        val rasterized = rasterizedPdfLayers(paint, frame, max(1f, 1f / scale))
+        return buildSet {
+            for (position in items.indices) if (rasterized[position]) add(items[position].id)
+        }
+    }
+
+    internal fun exportPdfBackground(index: Int, width: Int, height: Int, rasterInk: Set<String>): Bitmap =
+        BoardRenderer().render(document.deck.pages[index], fallback, width, height, includeInk = false, rasterInk = rasterInk)
+
+    /** Use the page's export transform to align PDF annotations with the raster image. */
+    internal fun transformedStrokes(index: Int, width: Float, height: Float, excluding: Set<String> = emptySet()): List<Stroke> {
         require(width.isFinite() && height.isFinite() && width > 0 && height > 0)
         val page = document.deck.pages[index]
         val transform = page.outputView.then(Affine.fit(page.outputFrame(fallback), Box(0f, 0f, width, height)))
-        return page.ordered.mapNotNull { (it as? Stroke)?.transformed(transform) }
+        return page.ordered.mapNotNull { item ->
+            (item as? Stroke)?.takeUnless { it.id in excluding }?.transformed(transform)
+        }
     }
 
     fun exportStrokes(index: Int, width: Float, height: Float): String {

@@ -33,6 +33,8 @@ internal class ScreenProbeActivity : MainActivity() {
             if (!isFinishing && !isDestroyed) enb = ScreenEnbProbe(this).also { it.start() }
         } else if (intent.getBooleanExtra("slide-interop", false)) window.decorView.post {
             if (!isFinishing && !isDestroyed) proveSlideInterop()
+        } else if (intent.getBooleanExtra("pdf-layer-probe", false)) window.decorView.post {
+            if (!isFinishing && !isDestroyed) proveEditablePdfLayers()
         }
     }
 

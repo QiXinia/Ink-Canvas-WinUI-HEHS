@@ -238,10 +238,13 @@ internal class DocumentActions(private val host: MainActivity) {
             val uri = ExchangeProvider.create(host, kind.extension)
             val file = ExchangeProvider.file(host, uri)
             try {
-                file.outputStream().buffered().use { snapshot.writeDocument(kind, it) }
-                uri
+                val mergedInk = file.outputStream().buffered().use { snapshot.writeDocument(kind, it) }
+                uri to mergedInk
             } catch (error: Throwable) { file.delete(); throw error }
-        }) { send(kind, it) }
+        }) { (uri, mergedInk) ->
+            if (mergedInk) host.message(tr("app.board.pdfPartialInk"))
+            send(kind, uri)
+        }
     }
 
     fun exportEnb(share: Boolean = false) {
@@ -273,14 +276,15 @@ internal class DocumentActions(private val host: MainActivity) {
                 // Encode completely before touching a user-selected provider.
                 val temp = File.createTempFile("export-", ".tmp", host.cacheDir)
                 try {
-                    temp.outputStream().buffered().use { snapshot.writeDocument(kind, it) }
+                    val mergedInk = temp.outputStream().buffered().use { snapshot.writeDocument(kind, it) }
                     val target = try { resolver.openOutputStream(uri, "wt") }
                         catch (_: java.io.FileNotFoundException) { resolver.openOutputStream(uri, "w") }
                     checkNotNull(target).use { out ->
                         temp.inputStream().use { input -> input.copyTo(out, 64 * 1024) }
                     }
+                    mergedInk
                 } finally { temp.delete() }
-            }) {
+            }) { mergedInk ->
                 if (kind == OutputKind.BOARD) {
                     if (board.revision != snapshot.revision) {
                         host.message(tr("board.exit.stillChanging"))
@@ -290,7 +294,8 @@ internal class DocumentActions(private val host: MainActivity) {
                     host.savedOrReplaced()
                     host.message(tr("app.board.saved"))
                 } else if (kind == OutputKind.PDF) {
-                    host.message(tr("modules.other.visualizer.export.pdfExported", snapshot.pageCount))
+                    host.message(if (mergedInk) tr("app.board.pdfPartialInk")
+                        else tr("modules.other.visualizer.export.pdfExported", snapshot.pageCount))
                 } else host.message(tr("modules.other.visualizer.export.saved", name))
                 afterSave?.invoke()
             }
