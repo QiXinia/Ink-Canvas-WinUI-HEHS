@@ -7,7 +7,7 @@ import { themeTokens } from './ThemeTokens';
 import { BoardPageTile } from './BoardPageTile';
 import type { BoardPreview } from './BoardPreview';
 import { MobileSizing } from './MobileSizing';
-import { boardDockLayout, mobileBoardLaunchers, mobileLayout, mobileMoreRows, mobilePages, MobileLayout, mobileToolSection,
+import { boardDockLayout, mobileBoardLaunchers, mobileLayout, mobileMoreColumns, mobileMorePriority, mobileMoreRows, mobilePages, MobileLayout, mobileToolSection,
   phoneNavigation, PhoneNavigation } from './MobileLayout';
 import { isInkEditingCommand } from './FloatingBarCatalog';
 
@@ -284,9 +284,9 @@ export struct PhoneWorkspace {
       tools.push(new PhoneTool('board', t('board.canvas.whiteboard'), WindowsGlyph.BoardWpf));
       tools.push(new PhoneTool('pptExit', t('dialogs.common.close'), WindowsGlyph.Close));
     } else {
-      tools.push(new PhoneTool('courseware', t('board.more.openTooltip'), WindowsGlyph.Pdf));
-      tools.push(new PhoneTool('visualizer', t('modules.other.visualizer.module.name'), WindowsGlyph.Camera));
-      tools.push(new PhoneTool('paperScan', t('app.scan.title'), WindowsGlyph.Document));
+      if (this.mode !== 'board') tools.push(new PhoneTool('courseware', t('app.menu.openCourseware'), WindowsGlyph.Pdf));
+      tools.push(new PhoneTool('paperScan', t('modules.other.visualizer.toolbar.capture'), WindowsGlyph.Camera));
+      tools.push(new PhoneTool('visualizer', t('modules.other.visualizer.module.name'), WindowsGlyph.Video));
       if (this.physicsLabAvailable && this.mode !== 'board') {
         tools.push(new PhoneTool('physicsLab', t('app.presentation.labTitle'), WindowsGlyph.TimerWpf));
       }
@@ -296,16 +296,17 @@ export struct PhoneWorkspace {
         tools.push(new PhoneTool('insertPdf', t('board.file.insertPdf'), WindowsGlyph.Pdf));
         tools.push(new PhoneTool('insertVideo', t('board.file.insertVideo'), WindowsGlyph.Video));
         tools.push(new PhoneTool('files', t('board.more.file'), WindowsGlyph.OpenStrokes));
-        tools.push(new PhoneTool('boardLibrary', t('app.module.library'), WindowsGlyph.Library));
         tools.push(new PhoneTool('layers', t('app.module.inkLayers'), WindowsGlyph.MapLayers));
-        tools.push(new PhoneTool('saveBoard', t('app.menu.saveBoard'), WindowsGlyph.SaveStrokes));
-        tools.push(new PhoneTool('saveEnb', t('dialogs.common.export') + ' ENB…', WindowsGlyph.SaveStrokes));
         tools.push(new PhoneTool('pages', t('board.more.pageManagement'), WindowsGlyph.SlideList));
         tools.push(new PhoneTool('paper', t('board.more.canvasPaper'), WindowsGlyph.BoardWpf));
         tools.push(new PhoneTool('boardSide', this.sideBoard ? t('app.menu.backToMainBoard') : t('app.menu.editSideBoard'), WindowsGlyph.BoardWpf));
         tools.push(new PhoneTool('boardNavigator', t('board.more.minimap'), WindowsGlyph.ZoomOut));
         tools.push(new PhoneTool('fitContent', t('modules.infinite.command.fitContent'), WindowsGlyph.FitPage));
-        tools.push(new PhoneTool('inkCast', t('app.inkCast.title'), WindowsGlyph.LRSwitch));
+        tools.push(new PhoneTool('inkCast', t('settings.classroom.inkCast.section'), WindowsGlyph.LRSwitch));
+        for (const id of mobileBoardLaunchers(this.mode, this.unavailableTools, this.physicsLabAvailable)) {
+          tools.push(id === 'geometryConstruction' ? new PhoneTool(id, t('app.construction.title'), WindowsGlyph.ShapesWpf) :
+            new PhoneTool(id, t('app.presentation.labTitle'), WindowsGlyph.TimerWpf));
+        }
       } else {
         tools.push(new PhoneTool('board', t('board.canvas.whiteboard'), WindowsGlyph.BoardWpf));
       }
@@ -319,7 +320,6 @@ export struct PhoneWorkspace {
     tools.push(new PhoneTool('mouse', t('modules.infinite.command.pan'), WindowsGlyph.Hand));
     tools.push(new PhoneTool('eraserOptions', t('board.toolbar.eraser'), WindowsGlyph.Eraser));
     tools.push(new PhoneTool('redo', t('board.toolbar.redo'), WindowsGlyph.Redo));
-    tools.push(new PhoneTool('settings', t('board.more.settings'), WindowsGlyph.Settings));
     tools.push(new PhoneTool('pptWps', t('app.menu.openInOffice'), WindowsGlyph.Document));
     tools.push(new PhoneTool('boardCloud', t('app.module.cloudSync'), WindowsGlyph.Library));
     tools.push(new PhoneTool('toolPresets', t('app.module.toolProfiles'), WindowsGlyph.PenWpf));
@@ -357,8 +357,10 @@ export struct PhoneWorkspace {
     else if (this.writingBar || this.layout().compact) {
       tools.push(new PhoneTool('clearPage', t('app.board.clearPage'), WindowsGlyph.Delete));
     }
+    const priority = this.mode === 'board' ? mobileMorePriority(tools.map((item: PhoneTool): string => item.id)) : [];
     return tools.filter((tool: PhoneTool) => !this.unavailableTools.includes(tool.id) && (this.allowInkCommands || !isInkEditingCommand(tool.id)) &&
-      (this.allowShare || (tool.id !== 'shareCanvas' && tool.id !== 'screenshot')) && !shown.includes(tool.id));
+      (this.allowShare || (tool.id !== 'shareCanvas' && tool.id !== 'screenshot')) &&
+      (!shown.includes(tool.id) || priority.includes(tool.id)));
   }
 
   private readingItem(): PhoneTool {
@@ -559,15 +561,15 @@ export struct PhoneWorkspace {
     let content = rows * 54 + 84;
     if (this.sheet === 'files') content = rows * 48 + 82 + 3 * 11;
     if (this.sheet === 'more') {
-      content += 88 + Math.ceil(this.handwritingTools().length / this.columns()) * 54;
-      if (this.boardShortcuts().length > 0) content += 52;
+      content += (this.inlineMoreTabs() ? 0 : 54) + Math.ceil(this.handwritingTools().length / this.columns()) * 54;
+      content += Math.ceil(this.priorityTools().length / mobileMoreColumns(this.widthVp)) * 58;
     }
     if (this.sheet === 'documentPages') content = 155;
     if (this.sheet === 'eraser') content = 352;
     if (this.sheet === 'pages') content += this.tileHeight() + 50 + (this.count > this.tileCount() ? 48 : 0);
     if (this.sheet === 'layers') content += 60 + Math.min(6, this.layerCount) * 54;
     if (this.sheet === 'paper') content += (this.paperColumns() === 4 ? 204 : 408) + 62 + (this.paperHasGrid() ? 78 : 0);
-    return Math.min(limit, Math.min(content, this.layout().compact ? this.heightVp * 0.82 : 590));
+    return Math.min(limit, Math.min(content, this.layout().compact ? this.heightVp * 0.82 : this.sheet === 'more' ? 514 : 590));
   }
 
   private anchoredFile(): boolean {
@@ -651,12 +653,13 @@ export struct PhoneWorkspace {
   private moreTabs(): string[] {
     const items = this.sections();
     return ['quick', 'view', 'extensions'].filter((key: string) =>
-      items.some((item: PhoneTool) => mobileToolSection(item.id) === key));
+      (key === 'quick' && this.priorityTools().length > 0) || this.moreCommands(items, key).length > 0 ||
+      (key === 'view' && this.allowInkCommands));
   }
 
   private tabTitle(key: string): string {
-    if (key === 'extensions') return t('floatingBar.tools.label');
-    if (key === 'view') return t(this.mode === 'board' ? 'board.toolbar.canvas' : 'settings.row.view');
+    if (key === 'extensions') return t('board.more.subjectsAndExtensions');
+    if (key === 'view') return t(this.mode === 'board' ? 'board.more.canvasAndView' : 'settings.row.view');
     return t('board.more.quickTools');
   }
 
@@ -667,8 +670,13 @@ export struct PhoneWorkspace {
 
   private visibleTools(): PhoneTool[] {
     if (this.sheet !== 'more') return this.sections();
-    const group = this.activeTab();
-    return this.sections().filter((item: PhoneTool) => mobileToolSection(item.id) === group);
+    return this.moreCommands(this.sections(), this.activeTab());
+  }
+
+  private moreCommands(items: PhoneTool[], group: string): PhoneTool[] {
+    const priority = this.mode === 'board' ? mobileMorePriority(items.map((item: PhoneTool): string => item.id)) : [];
+    return items.filter((item: PhoneTool): boolean => !priority.includes(item.id) &&
+      (mobileToolSection(item.id) === group || (group === 'view' && item.id === 'toggleCollapse')));
   }
 
   private handwritingTools(): PhoneTool[] {
@@ -677,29 +685,46 @@ export struct PhoneWorkspace {
       new PhoneTool('smartScriptPage', t('app.smartScript.refinePage'), WindowsGlyph.PenWpf)];
   }
 
-  private boardShortcuts(): PhoneTool[] {
-    return mobileBoardLaunchers(this.mode, this.unavailableTools, this.physicsLabAvailable).map((id: string): PhoneTool =>
-      id === 'geometryConstruction' ? new PhoneTool(id, t('app.construction.title'), WindowsGlyph.ShapesWpf) :
-        new PhoneTool(id, t('app.presentation.labTitle'), WindowsGlyph.TimerWpf));
+  private priorityTools(): PhoneTool[] {
+    if (this.mode !== 'board') return [];
+    const items = this.sections();
+    const ordered: PhoneTool[] = [];
+    for (const id of mobileMorePriority(items.map((item: PhoneTool): string => item.id))) {
+      const item = items.find((tool: PhoneTool): boolean => tool.id === id);
+      if (item !== undefined) ordered.push(item);
+    }
+    return ordered;
   }
 
-  private settingsInMenuHeader(): boolean { return this.sheet === 'more' && this.heightVp < 360; }
+  private settingsInMenuHeader(): boolean { return this.sheet === 'more'; }
+
+  private inlineMoreTabs(): boolean { return this.sheet === 'more' && this.heightVp < 360 && this.widthVp >= 440; }
+
+  private priorityWidth(): string { return (100 / mobileMoreColumns(this.widthVp)).toString() + '%'; }
 
   @Builder
-  private BoardShortcuts() {
-    Row({ space: 6 }) {
-      ForEach(this.boardShortcuts(), (item: PhoneTool) => {
+  private BoardPriorityTools() {
+    Flex({ wrap: FlexWrap.Wrap }) {
+      ForEach(this.priorityTools(), (item: PhoneTool) => {
         Button({ type: ButtonType.Normal }) {
-          Row({ space: 6 }) {
-            this.Glyph(item.glyph, item.text)
+          Column({ space: 3 }) {
+            if (item.id === 'boardFormula') {
+              Text('∑').fontSize(22).fontColor(themeTokens(this.dark).textPrimary)
+            } else {
+              this.Glyph(item.glyph, item.text)
+            }
             Text(item.text).fontSize(13).minFontSize(11).maxFontSize(13).maxLines(2)
-              .textOverflow({ overflow: TextOverflow.Ellipsis }).fontColor(themeTokens(this.dark).textPrimary)
-          }.justifyContent(FlexAlign.Center)
-        }.layoutWeight(1).height(46).padding({ left: 6, right: 6 }).borderRadius(7)
-          .backgroundColor(themeTokens(this.dark).surfaceAlt).accessibilityText(item.text)
-          .enabled(this.commandEnabled(item.id, item.enabled)).onClick(() => this.onCommand(item.id))
+              .heightAdaptivePolicy(TextHeightAdaptivePolicy.MIN_FONT_SIZE_FIRST).textAlign(TextAlign.Center).width('100%')
+              .fontColor(themeTokens(this.dark).textPrimary).textOverflow({ overflow: TextOverflow.Ellipsis })
+          }.width('100%').justifyContent(FlexAlign.Center)
+        }.width(this.priorityWidth()).constraintSize({ minHeight: 58 })
+          .padding({ left: 3, right: 3, top: 4, bottom: 4 }).borderRadius(8)
+          .backgroundColor(Color.Transparent).accessibilityText(item.text).bindTips(item.text)
+          .enabled(this.commandEnabled(item.id, item.enabled)).hoverEffect(HoverEffect.Highlight)
+          .onClick(() => this.onCommand(item.id))
       }, (item: PhoneTool) => item.id)
-    }.width('100%').margin({ bottom: 6 })
+    }.width('100%').margin({ bottom: 4 })
+    Divider().color(themeTokens(this.dark).stroke).margin({ top: 2, bottom: 6 })
   }
 
   @Builder
@@ -743,26 +768,9 @@ export struct PhoneWorkspace {
             this.menuScroller.scrollEdge(Edge.Top);
           })
       }, (key: string) => key)
-    }.width('100%').padding(3).margin({ bottom: 8 }).backgroundColor(themeTokens(this.dark).surfaceAlt).borderRadius(9)
-  }
-
-  @Builder
-  private MoreFooter() {
-    Divider().color(themeTokens(this.dark).stroke).margin({ top: 4, bottom: 4 })
-    Row({ space: 4 }) {
-      ForEach(this.sections().filter((tool: PhoneTool) => mobileToolSection(tool.id) === 'footer' &&
-        (tool.id !== 'settings' || !this.settingsInMenuHeader())), (item: PhoneTool) => {
-        Button({ type: ButtonType.Normal }) {
-          Column({ space: 3 }) {
-            this.Glyph(item.glyph, item.text)
-            Text(item.text).fontSize(13).maxLines(2).textAlign(TextAlign.Center)
-              .fontColor(themeTokens(this.dark).textPrimary).textOverflow({ overflow: TextOverflow.Ellipsis })
-          }.width('100%')
-        }.layoutWeight(1).constraintSize({ minHeight: 58 }).padding(4).borderRadius(7)
-          .backgroundColor(Color.Transparent).enabled(this.commandEnabled(item.id, item.enabled))
-          .accessibilityText(item.text).onClick(() => this.onCommand(item.id))
-      }, (item: PhoneTool) => item.id)
-    }.width('100%')
+    }.width('100%').layoutWeight(this.inlineMoreTabs() ? 1 : 0)
+      .padding(3).margin({ bottom: this.inlineMoreTabs() ? 0 : 6 })
+      .backgroundColor(themeTokens(this.dark).surfaceAlt).borderRadius(9)
   }
 
   @Builder
@@ -885,23 +893,27 @@ export struct PhoneWorkspace {
     Column() {
       Row({ space: 6 }) {
         this.ButtonItem('back', t('dialogs.common.back'), WindowsGlyph.Back)
-        Text(this.title()).layoutWeight(1).fontSize(19)
-          .fontWeight(FontWeight.Medium).fontColor(themeTokens(this.dark).textPrimary).maxLines(2)
+        if (this.inlineMoreTabs()) {
+          this.MoreTabs()
+        } else {
+          Text(this.title()).layoutWeight(1).fontSize(19)
+            .fontWeight(FontWeight.Medium).fontColor(themeTokens(this.dark).textPrimary).maxLines(2)
+        }
         if (this.settingsInMenuHeader()) {
           this.ButtonItem('settings', t('board.more.settings'), WindowsGlyph.Settings)
         }
         if (this.canGoUp) this.ButtonItem('dismiss', t('dialogs.common.close'), WindowsGlyph.Close)
       }.width('100%')
       Divider().color(this.dark ? '#26FFFFFF' : '#1C000000').margin({ top: 4, bottom: 8 })
-      if (this.sheet === 'more') {
+      if (this.sheet === 'more' && !this.inlineMoreTabs()) {
         this.MoreTabs()
       } else if (this.sheet === 'layers') {
         this.LayerHeader()
       }
       Scroll(this.menuScroller) {
         Column() {
-          if (this.sheet === 'more' && this.activeTab() === 'quick' && this.boardShortcuts().length > 0) {
-            this.BoardShortcuts()
+          if (this.sheet === 'more' && this.activeTab() === 'quick' && this.priorityTools().length > 0) {
+            this.BoardPriorityTools()
           }
           if (this.sheet === 'eraser') {
             this.EraserChoices()
@@ -933,20 +945,17 @@ export struct PhoneWorkspace {
               this.MenuCommand(item)
             }, (item: PhoneTool) => item.id + item.text + ':' + item.enabled)
           }.width('100%')
-          if (this.sheet === 'more' && this.heightVp < 360) {
-            this.MoreFooter()
-          }
         }.width('100%').onSizeChange(() => this.revealLayer())
       }.width('100%').layoutWeight(1).align(Alignment.Top).scrollBar(BarState.Auto)
-      if (this.sheet === 'more' && this.heightVp >= 360) {
-        this.MoreFooter()
-      }
-    }.padding({ left: 12, right: 8, bottom: 12, top: 4 }).width('100%')
+    }.padding({ left: 10, right: 10, bottom: 10, top: 4 })
+      .width(this.sheet === 'more' && this.layout().compact ? Math.max(1, this.widthVp - 2 * this.layout().margin) : '100%')
       .height(this.menuHeight()).constraintSize({ maxWidth: this.sheet === 'layers' || this.sheet === 'eraser' ? 380 :
         this.sheet === 'files' ? (this.anchoredFile() ? 330 : 440) : this.sheet === 'more' || this.sheet === 'paper' ? 476 : 540 })
       .margin({ top: this.topPopup() ? this.writingTop + 65 : this.anchoredFile() || this.anchoredLayer() ? 68 : 0,
-        left: this.anchoredFile() ? 12 : 0, right: this.anchoredMore() || this.anchoredLayer() ? 12 : 0,
-        bottom: this.anchoredMore() && !this.writingBar ? 84 : 0 })
+        left: this.anchoredFile() ? 12 : 0, right: this.anchoredMore() || this.anchoredLayer() ? 12 :
+          this.sheet === 'more' && this.layout().side ? this.layout().margin : 0,
+        bottom: this.anchoredMore() && !this.writingBar ? 84 :
+          this.sheet === 'more' && this.layout().compact && !this.layout().side ? this.layout().margin : 0 })
       .backgroundColor(this.sheet === 'files' ? themeTokens(this.dark).surfaceAlt : themeTokens(this.dark).surface)
       .border({ width: 1, color: themeTokens(this.dark).stroke, radius: 12 }).shadow(ShadowStyle.OUTER_DEFAULT_SM)
       .hitTestBehavior(HitTestMode.BLOCK_HIERARCHY)

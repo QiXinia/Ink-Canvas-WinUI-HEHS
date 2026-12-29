@@ -68,6 +68,15 @@ export function mobileBoardLaunchers(mode: string, unavailable: string[], physic
   return candidates.filter((id: string): boolean => !unavailable.includes(id));
 }
 
+/** Keep the first row for the common lesson inputs, even when optional plugins are disabled. */
+export function mobileMorePriority(ids: string[]): string[] {
+  return ['paperScan', 'visualizer', 'insertImage', 'insertPdf',
+    'geometryConstruction', 'physicsLab', 'inkCast', 'watchCloudPresentation', 'publishCloudScreen',
+    'insertVideo', 'boardFormula', 'files', 'detachDesktopToolbar'].filter((id: string): boolean => ids.includes(id));
+}
+
+export function mobileMoreColumns(width: number): number { return width < 300 ? 3 : 4; }
+
 /** Reserve a common panel height so switching categories never moves the next touch target. */
 export function mobileMoreRows(ids: string[], columns: number): number {
   let quick = 0;

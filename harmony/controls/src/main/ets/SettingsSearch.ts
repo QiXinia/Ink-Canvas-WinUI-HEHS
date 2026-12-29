@@ -151,8 +151,12 @@ export function findSettingsItems(query: string, translate: (key: string) => str
   if (!search) return [];
   const terms = search.split(/\s+/);
   const exact: SettingsSearchItem[] = [];
-  const first: SettingsSearchItem[] = [];
-  const matches: SettingsSearchItem[] = [];
+  const prefixes: SettingsSearchItem[] = [];
+  const titles: SettingsSearchItem[] = [];
+  const contextual: SettingsSearchItem[] = [];
+  const actions: SettingsSearchItem[] = [];
+  const scopes: SettingsSearchItem[] = [];
+  const keywords: SettingsSearchItem[] = [];
   const seen = new Set<string>();
   for (const item of mobileSettingsItems.concat(extraItems)) {
     if (item.capability !== undefined && !available(item.capability)) continue;
@@ -160,11 +164,22 @@ export function findSettingsItems(query: string, translate: (key: string) => str
     if (seen.has(unique)) continue;
     seen.add(unique);
     const title = searchText(translate(item.titleKey));
-    const category = settingsResultScope(item, translate) + ' ' + translate(settingsPageTitleKey(item.page) + '.keywords');
-    const combined = title + ' ' + searchText(category) + ' ' + searchText(item.chord ?? '') + ' ' + searchText(item.id);
-    if (title === search) exact.push(item);
-    else if (title.startsWith(search)) first.push(item);
-    else if (terms.every((term: string) => combined.includes(term))) matches.push(item);
+    const chord = searchText(item.chord ?? '');
+    const scope = searchText(settingsResultScope(item, translate));
+    const action = chord + ' ' + searchText(item.id) + ' ' + searchText(item.id.replace(/([a-z0-9])([A-Z])/g, '$1 $2'));
+    const category = searchText(translate(settingsPageTitleKey(item.page) + '.keywords'));
+    const locators = title + ' ' + action + ' ' + scope;
+    if (title === search || chord === search) exact.push(item);
+    else if (title.startsWith(search)) prefixes.push(item);
+    else if (terms.every((term: string): boolean => title.includes(term))) titles.push(item);
+    else if (terms.every((term: string): boolean => action.includes(term))) actions.push(item);
+    else if (terms.every((term: string): boolean => locators.includes(term))) {
+      if (terms.some((term: string): boolean => title.includes(term))) contextual.push(item);
+      else scopes.push(item);
+    } else {
+      const searchable = locators + ' ' + category;
+      if (terms.every((term: string): boolean => searchable.includes(term))) keywords.push(item);
+    }
   }
-  return exact.concat(first, matches).slice(0, 30);
+  return exact.concat(prefixes, titles, contextual, actions, scopes, keywords).slice(0, 30);
 }

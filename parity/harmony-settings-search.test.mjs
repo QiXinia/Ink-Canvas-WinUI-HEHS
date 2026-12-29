@@ -55,6 +55,26 @@ test('Search uses localized setting sections and keeps homonyms distinguishable'
   assert.match(host, /getFocusController\(\).clearFocus\(\);\s*this.selectSettingsPage\(item.page\)/);
 });
 
+test('settings ranking keeps direct matches ahead of category terms and honors mixed context', () => {
+  const labels = new Map([
+    ['settings.writing.inkStyle.title', 'Ink style'],
+    ['settings.writing.hardwarePressure.title', 'Use hardware pressure'],
+    ['settings.writing.pressureCurve.title', 'Pressure curve'],
+    ['settings.writing.pressureSensitivity.title', 'Pressure sensitivity'],
+    ['settings.nav.writing', 'Writing'],
+    ['settings.nav.writing.keywords', 'pen pressure stylus'],
+    ['settings.writing.section.dynamics', 'Stroke dynamics']
+  ]);
+  const label = key => labels.get(key) ?? translated(key);
+  const ranked = findSettingsItems('pressure', label, () => true).map(item => item.id);
+  for (const id of ['writing.hardwarePressure', 'writing.pressureCurve', 'writing.pressureSensitivity']) {
+    assert.ok(ranked.includes(id) && ranked.indexOf(id) < ranked.indexOf('writing.inkStyle'));
+  }
+  assert.ok(ranked.indexOf('writing.pressureCurve') < ranked.indexOf('writing.hardwarePressure'));
+  assert.equal(findSettingsItems('stroke dynamics hardware pressure', label, () => true)[0]?.id, 'writing.hardwarePressure');
+  assert.equal(findSettingsItems('ctrl+z', label, () => true)[0]?.id, 'shortcuts.undo');
+});
+
 test('the same setting is applied by the selection popover and the Canvas category', () => {
   assert.match(host, /SettingToggle\('settings\.canvas\.fullRegion\.title'[\s\S]*?canvas\.requireFullRegionSelection = value/);
   assert.match(host, /onFull: \(full: boolean\)[\s\S]*?canvas\.requireFullRegionSelection = full/);
@@ -62,7 +82,7 @@ test('the same setting is applied by the selection popover and the Canvas catego
   assert.match(host, /getRectangleById\(settingControlId\(this\.settingsFocusItem\)\)/);
 });
 
-test('More keeps the original advanced tools in one drawer and retains a short-window settings button', () => {
+test('More keeps advanced tools in one drawer and keeps settings accessible in the header', () => {
   assert.doesNotMatch(phone, /new PhoneTool\('tools'|this.ButtonItem\('tools'/);
   assert.match(phone, /settingsInMenuHeader\(\)[\s\S]*?this.ButtonItem\('settings'/);
   for (const command of ['toolPresets', 'replay', 'scoreboard', 'boardCloud', 'saveUink', 'aiCaptureFormula',
@@ -70,7 +90,13 @@ test('More keeps the original advanced tools in one drawer and retains a short-w
     assert.ok(phone.includes(`new PhoneTool('${command}'`), command);
   }
   assert.match(phone, /activeTab\(\) === 'view' && this.allowInkCommands/);
-  assert.match(phone, /Scroll\(this.menuScroller\)[\s\S]*?activeTab\(\) === 'quick' && this.boardShortcuts\(\)/);
+  assert.match(phone, /Scroll\(this.menuScroller\)[\s\S]*?activeTab\(\) === 'quick' && this.priorityTools\(\)/);
+  assert.match(phone, /if \(this.inlineMoreTabs\(\)\) \{\s*this.MoreTabs\(\)/);
+  assert.doesNotMatch(phone, /this.MoreFooter\(/);
+  const boardCommands = phone.slice(phone.indexOf("if (this.physicsLabAvailable && this.mode !== 'board')"),
+    phone.indexOf("tools.push(new PhoneTool('shareCanvas'"));
+  assert.equal((boardCommands.match(/new PhoneTool\('files'/g) ?? []).length, 1);
+  assert.doesNotMatch(boardCommands, /new PhoneTool\('(courseware|saveBoard|saveEnb|boardLibrary)'/);
 });
 
 test('Visualizer leaves its parent open until successful insertion and its modal blocks underlying taps', () => {
