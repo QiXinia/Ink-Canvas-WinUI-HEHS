@@ -121,3 +121,32 @@ test('missing/corrupt axes, an uncalibrated device, cancellation, or a competing
     assert.equal(controller.History.UndoCount, 1, scenario);
   }
 });
+
+test('the exact calibrated palm threshold never activates erasing and ends a previously stable gesture', () => {
+  const atThreshold = ink(35);
+  const stroke = atThreshold.Document.Strokes[0];
+  atThreshold.onPointerDown(contact(100, 100, 35, 30));
+  atThreshold.onPointerMove(contact(195, 110, 35, 30));
+  atThreshold.onPointerUp(contact(220, 126, 35, 30));
+  assert.deepEqual(atThreshold.Document.Strokes, [stroke]);
+  assert.equal(atThreshold.History.UndoCount, 1);
+
+  const pending = ink(35);
+  const original = pending.Document.Strokes[0];
+  pending.onPointerDown(contact(100));
+  pending.onPointerMove(contact(195, 107, 35, 30));
+  pending.onPointerMove(contact(225, 119));
+  pending.onPointerUp(contact(240, 128));
+  assert.deepEqual(pending.Document.Strokes, [original]);
+  assert.equal(pending.History.UndoCount, 1);
+
+  const active = ink(35);
+  active.onPointerDown(contact(100));
+  active.onPointerMove(contact(195, 110));
+  const erased = active.Document.Strokes.slice();
+  active.onPointerMove(contact(210, 145, 35, 30));
+  active.onPointerMove(contact(225, 150));
+  active.onPointerUp(contact(240, 165));
+  assert.deepEqual(active.Document.Strokes, erased);
+  assert.equal(active.History.UndoCount, 2);
+});

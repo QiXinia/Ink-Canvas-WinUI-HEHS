@@ -1836,7 +1836,7 @@ export class InkController {
       this.UseCalibratedPalmInput && this.calibratedPalmThreshold > 0 && this.PalmMode !== PalmTouchMode.Off &&
       p.Kind === PointerKind.Touch && (this._tool === InkTool.Pen || this._tool === InkTool.Highlighter) &&
       this.ActiveStroke === null && !this.Palm.IsPenActive && this._touches.size === 0 && !this._erasing &&
-      this.mobilePalmContacts.size === 0 && measurePalmContact(p.ContactWidth, p.ContactHeight, false) >= this.calibratedPalmThreshold;
+      this.mobilePalmContacts.size === 0 && measurePalmContact(p.ContactWidth, p.ContactHeight, false) > this.calibratedPalmThreshold;
   }
 
   private beginCalibratedPalm(p: PointerSample): boolean {
@@ -1855,7 +1855,7 @@ export class InkController {
     if (first === null || last === null || first.Id !== p.Id) return this.mobilePalmContacts.has(p.Id);
     const active = this._erasing && this._eraserPointerId === p.Id;
     const stable = p.Kind === PointerKind.Touch && p.TimeMs >= last.TimeMs &&
-      measurePalmContact(p.ContactWidth, p.ContactHeight, false) >= this.calibratedPalmThreshold &&
+      measurePalmContact(p.ContactWidth, p.ContactHeight, false) > this.calibratedPalmThreshold &&
       Math.hypot(p.X - last.X, p.Y - last.Y) <= 96;
     if (!stable || this.Palm.IsPenActive) {
       this.CancelCalibratedPalm();
