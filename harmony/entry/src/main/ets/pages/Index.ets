@@ -1536,6 +1536,7 @@ struct Index {
 
   private prepareVisualizer(): boolean {
     if (!this.mobilePluginReady(PLUGIN_VISUALIZER)) return false;
+    this.getUIContext().getFocusController().clearFocus();
     if (this.installedVisualizer !== null) return true;
     this.visualizerPackageStatus = '';
     this.visualizerInstallerOpen = true;
@@ -3301,16 +3302,11 @@ struct Index {
           Row().width('100%').height('100%').backgroundColor('#40000000')
             .hitTestBehavior(HitTestMode.BLOCK_HIERARCHY).onClick(() => { this.toolsOpen = false; })
           Column() {
-            Row({ space: 10 }) {
+            Row({ space: 6 }) {
+              this.DocumentIcon(() => t('dialogs.common.back'), WindowsGlyph.Back, () => true, () => { this.toolsOpen = false; })
               Text(t('board.more.title')).fontSize(19).fontWeight(FontWeight.Medium)
                 .fontColor(themeTokens(this.dark).textPrimary).layoutWeight(1).maxLines(1)
-              Button({ type: ButtonType.Normal }) {
-                IconGlyph({ symbol: '', fallback: '×', size: 19, color: themeTokens(this.dark).textPrimary,
-                  enabled: false, fluentCodepoint: WindowsGlyph.Close, regular: this.settings.appearance.isIconRegularStyle,
-                  useIconFont: this.iconFontReady })
-              }.width(44).height(44).borderRadius(7).backgroundColor(Color.Transparent)
-                .accessibilityText(t('dialogs.common.close')).onClick(() => { this.toolsOpen = false; })
-            }.width('100%').padding({ left: 18, right: 8, top: 4, bottom: 4 })
+            }.width('100%').padding({ left: 5, right: 10, top: 4, bottom: 4 })
             Divider().color(themeTokens(this.dark).stroke)
             if (this.windowWidth >= 610 && this.windowHeight >= 390) {
               Row() {
@@ -4458,11 +4454,22 @@ struct Index {
     if (this.installedVisualizer === null || visualizerPackageIsNewer(VisualizerRelease.version, this.installedVisualizer.manifest.version)) {
       keys.push('app.extensions.mobileInstallOnline');
     }
-    return keys.map((titleKey: string): SettingsSearchItem =>
-      ({ id: settingItemId(titleKey), page: SettingsPage.Extensions, titleKey, section: 0 }));
+    return keys.map((titleKey: string): SettingsSearchItem => {
+      let sectionKey = 'settings.extensions.section.native';
+      if (titleKey === 'app.extensions.mobileInstallOnline' || titleKey === 'settings.extensions.check') {
+        sectionKey = 'settings.extensions.section.repository';
+      } else if (titleKey === 'app.extensions.mobileInstallBundled' || titleKey === 'app.extensions.mobileInstallLocal') {
+        sectionKey = 'settings.extensions.section.available';
+      } else if (titleKey === 'modules.other.visualizer.module.name' || titleKey === 'app.extensions.mobileRemovePackage') {
+        if (this.installedVisualizer === null) sectionKey = 'settings.extensions.section.available';
+        else if (this.installedVisualizer.source === VisualizerPackageSource.Local) sectionKey = 'settings.extensions.section.external';
+      }
+      return { id: settingItemId(titleKey), page: SettingsPage.Extensions, titleKey, section: 0, sectionKey };
+    });
   }
 
   private focusSetting(item: SettingsSearchItem): void {
+    this.getUIContext().getFocusController().clearFocus();
     this.selectSettingsPage(item.page);
     if (item.page === SettingsPage.Writing) this.writingSection = item.section;
     this.settingsFocusItem = item.id;
@@ -6909,6 +6916,7 @@ struct Index {
       const page = pages[0];
       this.addBoardMedia('scan-' + util.generateRandomUUID(), 'jpg', page.encoded, 'image/jpeg',
         page.width, page.height, false);
+      this.closeVisualizerParentAfterInsert();
       return true;
     }
     const prepared: BoardPageInput[] = [];
@@ -6929,7 +6937,15 @@ struct Index {
     this.rememberBoardPage();
     if (!this.board.insertPagesAfterCurrent(prepared)) throw new Error(t('modules.other.visualizer.export.boardRejected'));
     this.syncBoard();
+    this.closeVisualizerParentAfterInsert();
     return true;
+  }
+
+  private closeVisualizerParentAfterInsert(): void {
+    if (!this.scanOpen || !this.scanCameraFirst) return;
+    this.toolsOpen = false;
+    this.mobileSheet = '';
+    this.mobileParents = [];
   }
 
   private mountPaperRenderer(): () => void {
@@ -12809,6 +12825,10 @@ struct Index {
       this.leaveMobileSheet();
       return;
     }
+    if (id === 'visualizer') {
+      this.handleAction(id);
+      return;
+    }
     const previous = this.mobileSheet;
     const parents = this.mobileParents;
     this.mobileParents = [];
@@ -13186,7 +13206,7 @@ struct Index {
       return;
     }
     if (id === 'paperScan' || id === 'visualizer') {
-      this.toolsOpen = false;
+      if (id === 'paperScan') this.toolsOpen = false;
       if (id === 'visualizer' && !this.prepareVisualizer()) return;
       this.scanCameraFirst = id === 'visualizer';
       this.scanOpen = true;

@@ -30,7 +30,7 @@ export struct VisualizerInstallPanel {
       Column({ space: 6 }) {
         Row({ space: 8 }) {
           Button({ type: ButtonType.Normal }) {
-            IconGlyph({ symbol: 'chevron_left', fallback: '', size: 22, color: themeTokens(this.dark).textPrimary,
+            IconGlyph({ symbol: 'chevron_left', fallback: '‹', size: 22, color: themeTokens(this.dark).textPrimary,
               enabled: true, fluentCodepoint: WindowsGlyph.Back, useIconFont: true })
           }.width(44).height(44).padding(0).backgroundColor(Color.Transparent)
             .accessibilityText(t('dialogs.common.back')).onClick(this.onClose)
@@ -58,5 +58,6 @@ export struct VisualizerInstallPanel {
         .hitTestBehavior(HitTestMode.BLOCK_HIERARCHY)
     }.width('100%').height('100%').backgroundColor('#55000000')
       .padding({ top: this.safeInsets[0], right: this.safeInsets[1], bottom: this.safeInsets[2], left: this.safeInsets[3] })
+      .hitTestBehavior(HitTestMode.BLOCK_HIERARCHY)
   }
 }

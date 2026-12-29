@@ -884,25 +884,25 @@ export struct PhoneWorkspace {
   private Menu() {
     Column() {
       Row({ space: 6 }) {
-        if (this.canGoUp) {
-          this.ButtonItem('back', t('dialogs.common.back'), WindowsGlyph.Back)
-        }
+        this.ButtonItem('back', t('dialogs.common.back'), WindowsGlyph.Back)
         Text(this.title()).layoutWeight(1).fontSize(19)
           .fontWeight(FontWeight.Medium).fontColor(themeTokens(this.dark).textPrimary).maxLines(2)
         if (this.settingsInMenuHeader()) {
           this.ButtonItem('settings', t('board.more.settings'), WindowsGlyph.Settings)
         }
-        this.ButtonItem('dismiss', t('dialogs.common.close'), WindowsGlyph.Close)
-      }.width('100%').padding({ left: this.canGoUp ? 0 : 8 })
+        if (this.canGoUp) this.ButtonItem('dismiss', t('dialogs.common.close'), WindowsGlyph.Close)
+      }.width('100%')
       Divider().color(this.dark ? '#26FFFFFF' : '#1C000000').margin({ top: 4, bottom: 8 })
       if (this.sheet === 'more') {
-        if (this.boardShortcuts().length > 0) { this.BoardShortcuts() }
         this.MoreTabs()
       } else if (this.sheet === 'layers') {
         this.LayerHeader()
       }
       Scroll(this.menuScroller) {
         Column() {
+          if (this.sheet === 'more' && this.activeTab() === 'quick' && this.boardShortcuts().length > 0) {
+            this.BoardShortcuts()
+          }
           if (this.sheet === 'eraser') {
             this.EraserChoices()
           } else if (this.sheet === 'layers') {
@@ -923,7 +923,7 @@ export struct PhoneWorkspace {
                 .onClick(() => { this.onCommand('jump:' + documentPageIndex(this.pageInput, this.count)); this.pageInput = ''; })
             }.width('100%')
           }
-          if (this.sheet === 'more' && this.allowInkCommands) {
+          if (this.sheet === 'more' && this.activeTab() === 'view' && this.allowInkCommands) {
             Flex({ wrap: FlexWrap.Wrap }) {
               ForEach(this.handwritingTools(), (item: PhoneTool) => this.MenuCommand(item), (item: PhoneTool) => item.id)
             }.width('100%').margin({ bottom: 3 })

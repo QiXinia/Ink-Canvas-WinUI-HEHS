@@ -559,6 +559,7 @@ export struct PaperScanPanel {
           .constraintSize({ maxWidth: 780, maxHeight: '94%' })
           .backgroundColor(panelBackground(this.dark, false)).borderRadius(14)
       }
-    }.width('100%').height('100%').backgroundColor(this.automatic ? Color.Black : '#77000000').onClick(() => {})
+    }.width('100%').height('100%').backgroundColor(this.automatic ? Color.Black : '#77000000')
+      .hitTestBehavior(HitTestMode.BLOCK_HIERARCHY).onClick(() => {})
   }
 }

@@ -2,7 +2,7 @@ import { t } from '@inkcanvas/core';
 import { IconGlyph } from './IconGlyph';
 import { themeTokens } from './ThemeTokens';
 import { WindowsGlyph } from './WindowsGlyphs';
-import { SettingsPage } from './SettingsSearch';
+import { SettingsPage, settingsResultScope } from './SettingsSearch';
 import type { SettingsSearchItem } from './SettingsSearch';
 
 interface SettingsCategory {
@@ -121,6 +121,11 @@ export struct SettingsSearchResults {
   label: (key: string) => string = (key: string) => t(key);
   onSelect: (item: SettingsSearchItem) => void = () => {};
 
+  private context(item: SettingsSearchItem): string {
+    const scope = settingsResultScope(item, this.label);
+    return item.chord === undefined ? scope : scope + ' · ' + item.chord;
+  }
+
   build() {
     Scroll() {
       Column({ space: 4 }) {
@@ -129,15 +134,15 @@ export struct SettingsSearchResults {
             Column({ space: 3 }) {
               Text(this.label(item.titleKey)).fontSize(14).fontColor(themeTokens(this.dark).textPrimary)
                 .maxLines(3).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
-              Text(settingsPageTitle(item.page) + (item.chord ? ' · ' + item.chord : ''))
-                .fontSize(12).fontColor(themeTokens(this.dark).textSecondary).width('100%')
+              Text(this.context(item)).fontSize(12).fontColor(themeTokens(this.dark).textSecondary).width('100%')
+                .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
             }.width('100%').alignItems(HorizontalAlign.Start)
           }.width('100%').constraintSize({ minHeight: 52 }).padding({ left: 12, right: 10, top: 5, bottom: 5 })
             .borderRadius(8).backgroundColor(themeTokens(this.dark).surfaceAlt)
             .id('settings-result-' + item.id)
-            .accessibilityText(this.label(item.titleKey) + ' · ' + settingsPageTitle(item.page))
+            .accessibilityText(this.label(item.titleKey) + ' · ' + this.context(item))
             .onClick(() => this.onSelect(item))
-        }, (item: SettingsSearchItem) => item.id)
+        }, (item: SettingsSearchItem) => item.page + ':' + item.section + ':' + item.id)
       }.width('100%')
     }.width('100%').height('100%').align(Alignment.TopStart).scrollBar(BarState.Auto)
   }

@@ -7,8 +7,30 @@ export interface SettingsSearchItem {
   page: SettingsPage;
   titleKey: string;
   section: number;
+  sectionKey?: string;
   capability?: string;
   chord?: string;
+}
+
+const pageNames: string[] = ['general', 'writing', 'canvas', 'touch', 'appearance', 'presentation', 'lottery',
+  'modules', 'archive', 'storage', 'about', 'shortcuts'];
+const writingSections: string[] = ['settings.writing.section.pen', 'settings.writing.section.dynamics',
+  'settings.writing.smartScript.title', 'settings.writing.section.eraser'];
+const shortcutSections: string[] = ['settings.shortcuts.section.edit', 'settings.shortcuts.section.window',
+  'settings.shortcuts.section.ppt'];
+
+export function settingsPageTitleKey(page: SettingsPage): string { return 'settings.nav.' + pageNames[page]; }
+
+export function settingsResultScope(item: SettingsSearchItem, translate: (key: string) => string): string {
+  const page = translate(settingsPageTitleKey(item.page));
+  let section = item.sectionKey;
+  if (section === undefined && item.page === SettingsPage.Writing) {
+    if (item.titleKey.startsWith('settings.writing.inkWash')) section = 'settings.writing.section.inkWash';
+    else if (item.titleKey.startsWith('settings.writing.highlighter')) section = 'settings.writing.section.highlighter';
+    else if (item.titleKey !== 'settings.writing.smartScript.title') section = writingSections[item.section];
+  }
+  if (section === undefined && item.page === SettingsPage.Shortcuts) section = shortcutSections[item.section];
+  return section === undefined ? page : page + ' › ' + translate(section);
 }
 
 const itemAliases: Map<string, string> = new Map<string, string>([
@@ -128,14 +150,21 @@ export function findSettingsItems(query: string, translate: (key: string) => str
   const search = searchText(query);
   if (!search) return [];
   const terms = search.split(/\s+/);
+  const exact: SettingsSearchItem[] = [];
   const first: SettingsSearchItem[] = [];
   const matches: SettingsSearchItem[] = [];
+  const seen = new Set<string>();
   for (const item of mobileSettingsItems.concat(extraItems)) {
     if (item.capability !== undefined && !available(item.capability)) continue;
+    const unique = `${item.page}:${item.section}:${item.id}`;
+    if (seen.has(unique)) continue;
+    seen.add(unique);
     const title = searchText(translate(item.titleKey));
-    const combined = title + ' ' + searchText(item.chord ?? '') + ' ' + searchText(item.id);
-    if (title.startsWith(search)) first.push(item);
+    const category = settingsResultScope(item, translate) + ' ' + translate(settingsPageTitleKey(item.page) + '.keywords');
+    const combined = title + ' ' + searchText(category) + ' ' + searchText(item.chord ?? '') + ' ' + searchText(item.id);
+    if (title === search) exact.push(item);
+    else if (title.startsWith(search)) first.push(item);
     else if (terms.every((term: string) => combined.includes(term))) matches.push(item);
   }
-  return first.concat(matches).slice(0, 30);
+  return exact.concat(first, matches).slice(0, 30);
 }
