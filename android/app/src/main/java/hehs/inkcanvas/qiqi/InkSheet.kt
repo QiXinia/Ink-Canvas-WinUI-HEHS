@@ -422,7 +422,8 @@ internal class InkSheet(
     }
 
     /** A single command row can show the current value or open a child menu. */
-    fun command(item: InkChoice, detail: String = "", opensMenu: Boolean = false, revealSelected: Boolean = false) {
+    fun command(item: InkChoice, detail: String = "", opensMenu: Boolean = false, revealSelected: Boolean = false,
+                subtitle: String = "") {
         val tint = item.color ?: if (item.selected) ui.accent else ui.text
         val row = ui.row().apply {
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
@@ -432,10 +433,18 @@ internal class InkSheet(
             if (item.glyph.isNotEmpty()) {
                 addView(ui.icon(item.glyph, 20f, tint), context.dp(24), context.dp(24))
             }
-            addView(ui.label(item.title, 14f, tint, item.selected).apply {
-                setPaddingRelative(context.dp(if (item.glyph.isEmpty()) 4 else 12), 0, context.dp(8), 0)
+            val label = ui.label(item.title, 14f, tint, item.selected).apply {
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            }
+            val titles = if (subtitle.isBlank()) label else ui.row(true).apply {
+                gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                addView(label, MATCH_PARENT, WRAP_CONTENT)
+                addView(ui.label(subtitle, 12f, ui.secondary).apply {
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                }, MATCH_PARENT, WRAP_CONTENT)
+            }
+            titles.setPaddingRelative(context.dp(if (item.glyph.isEmpty()) 4 else 12), 0, context.dp(8), 0)
+            addView(titles, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
             if (detail.isNotEmpty()) addView(ui.label(detail, 13f, ui.secondary).apply {
                 maxWidth = context.dp(130)
                 maxLines = 2
@@ -450,7 +459,7 @@ internal class InkSheet(
             if (opensMenu || item.selected && navigation == null) addView(ui.icon(if (opensMenu) "ChevronRight" else "CheckMark",
                 if (opensMenu) 15f else 18f, if (opensMenu) ui.secondary else ui.accent), context.dp(20), context.dp(20))
             isSelected = item.selected
-            contentDescription = item.title
+            contentDescription = if (subtitle.isBlank()) item.title else item.title + ", " + subtitle
             isFocusable = true
             setOnClickListener { item.click() }
             isEnabled = item.enabled
@@ -487,6 +496,30 @@ internal class InkSheet(
         add(grid)
     }
 
+    /** Compact icon actions reflow in split screen and when the system font is enlarged. */
+    fun toolTiles(items: List<InkChoice>, columns: Int = 4) {
+        if (items.isEmpty()) return
+        val scale = context.resources.configuration.fontScale.coerceIn(1f, 2f)
+        val minCell = ((if (columns == 4) 65 else 88) * scale).toInt()
+        val grid = InkGrid(context, columns, minCell, spacingDp = 4, balance = true).apply {
+            layoutDirection = ui.strings.direction
+            val inset = context.dp(3)
+            setPadding(inset, inset, inset, inset)
+        }
+        for (item in items) {
+            val button = ui.action(item.title, item.glyph, stacked = true, selected = item.selected,
+                enabled = item.enabled, color = item.color, action = item.click)
+            button.minimumHeight = context.dp(62)
+            (button.getChildAt(button.childCount - 1) as? TextView)?.apply {
+                textSize = 13f
+                maxLines = 2
+                setPadding(0, context.dp(4), 0, 0)
+            }
+            grid.addView(button)
+        }
+        add(grid)
+    }
+
     /** Switch groups in-place, leaving the owning dialog and its Back behavior intact. */
     fun tabs(firstTitle: String, secondTitle: String, secondInitially: Boolean,
              first: InkSheet.() -> Unit, second: InkSheet.() -> Unit, changed: (Boolean) -> Unit = {}) {
@@ -506,7 +539,10 @@ internal class InkSheet(
                 fit(currentBounds)
             }
         }
-        actions { add(buttons) }
+        // The segment names already identify the menu. Keep its accessible window title and close button.
+        header.getChildAt(0).visibility = View.GONE
+        header.setPaddingRelative(context.dp(12), 0, context.dp(6), 0)
+        header.addView(buttons, 1, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         // Measure both tabs so the controls stay under the user's finger on a bottom sheet.
         val deck = FrameLayout(context).apply { setMeasureAllChildren(true) }
         for ((index, build) in listOf(first, second).withIndex()) {

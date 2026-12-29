@@ -500,6 +500,46 @@ class WorkspaceUiTest {
         } finally { controller.pause().stop().destroy() }
     }
 
+    @Test fun settingsDistinguishLaunchAndInstallForTheSameTranslatedTitle() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val host = controller.get()
+        try {
+            host.preferences.edit().putString("locale", "zh-Hans").apply()
+            host.reloadAppearance()
+            layout(host, 960, 680)
+            host.menus.settings()
+            settle()
+            val root = measuredSheet()
+            val search = root.walk().filterIsInstance<android.widget.EditText>().single()
+            val title = host.str("app.module.visualizer")
+            assertEquals(title, host.str("modules.other.visualizer.module.name"))
+            search.setText(title)
+            settle()
+            fun result(page: SettingsPage) = title + ", " + host.str(page.title)
+            fun checkRows() {
+                for (page in listOf(SettingsPage.PRESENTATION, SettingsPage.MODULES)) {
+                    val hit = measuredSheet().walk().single { it.isShown && it.contentDescription == result(page) }
+                    assertTrue(hit.height >= host.dp(48))
+                    assertTrue(hit.walk().filterIsInstance<android.widget.TextView>().any {
+                        it.isShown && it.text == host.str(page.title) && it.layout.getEllipsisCount(0) == 0
+                    })
+                }
+            }
+            checkRows()
+            screenshot(measuredSheet(), "tablet-settings-presenter-search")
+            root.tap(result(SettingsPage.MODULES))
+            assertTrue(measuredSheet().walk().any { it.isShown && it.tag == "inkcanvas.visualizer" && it.background != null })
+            root.tap(host.str("dialogs.common.back"))
+            assertEquals(title, search.text.toString())
+            layout(host, 320, 635)
+            settle()
+            checkRows()
+            screenshot(measuredSheet(), "phone-settings-presenter-search")
+            root.tap(result(SettingsPage.PRESENTATION))
+            assertTrue(measuredSheet().walk().any { it.isShown && it.tag == "app.module.visualizer" && it.background != null })
+        } finally { controller.pause().stop().destroy() }
+    }
+
     @Test fun settingsUseDesktopGroupsAndDriveRealSessionPreferences() {
         val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
         val host = controller.get()
@@ -577,7 +617,17 @@ class WorkspaceUiTest {
             assertSame(sheet, dialog())
             measuredSheet()
             root.tap(host.str("board.more.quickTools"))
-            screenshot(measuredSheet(), "phone-more-360")
+            val quick = measuredSheet()
+            val tiles = listOf("modules.other.visualizer.toolbar.capture", "app.module.visualizer",
+                "board.more.insertImage", "board.file.insertPdf", "board.file.insertVideo",
+                "app.courseware.text", "modules.infinite.objects.insertFormula", "mobile.quickNote")
+            for (key in tiles) {
+                val tile = quick.walk().single { it.isShown && it.contentDescription == host.str(key) }
+                assertTrue(tile.height >= host.dp(48) && tile.width >= host.dp(48))
+            }
+            screenshot(quick, "phone-more-360")
+            root.tap(host.str("board.more.subjectsAndExtensions"))
+            screenshot(measuredSheet(), "phone-more-extensions")
             dialog().dismiss()
         } finally { controller.pause().stop().destroy() }
     }

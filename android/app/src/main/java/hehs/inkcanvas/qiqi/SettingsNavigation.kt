@@ -187,9 +187,14 @@ internal fun BoardMenus.settingsMenu(back: (() -> Unit)?, state: SettingsState =
                         val found = entries.filter { row ->
                             matches(tr(row.title) + " " + row.id + " " + row.terms + " " + tr(row.page.title))
                         }.sortedByDescending { tr(it.title).settingsText().startsWith(query) }
+                        // Different keys can translate to the same title (e.g. presenter launch and installation).
+                        val titleCounts = found.groupingBy { tr(it.title).settingsText() }.eachCount()
                         for (entry in found) {
-                            command(InkChoice(tr(entry.title), entry.page.glyph) { select(entry.page, entry) },
-                                detail = if (split) "" else tr(entry.page.title), opensMenu = true)
+                            val label = tr(entry.title)
+                            val duplicate = titleCounts.getValue(label.settingsText()) > 1
+                            command(InkChoice(label, entry.page.glyph) { select(entry.page, entry) },
+                                detail = if (split || duplicate) "" else tr(entry.page.title), opensMenu = true,
+                                subtitle = if (duplicate) tr(entry.page.title) else "")
                         }
                         SettingsPage.entries.filter { page ->
                             matches(page.id + " " + tr(page.title) + " " + tr(page.title + ".keywords"))

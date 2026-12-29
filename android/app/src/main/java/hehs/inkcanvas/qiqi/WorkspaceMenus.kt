@@ -4,6 +4,7 @@ import hehs.inkcanvas.qiqi.board.BoardBackground
 import hehs.inkcanvas.qiqi.board.InkTool
 import hehs.inkcanvas.qiqi.board.MAX_LAYERS
 import hehs.inkcanvas.qiqi.board.MAX_PAGES
+import hehs.inkcanvas.qiqi.board.SmartScriptMode
 import kotlin.math.roundToInt
 
 internal fun BoardMenus.file() = fileMenu(null)
@@ -41,7 +42,7 @@ private fun BoardMenus.insertMenu(back: () -> Unit) {
         command(option("app.module.visualizer", "Video") { host.features.showVisualizer() })
         command(option("board.more.insertImage", "ImageExport") { files.chooseImage() })
         command(option("board.file.insertPdf", "PDF") { files.choosePdf() })
-        command(option("board.file.insertVideo", "Video") { files.chooseVideo() })
+        command(option("board.file.insertVideo", "Play") { files.chooseVideo() })
         divider()
         command(option("app.courseware.text", "KeyboardClassic") { textEditor() })
         command(option("modules.infinite.objects.insertFormula", "∑") { formulaEditor() })
@@ -78,7 +79,7 @@ private fun BoardMenus.share(back: (() -> Unit)?) {
 
 private fun BoardMenus.extensionsFor(sheet: InkSheet) {
     val actions = host.features.actions
-    sheet.choices(actions.map { action ->
+    sheet.toolTiles(actions.map { action ->
         val glyph = when (action.id) {
             "courseware" -> "Document"
             "assistant" -> "Contact"
@@ -88,12 +89,13 @@ private fun BoardMenus.extensionsFor(sheet: InkSheet) {
             "classroom" -> "People"
             "uink" -> "PointerHand"
             "inkcast" -> "Share"
-            "lab" -> "DialShape3"
+            "lab" -> "Diagnostic"
+            "cloud-presentation" -> "Slideshow"
             "plugins" -> "Settings"
             else -> "SyncFolder"
         }
         InkChoice(action.title, glyph) { sheet.dismiss(); action.run() }
-    })
+    }, columns = 3)
 }
 
 internal fun BoardMenus.more(extensions: Boolean = host.layout.tablet) {
@@ -102,62 +104,52 @@ internal fun BoardMenus.more(extensions: Boolean = host.layout.tablet) {
         var second = extensions
         fun reopen() = more(second)
         tabs(tr("board.more.quickTools"), tr("board.more.subjectsAndExtensions"), extensions, {
-            command(option("app.desktopToolbar.inkWindowTitle", "PenPalette") { host.screenInk(::reopen) }, opensMenu = true)
-            command(option("settings.writing.smartScript.title", "Assistant") { smartScript(back = ::reopen) },
-                detail = tr(board.smartScriptSettings.mode.label), opensMenu = true)
+            val screen = option("app.desktopToolbar.inkWindowTitle", "PenPalette") { host.screenInk(::reopen) }
+            val script = option("settings.writing.smartScript.title", "Assistant") { smartScript(back = ::reopen) }
+            val mode = board.smartScriptSettings.mode
             if (host.layout.tablet) {
-                if (host.chrome.usesTopWriting) {
-                    choices(
-                        option("board.toolbar.clear", "Delete") { clear() },
-                        option("app.shell.fingerMode", "Move", !board.fingerDraw) { fingerMode(::reopen) },
-                        option("board.toolbar.shape", "DialShape3", drawingShape) { shapes() },
-                        option("board.toolbar.select", "Click", selecting) { pickSelection() },
-                        option("modules.infinite.command.pan", "Move", board.tool == InkTool.HAND) { tool(InkTool.HAND) },
-                        option("board.toolbar.redo", "Redo", enabled = board.canRedo) { board.redo() }
-                    )
-                    command(option("board.more.file", "Folder") { file() })
-                }
-                choices(
-                    option("modules.other.visualizer.toolbar.capture", "Camera") { host.capture() },
-                    option("app.module.visualizer", "Video") { host.features.showVisualizer() },
-                    option("board.more.insertImage", "ImageExport") { files.chooseImage() },
-                    option("board.file.insertPdf", "PDF") { files.choosePdf() },
-                    option("board.file.insertVideo", "Video") { files.chooseVideo() },
-                    option("app.courseware.text", "KeyboardClassic") { textEditor() },
-                    option("modules.infinite.objects.insertFormula", "∑") { formulaEditor() },
-                    option("board.more.laser", "Laser", board.tool == InkTool.LASER) { tool(InkTool.LASER) },
-                    option("board.more.pageManagement", "Pages") { pageMenu(::reopen) }
-                )
+                choices(screen, script.copy(selected = mode != SmartScriptMode.OFF))
             } else {
-                choices(
-                    option("mobile.quickNote", "Edit") { files.newBoard() },
-                    option("board.file.insertPdf", "PDF") { files.choosePdf() },
-                    option("app.module.visualizer", "Video") { host.features.showVisualizer() }
-                )
-                if (host.layout.barCapacity < 8 || host.layout.compactSelection && board.hasSelection) {
-                    choices(
-                        option("modules.other.visualizer.toolbar.capture", "Camera") { host.capture() },
-                        option("board.more.insertImage", "ImageExport") { files.chooseImage() }
-                    )
-                }
-                if (host.layout.barCapacity < 6 || host.layout.compactSelection && board.hasSelection) {
-                    choices(
-                        option("board.dock.pen", "PenPalette", writing) { pickPen() },
-                        option("controls.boardPenPalette.highlighter", "Highlight", board.tool == InkTool.HIGHLIGHTER) { pickHighlighter() },
-                        option("board.toolbar.eraser", "EraseTool", board.tool == InkTool.ERASER) { pickEraser() },
-                        option("board.more.pageManagement", "Pages") { pageMenu(::reopen) }
-                    )
-                }
-                choices(
-                    option("board.toolbar.shape", "DialShape3", drawingShape) { shapes() },
-                    option("app.courseware.text", "KeyboardClassic") { textEditor() },
-                    option("modules.infinite.objects.insertFormula", "∑") { formulaEditor() },
-                    option("board.toolbar.select", "Click", selecting) { selection() },
-                    option("board.more.laser", "Laser", board.tool == InkTool.LASER) { tool(InkTool.LASER) },
-                    option("modules.infinite.command.pan", "Move", board.tool == InkTool.HAND) { tool(InkTool.HAND) },
-                    option("board.toolbar.undo", "Undo", enabled = board.canUndo) { board.undo() },
-                    option("board.toolbar.redo", "Redo", enabled = board.canRedo) { board.redo() }
-                )
+                command(screen, opensMenu = true)
+                command(script, detail = tr(mode.label), opensMenu = true)
+                divider()
+            }
+            toolTiles(listOf(
+                option("modules.other.visualizer.toolbar.capture", "Camera") { host.capture() },
+                option("app.module.visualizer", "Video") { host.features.showVisualizer() },
+                option("board.more.insertImage", "ImageExport") { files.chooseImage() },
+                option("board.file.insertPdf", "PDF") { files.choosePdf() },
+                option("board.file.insertVideo", "Play") { files.chooseVideo() },
+                option("app.courseware.text", "KeyboardClassic") { textEditor() },
+                option("modules.infinite.objects.insertFormula", "∑") { formulaEditor() },
+                if (host.layout.tablet) option("board.more.pageManagement", "Pages") { pageMenu(::reopen) }
+                else option("mobile.quickNote", "Edit") { files.newBoard() }
+            ))
+            val compact = host.layout.compactSelection && board.hasSelection
+            val capacity = host.layout.barCapacity
+            if (!host.layout.tablet || host.chrome.usesTopWriting || compact) {
+                divider()
+                toolTiles(buildList {
+                    if (compact || capacity < 6) {
+                        add(option("board.dock.pen", "PenPalette", writing) { pickPen() })
+                        add(option("controls.boardPenPalette.highlighter", "Highlight",
+                            board.tool == InkTool.HIGHLIGHTER) { pickHighlighter() })
+                        add(option("board.toolbar.eraser", "EraseTool", board.tool == InkTool.ERASER) { pickEraser() })
+                        if (!host.layout.tablet) add(option("board.more.pageManagement", "Pages") { pageMenu(::reopen) })
+                    }
+                    if (compact || capacity < 6 || host.chrome.usesTopWriting) {
+                        add(option("board.toolbar.shape", "DialShape3", drawingShape) { shapes() })
+                        add(option("board.toolbar.select", "Click", selecting) { pickSelection() })
+                    }
+                    add(option("board.more.laser", "Laser", board.tool == InkTool.LASER) { tool(InkTool.LASER) })
+                    add(option("modules.infinite.command.pan", "Move", board.tool == InkTool.HAND) { tool(InkTool.HAND) })
+                    if (host.chrome.usesTopWriting) {
+                        add(option("app.shell.fingerMode", "Touch", !board.fingerDraw) { fingerMode(::reopen) })
+                        add(option("board.more.file", "Folder") { fileMenu(::reopen) })
+                        add(option("board.toolbar.clear", "Delete") { clear() })
+                    } else add(option("board.toolbar.undo", "Undo", enabled = board.canUndo) { board.undo() })
+                    add(option("board.toolbar.redo", "Redo", enabled = board.canRedo) { board.redo() })
+                })
             }
         }, { extensionsFor(this) }) { second = it }
         actions(top = false) {
