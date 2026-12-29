@@ -11,6 +11,7 @@ export { StrokeAttributes, TaperKind, PenNib, strokeAttributesEffective } from '
 export { SmartScriptMode, smartScriptOptions, isHandwritingStroke, isRawSmartScriptInk, refineSmartScriptOnline,
   refineSmartScriptStrokes, adjustSmartScriptSpacing } from './src/main/ets/ink/SmartScriptEngine';
 export type { SmartScriptOptions } from './src/main/ets/ink/SmartScriptLayout';
+export { SmartScriptStyle } from './src/main/ets/ink/SmartScriptStyle';
 export { SMART_SCRIPT_ONLINE_STROKE_POINTS, refineStableSmartScriptBatch, calculateSmartScriptBatch,
   refineStableSmartScriptOnline } from './src/main/ets/ink/SmartScriptOnline';
 export { makeSmartScriptRequest, computeSmartScriptRequest, readSmartScriptResult, shouldQueueSmartScript } from

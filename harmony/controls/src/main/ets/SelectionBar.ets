@@ -34,10 +34,11 @@ export struct SelectionBar {
 
   private activate(key: string): void {
     if (key === '') {
-      if (this.group === 'scriptCharacters' || this.group === 'scriptLines') this.group = 'smartScript';
+      if (this.group === 'scriptCharacters' || this.group === 'scriptLines' || this.group === 'scriptStyles') this.group = 'smartScript';
       else if (this.group === 'smartScript') this.group = 'more';
       else this.group = '';
-    } else if (key === 'colors' || key === 'more' || key === 'smartScript' || key === 'scriptCharacters' || key === 'scriptLines') {
+    } else if (key === 'colors' || key === 'more' || key === 'smartScript' || key === 'scriptCharacters' ||
+      key === 'scriptLines' || key === 'scriptStyles') {
       this.group = key;
     } else this.onCommand(key);
   }
@@ -47,7 +48,8 @@ export struct SelectionBar {
   }
 
   private barWidth(): number {
-    const compactScript = this.group === 'smartScript' || this.group === 'scriptCharacters' || this.group === 'scriptLines';
+    const compactScript = this.group === 'smartScript' || this.group === 'scriptCharacters' ||
+      this.group === 'scriptLines' || this.group === 'scriptStyles';
     return compactScript ? Math.min(this.widthVp, 386) : this.widthVp;
   }
 
@@ -189,8 +191,22 @@ export struct SelectionBar {
     Scroll() {
       Row() {
         this.ScriptAction('smartScriptApply', t('controls.selectionToolbar.smartScriptApply'))
+        this.ScriptAction('scriptStyles', t('controls.selectionToolbar.style'))
         this.ScriptAction('scriptCharacters', t('settings.writing.smartScript.characterSpacing'))
         this.ScriptAction('scriptLines', t('settings.writing.smartScript.lineSpacing'))
+      }
+    }.scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Auto).layoutWeight(1)
+  }
+
+  @Builder
+  private SmartScriptStyles() {
+    Scroll() {
+      Row() {
+        this.ScriptAction('scriptStyleNatural', t('controls.selectionToolbar.styleNatural'))
+        this.ScriptAction('scriptStylePrint', t('controls.selectionToolbar.stylePrint'))
+        this.ScriptAction('scriptStyleRunning', t('controls.selectionToolbar.styleRunning'))
+        this.ScriptAction('scriptStyleSoftBrush', t('controls.selectionToolbar.styleSoftBrush'))
+        this.ScriptAction('scriptStyleRounded', t('controls.selectionToolbar.styleRounded'))
       }
     }.scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Auto).layoutWeight(1)
   }
@@ -241,6 +257,8 @@ export struct SelectionBar {
           this.Palette()
         } else if (this.group === 'smartScript' && this.hasHandwriting) {
           this.SmartScriptActions()
+        } else if (this.group === 'scriptStyles' && this.hasHandwriting) {
+          this.SmartScriptStyles()
         } else if ((this.group === 'scriptCharacters' || this.group === 'scriptLines') && this.hasHandwriting) {
           this.SmartScriptSpacingActions()
         } else {

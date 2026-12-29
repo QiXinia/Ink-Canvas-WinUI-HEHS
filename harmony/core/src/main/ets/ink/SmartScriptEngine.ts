@@ -5,14 +5,18 @@ import { InkStroke } from './InkStroke';
 import { PressureCurve } from './PressureCurve';
 import { TaperKind } from './StrokeAttributes';
 import { ScriptStroke, groupScriptLines, prepareScriptLine } from './SmartScriptClusters';
-import { clampScript, refineScriptGeometry, scriptDistanceSquared, scriptSpeedWidthScale } from './SmartScriptGeometry';
+import { clampScript, refineScriptGeometry, scriptDistanceSquared, scriptSpeedWidthScale,
+  scriptStyledWidthScales } from './SmartScriptGeometry';
 import { adjustScriptCharacterSpacing, harmonizeScriptLine, spaceScriptLines } from './SmartScriptLayout';
 import type { SmartScriptOptions } from './SmartScriptLayout';
+import { SmartScriptStyle, scriptStyleProfile } from './SmartScriptStyle';
+import type { SmartScriptStyleProfile } from './SmartScriptStyle';
 
 export enum SmartScriptMode { Off, Subtle, Balanced, Strong }
 
 export function smartScriptOptions(mode: SmartScriptMode, characterSpacing: number = 1, lineSpacing: number = 1,
-  straightenStrokes: boolean = true, alignLines: boolean = true, optimizeCjk: boolean = true): SmartScriptOptions {
+  straightenStrokes: boolean = true, alignLines: boolean = true, optimizeCjk: boolean = true,
+  style: SmartScriptStyle = SmartScriptStyle.Natural): SmartScriptOptions {
   const strength = mode === SmartScriptMode.Subtle ? 0.40 : mode === SmartScriptMode.Balanced ? 0.68 :
     mode === SmartScriptMode.Strong ? 0.90 : 0;
   const harmonize = mode === SmartScriptMode.Balanced || mode === SmartScriptMode.Strong;
@@ -25,7 +29,8 @@ export function smartScriptOptions(mode: SmartScriptMode, characterSpacing: numb
     characterSpacing: Number.isFinite(characterSpacing) ? clampScript(characterSpacing, 0.6, 1.8) : 1,
     lineSpacing: Number.isFinite(lineSpacing) ? clampScript(lineSpacing, 0.8, 2) : 1,
     straightenStrokes: straightenStrokes,
-    optimizeCjk: optimizeCjk
+    optimizeCjk: optimizeCjk,
+    style: style
   };
 }
 
@@ -77,7 +82,30 @@ function hardwareWidths(source: InkStroke, strength: number): number[] {
   return result;
 }
 
-function rebuildStroke(work: ScriptStroke, strength: number, spacingOnly: boolean): InkStroke {
+function styledWidths(source: InkStroke, positions: Point2[], profile: SmartScriptStyleProfile,
+  strength: number, hasPressure: boolean): number[] {
+  const base = Math.max(0.5, source.Attributes.BaseWidth);
+  if (profile.uniformPull > 0) {
+    const pull = clampScript(profile.uniformPull * strength, 0, 0.90);
+    return source.Points.map((point: InkPoint, index: number) => {
+      const width = point.Width > 0.1 ? point.Width : base;
+      const taper = index === 0 || index === source.Count - 1 ? 1 - 0.06 * strength : 1;
+      return Math.max(0.25, clampScript((width + (base * 1.02 - width) * pull) * taper,
+        base * profile.minScale, base * profile.maxScale));
+    });
+  }
+  const scales = scriptStyledWidthScales(positions, base, strength, profile);
+  if (scales === null) return source.Points.map((point: InkPoint) => Math.max(0.25, point.Width));
+  const smoothed = hasPressure && source.Count >= 5 ? hardwareWidths(source, strength) : null;
+  return source.Points.map((point: InkPoint, index: number) => {
+    if (hasPressure) return Math.max(0.25, (smoothed?.[index] ?? point.Width) * (1 + (scales[index] - 1) * 0.48));
+    const width = source.Attributes.TaperKind === TaperKind.None || point.Width <= 0.1 ? base :
+      Math.max(base * 0.5, point.Width * 0.35 + base * 0.65);
+    return Math.max(0.25, width * scales[index]);
+  });
+}
+
+function rebuildStroke(work: ScriptStroke, strength: number, spacingOnly: boolean, profile: SmartScriptStyleProfile): InkStroke {
   const source = work.source;
   const result = new InkStroke(source.Attributes.clone());
   result.Id = source.Id;
@@ -88,13 +116,15 @@ function rebuildStroke(work: ScriptStroke, strength: number, spacingOnly: boolea
   const points: InkPoint[] = [];
   const dynamicWidth = !spacingOnly && source.Attributes.PressureCurve !== PressureCurve.Const;
   const hasPressure = source.Points.some((point: InkPoint) => point.HasPressure);
-  const hardware = dynamicWidth && hasPressure && source.Count >= 5 ? hardwareWidths(source, strength) : null;
-  const scale = dynamicWidth && !hasPressure && source.Attributes.TaperKind !== TaperKind.None && source.Count >= 4 ?
+  const styled = dynamicWidth && profile.customWidth && source.Count >= 3 ?
+    styledWidths(source, work.positions, profile, strength, hasPressure) : null;
+  const hardware = dynamicWidth && styled === null && hasPressure && source.Count >= 5 ? hardwareWidths(source, strength) : null;
+  const scale = dynamicWidth && styled === null && !hasPressure && source.Attributes.TaperKind !== TaperKind.None && source.Count >= 4 ?
     scriptSpeedWidthScale(work.positions, source.Attributes.BaseWidth, strength) : null;
   for (let i = 0; i < source.Count; i++) {
     const original = source.Points[i];
     const p = work.positions[i];
-    const width = hardware !== null ? hardware[i] : scale !== null ? Math.max(0.25, original.Width * scale[i]) : original.Width;
+    const width = styled?.[i] ?? hardware?.[i] ?? (scale !== null ? Math.max(0.25, original.Width * scale[i]) : original.Width);
     points.push(new InkPoint(p.X, p.Y, original.Pressure, width, original.TimeMs, original.TiltX, original.TiltY, original.HasPressure));
   }
   result.restorePoints(points);
@@ -109,6 +139,8 @@ function refine(strokes: InkStroke[], options: SmartScriptOptions,
   const works: ScriptStroke[] = [];
   const indexed: number[] = [];
   const strength = clampScript(options.strength, 0, 1);
+  const style = options.style ?? SmartScriptStyle.Natural;
+  const profile = scriptStyleProfile(style);
   for (let index = 0; index < strokes.length; index++) {
     if (index % 32 === 0 && canceled?.()) return null;
     const stroke = strokes[index];
@@ -116,13 +148,14 @@ function refine(strokes: InkStroke[], options: SmartScriptOptions,
     if (kind === Handwriting.Excluded) continue;
     const raw = stroke.Points.map((point: InkPoint) => new Point2(point.X, point.Y));
     const positions = spacingOnly || kind === Handwriting.Micro ? raw :
-      refineScriptGeometry(raw, stroke.Attributes.BaseWidth, strength, options.straightenStrokes, options.optimizeCjk, canceled);
-    const changed = positions !== raw && raw.some((p: Point2, i: number) => scriptDistanceSquared(p, positions[i]) > 0.04);
+      refineScriptGeometry(raw, stroke.Attributes.BaseWidth, strength, options.straightenStrokes, options.optimizeCjk, canceled, style);
+    const changed = positions !== raw && ((profile.customWidth && stroke.Attributes.PressureCurve !== PressureCurve.Const) ||
+      raw.some((p: Point2, i: number) => scriptDistanceSquared(p, positions[i]) > 0.04));
     works.push(new ScriptStroke(stroke, positions, kind === Handwriting.Micro, changed));
     indexed.push(index);
   }
   const needsLayout = spacingOnly || options.levelBaseline || options.harmonizeSlant || options.harmonizeHeight ||
-    options.harmonizeSpacing || Math.abs(options.characterSpacing - 1) > 0.01 || Math.abs(options.lineSpacing - 1) > 0.01;
+    options.harmonizeSpacing || profile.customWidth || Math.abs(options.characterSpacing - 1) > 0.01 || Math.abs(options.lineSpacing - 1) > 0.01;
   if (works.length >= 2 && needsLayout) {
     const lines = groupScriptLines(works, options.optimizeCjk, canceled);
     if (spacingOnly) {
@@ -152,7 +185,7 @@ function refine(strokes: InkStroke[], options: SmartScriptOptions,
     const work = works[i];
     if (!work.changed) continue;
     output ??= strokes.slice();
-    output[indexed[i]] = rebuildStroke(work, strength, spacingOnly);
+    output[indexed[i]] = rebuildStroke(work, strength, spacingOnly, profile);
   }
   return output;
 }
@@ -200,7 +233,8 @@ export function refineSmartScriptOnline(latest: InkStroke, recent: InkStroke[], 
     characterSpacing: options.characterSpacing,
     lineSpacing: options.lineSpacing,
     straightenStrokes: options.straightenStrokes,
-    optimizeCjk: options.optimizeCjk
+    optimizeCjk: options.optimizeCjk,
+    style: options.style
   };
   const refined = refine(scope, online);
   if (refined === null) return updates;

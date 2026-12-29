@@ -2,6 +2,8 @@
 import { Point2 } from '../math/Matrix3x2';
 import { Rect } from './InkStroke';
 import type { InkPoint } from './InkPoint';
+import { SmartScriptStyle, scriptStyleProfile } from './SmartScriptStyle';
+import type { SmartScriptStyleProfile } from './SmartScriptStyle';
 
 const FILTER: number[] = [-2 / 21, 3 / 21, 6 / 21, 7 / 21, 6 / 21, 3 / 21, -2 / 21];
 const AXIS_ANGLE: number = 12 * Math.PI / 180;
@@ -81,9 +83,9 @@ export function scriptBounds(points: Point2[], baseWidth: number): Rect {
   return new Rect(left - pad, top - pad, right + pad, bottom + pad);
 }
 
-function sharp(incoming: Point2, outgoing: Point2): boolean {
+function sharp(incoming: Point2, outgoing: Point2, round: boolean): boolean {
   const legs = length(incoming) * length(outgoing);
-  return legs >= 1e-6 && dot(incoming, outgoing) <= -0.35 * legs;
+  return legs >= 1e-6 && dot(incoming, outgoing) <= (round ? -0.71 : -0.35) * legs;
 }
 
 function fold(incoming: Point2, outgoing: Point2, minimum: number): boolean {
@@ -98,7 +100,7 @@ function cornerCosine(points: Point2[], index: number, span: number): number {
   return dot(incoming, outgoing) / Math.max(1e-6, length(incoming) * length(outgoing));
 }
 
-function denoise(points: Point2[], baseWidth: number, optimizeCjk: boolean): Point2[] {
+function denoise(points: Point2[], baseWidth: number, optimizeCjk: boolean, round: boolean): Point2[] {
   const n = points.length;
   if (n < 5) return points.slice();
   const pinned: boolean[] = new Array<boolean>(n).fill(false);
@@ -109,7 +111,7 @@ function denoise(points: Point2[], baseWidth: number, optimizeCjk: boolean): Poi
   for (let i = span; i < n - span; i++) {
     const incoming = subtract(points[i], points[i - span]);
     const outgoing = subtract(points[i + span], points[i]);
-    if (!sharp(incoming, outgoing) && !(optimizeCjk && fold(incoming, outgoing, minLeg))) continue;
+    if (!sharp(incoming, outgoing, round) && !(optimizeCjk && fold(incoming, outgoing, minLeg))) continue;
     const angle = cornerCosine(points, i, span);
     if ((i === span || cornerCosine(points, i - 1, span) >= angle) &&
       (i === n - span - 1 || cornerCosine(points, i + 1, span) >= angle)) pinned[i] = true;
@@ -169,7 +171,7 @@ function reduceCorners(points: Point2[], tolerance: number, canceled?: () => boo
   return points.filter((_point: Point2, index: number) => keep[index]);
 }
 
-function straighten(piece: Point2[], baseWidth: number, strength: number, pin: boolean): Point2[] | null {
+function straighten(piece: Point2[], baseWidth: number, strength: number, pin: boolean, horizontalLift: number): Point2[] | null {
   if (piece.length < 2) return null;
   const lengths = cumulativeScriptLengths(piece);
   const arc = lengths[lengths.length - 1];
@@ -183,9 +185,10 @@ function straighten(piece: Point2[], baseWidth: number, strength: number, pin: b
   if (!horizontal && !vertical) return null;
   const align = pin ? 0 : 0.65 * strength;
   const midpoint = interpolate(first, last, 0.5);
-  const start = horizontal ? new Point2(first.X, first.Y + (midpoint.Y - first.Y) * align) :
+  const lift = last.X >= first.X ? (last.X - first.X) * 0.5 * Math.tan(horizontalLift) : 0;
+  const start = horizontal ? new Point2(first.X, first.Y + (midpoint.Y - lift - first.Y) * align) :
     new Point2(first.X + (midpoint.X - first.X) * align, first.Y);
-  const end = horizontal ? new Point2(last.X, last.Y + (midpoint.Y - last.Y) * align) :
+  const end = horizontal ? new Point2(last.X, last.Y + (midpoint.Y + lift - last.Y) * align) :
     new Point2(last.X + (midpoint.X - last.X) * align, last.Y);
   const result: Point2[] = [start];
   for (let i = 1; i < piece.length - 1; i++) {
@@ -196,9 +199,9 @@ function straighten(piece: Point2[], baseWidth: number, strength: number, pin: b
   return result;
 }
 
-function chaikin(points: Point2[], closed: boolean): Point2[] {
+function chaikin(points: Point2[], closed: boolean, rounds: number): Point2[] {
   let curve = points;
-  for (let round = 0; round < 3 && curve.length > 2; round++) {
+  for (let round = 0; round < rounds && curve.length > 2; round++) {
     const edges = closed ? curve.length : curve.length - 1;
     const next: Point2[] = [];
     for (let i = 0; i < edges; i++) {
@@ -281,9 +284,15 @@ function blendByArcLength(raw: Point2[], refined: Point2[], strength: number): P
 }
 
 export function refineScriptGeometry(raw: Point2[], baseWidth: number, strength: number,
-  straightenStrokes: boolean = true, optimizeCjk: boolean = true, canceled?: () => boolean): Point2[] {
+  straightenStrokes: boolean = true, optimizeCjk: boolean = true, canceled?: () => boolean,
+  style: SmartScriptStyle = SmartScriptStyle.Natural): Point2[] {
   if (raw.length < 4 || strength <= 0) return raw.slice();
-  const filtered = denoise(raw, baseWidth, optimizeCjk);
+  const profile = scriptStyleProfile(style);
+  const round = profile.roundCorners;
+  const keepFolds = optimizeCjk && !round;
+  const allowStraightening = straightenStrokes && !round;
+  const rounds = round ? 4 : 3;
+  const filtered = denoise(raw, baseWidth, keepFolds, round);
   const unique: Point2[] = [filtered[0]];
   for (let i = 1; i < filtered.length; i++) {
     if (scriptDistanceSquared(filtered[i], unique[unique.length - 1]) > 1e-4) unique.push(filtered[i]);
@@ -294,7 +303,8 @@ export function refineScriptGeometry(raw: Point2[], baseWidth: number, strength:
   const corners = reduceCorners(unique, tolerance, canceled);
   if (corners.length === 0) return raw;
   if (corners.length < 3) {
-    const line = corners.length === 2 && straightenStrokes ? straighten(filtered, baseWidth, strength, false) : null;
+    const line = corners.length === 2 && allowStraightening ?
+      straighten(filtered, baseWidth, strength, false, profile.horizontalLift) : null;
     if (line === null) return blendByArcLength(raw, filtered, strength);
     // The original samples determine straightness. A single target segment keeps the aligned ends continuous.
     const blended = blendByArcLength(raw, [line[0], line[line.length - 1]], strength);
@@ -308,17 +318,17 @@ export function refineScriptGeometry(raw: Point2[], baseWidth: number, strength:
   for (let i = 1; i < last; i++) {
     const a = subtract(corners[i], corners[i - 1]);
     const b = subtract(corners[i + 1], corners[i]);
-    if (sharp(a, b) || (optimizeCjk && fold(a, b, minLeg))) cuts.push(i);
+    if (sharp(a, b, round) || (keepFolds && fold(a, b, minLeg))) cuts.push(i);
   }
   cuts.push(last);
   const closed = corners.length > 4 && cuts.length === 2 && distance(corners[last], corners[0]) < tolerance * 2.5 &&
-    !sharp(subtract(corners[0], corners[last - 1]), subtract(corners[1], corners[0]));
-  if (closed) return blendByArcLength(raw, catmullRom(chaikin(corners.slice(0, last), true)), strength);
+    !sharp(subtract(corners[0], corners[last - 1]), subtract(corners[1], corners[0]), round);
+  if (closed) return blendByArcLength(raw, catmullRom(chaikin(corners.slice(0, last), true, rounds)), strength);
   const smooth: Point2[] = [];
   for (let i = 0; i < cuts.length - 1; i++) {
     const piece = corners.slice(cuts[i], cuts[i + 1] + 1);
-    const line = straightenStrokes ? straighten(piece, baseWidth, strength, cuts.length > 2) : null;
-    const segment = line ?? catmullRom(chaikin(piece, false));
+    const line = allowStraightening ? straighten(piece, baseWidth, strength, cuts.length > 2, profile.horizontalLift) : null;
+    const segment = line ?? catmullRom(chaikin(piece, false, rounds));
     for (let p = i === 0 ? 0 : 1; p < segment.length; p++) smooth.push(segment[p]);
   }
   return blendByArcLength(raw, smooth, strength);
@@ -327,6 +337,47 @@ export function refineScriptGeometry(raw: Point2[], baseWidth: number, strength:
 function smoothstep(value: number): number {
   const t = clampScript(value, 0, 1);
   return t * t * (3 - 2 * t);
+}
+
+export function scriptStyledWidthScales(points: Point2[], baseWidth: number, strength: number,
+  profile: SmartScriptStyleProfile): number[] | null {
+  const lengths = cumulativeScriptLengths(points);
+  const total = lengths[lengths.length - 1];
+  if (total <= baseWidth * 2) return null;
+  const delta = subtract(points[points.length - 1], points[0]);
+  const chord = length(delta);
+  const angle = Math.atan2(delta.Y, delta.X) * 180 / Math.PI;
+  const directional = total >= Math.max(8, baseWidth * 2.5) && chord >= 1e-3 && chord / total >= 0.8;
+  const pie = directional && angle > 112 && angle < 158;
+  const na = directional && angle > 22 && angle < 68;
+  const reach = Math.min(baseWidth * 2.8, total * 0.24);
+  const ramp = smoothstep((total / baseWidth - 2.5) / 4.5);
+  const exitWindow = pie ? Math.max(reach, total * 0.38) : Math.max(1, 2.2 * reach);
+  const behind = new ArcSampler(points, lengths);
+  const ahead = new ArcSampler(points, lengths);
+  const scales: number[] = [];
+  for (let i = 0; i < points.length; i++) {
+    const s = lengths[i];
+    const a = behind.at(Math.max(0, s - reach));
+    const b = ahead.at(Math.min(total, s + reach));
+    const incoming = subtract(points[i], a);
+    const outgoing = subtract(b, points[i]);
+    const norm = length(incoming) * length(outgoing);
+    const turn = norm > 1e-3 ? clampScript(1 - dot(incoming, outgoing) / norm, 0, 1) : 0;
+    const direction = subtract(b, a);
+    const span = length(direction);
+    const dx = span > 1e-3 ? direction.X / span : 1;
+    const dy = span > 1e-3 ? direction.Y / span : 0;
+    const entry = smoothstep(s / Math.max(1, 1.5 * reach));
+    const exit = smoothstep((total - s) / exitWindow);
+    const speed = entry * exit * (1 - turn);
+    const accentAt = (s / total - 0.72) / 0.16;
+    const accent = na ? 0.16 * Math.exp(-accentAt * accentAt) : 0;
+    const load = profile.entryWeight * (1 - entry) + profile.cornerWeight * turn + profile.midWeight * speed +
+      profile.exitTaper * (1 - exit) + profile.verticalBoost * dy * dy + profile.horizontalSlim * dx * dx + accent;
+    scales.push(clampScript(1 + strength * ramp * load, profile.minScale, profile.maxScale));
+  }
+  return scales;
 }
 
 export function scriptSpeedWidthScale(points: Point2[], baseWidth: number, strength: number): number[] | null {

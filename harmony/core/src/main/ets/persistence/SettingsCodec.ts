@@ -170,6 +170,7 @@ const DEF_CANVAS = new SectionDef('canvas', [
   new FieldDef('pressureMinimum', NUM_NULL),
   new FieldDef('pressureMaximum', NUM_NULL),
   new FieldDef('smartScript', INT),
+  new FieldDef('smartScriptStyle', INT),
   new FieldDef('readerSmartScript', BOOL),
   new FieldDef('selectionMode', INT),
   new FieldDef('requireFullRegionSelection', BOOL),
@@ -427,6 +428,8 @@ export function parseSettings(json: string): AppSettings {
   result.automation = readSection(root, DEF_AUTOMATION, result.automation) as AutomationSettings;
   result.behavior = readSection(root, DEF_BEHAVIOR, result.behavior) as PowerPointSettings;
   result.canvas = readSection(root, DEF_CANVAS, result.canvas) as CanvasSettings;
+  const savedStyle = result.canvas.smartScriptStyle ?? 0;
+  result.canvas.smartScriptStyle = savedStyle >= 0 && savedStyle <= 4 ? savedStyle : 0;
   const rawCanvas = getField(root, DEF_CANVAS.key);
   if (rawCanvas !== null && typeof rawCanvas === 'object' && !Array.isArray(rawCanvas) &&
     getField(rawCanvas, 'readerSmartScript') === null) {

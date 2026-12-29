@@ -47,6 +47,7 @@ import {
   TaperKind,
   StrokePathMode,
   SmartScriptMode,
+  SmartScriptStyle,
   smartScriptOptions,
   isHandwritingStroke,
   isRawSmartScriptInk,
@@ -519,6 +520,12 @@ interface ScriptSpacingSelection {
   lines: number;
 }
 
+interface ScriptStyleOrigin {
+  stroke: InkStroke;
+  document: InkDocument;
+  version: number;
+}
+
 export interface SmartScriptJob {
   request: ArrayBuffer;
   document: InkDocument;
@@ -592,6 +599,8 @@ export class InkController {
   ViewTransform: Matrix3x2 = identityMatrix();
   ActiveInkLayer: number = 0;
   private smartScriptMode: SmartScriptMode = SmartScriptMode.Off;
+  private smartScriptStyle: SmartScriptStyle = SmartScriptStyle.Natural;
+  private readonly scriptStyleOrigins = new WeakMap<InkStroke, ScriptStyleOrigin>();
   private smartScriptOptimizeCjk: boolean = true;
   private smartScriptRecent: RecentHandwriting[] = [];
   private smartScriptVersion: number = -1;
@@ -613,6 +622,16 @@ export class InkController {
     if (this.smartScriptMode === mode) return;
     this.CancelSmartScriptWork();
     this.smartScriptMode = mode;
+    this.SmartScriptMorphs.clear();
+    this.clearSmartScriptRecent();
+  }
+
+  get SmartScriptStyle(): SmartScriptStyle { return this.smartScriptStyle; }
+
+  set SmartScriptStyle(style: SmartScriptStyle) {
+    if (this.smartScriptStyle === style) return;
+    this.CancelSmartScriptWork();
+    this.smartScriptStyle = style;
     this.SmartScriptMorphs.clear();
     this.clearSmartScriptRecent();
   }
@@ -2064,14 +2083,29 @@ export class InkController {
     this.invalidate();
   }
 
-  private scriptOptions(mode: SmartScriptMode): SmartScriptOptions {
+  private scriptOptions(mode: SmartScriptMode, style: SmartScriptStyle = this.smartScriptStyle): SmartScriptOptions {
     return smartScriptOptions(mode, this.SmartScriptCharacterSpacing, this.SmartScriptLineSpacing,
-      this.SmartScriptStraightenStrokes, this.SmartScriptAlignLines, this.SmartScriptOptimizeCjk);
+      this.SmartScriptStraightenStrokes, this.SmartScriptAlignLines, this.SmartScriptOptimizeCjk, style);
   }
 
   private scriptSettings(): string {
-    return `${this.smartScriptMode}|${this.smartScriptOptimizeCjk}|${this.SmartScriptCharacterSpacing}|` +
+    return `${this.smartScriptMode}|${this.smartScriptStyle}|${this.smartScriptOptimizeCjk}|${this.SmartScriptCharacterSpacing}|` +
       `${this.SmartScriptLineSpacing}|${this.SmartScriptStraightenStrokes}|${this.SmartScriptAlignLines}`;
+  }
+
+  private selectedStyleSources(strokes: InkStroke[]): InkStroke[] {
+    return strokes.map((stroke: InkStroke): InkStroke => {
+      const saved = this.scriptStyleOrigins.get(stroke);
+      if (saved === undefined || saved.document !== this.Document || saved.version !== stroke.GeometryVersion) return stroke;
+      const original = saved.stroke;
+      return original.InkLayerIndex === stroke.InkLayerIndex && original.LayerOrder === stroke.LayerOrder &&
+        original.Attributes.Color.equals(stroke.Attributes.Color) ? original : stroke;
+    });
+  }
+
+  private manualScriptMode(selection: boolean, style: SmartScriptStyle): SmartScriptMode {
+    if (this.smartScriptMode !== SmartScriptMode.Off) return this.smartScriptMode;
+    return selection && style !== SmartScriptStyle.Natural ? SmartScriptMode.Strong : SmartScriptMode.Balanced;
   }
 
   CancelSmartScriptWork(): void {
@@ -2090,7 +2124,8 @@ export class InkController {
   }
 
   // undefined uses the short synchronous path. null means there is no valid pending operation.
-  PrepareSmartScriptJob(selection: boolean, characters?: number, lines?: number): SmartScriptJob | SmartScriptApplyResult | null | undefined {
+  PrepareSmartScriptJob(selection: boolean, characters?: number, lines?: number,
+    style: SmartScriptStyle = this.smartScriptStyle): SmartScriptJob | SmartScriptApplyResult | null | undefined {
     const spacing = characters !== undefined || lines !== undefined;
     const pending = this.scriptJob;
     const carriesSpacing = spacing && pending !== null && pending.spacing && this.isCurrentScriptJob(pending);
@@ -2100,7 +2135,7 @@ export class InkController {
       stroke.InkLayerIndex === this.ActiveInkLayer);
     if (!shouldQueueSmartScript(current) && (!selection || !shouldQueueSmartScript(this.Document.Strokes))) return undefined;
     const state = spacing ? this.currentSpacingSelection() : null;
-    const source = state?.original ?? current;
+    const source = state?.original ?? (selection && !spacing ? this.selectedStyleSources(current) : current);
     const lastCharacters = state?.characters ?? 1;
     const lastLines = state?.lines ?? 1;
     const nextCharacters = characters !== undefined && Number.isFinite(characters) ? Math.min(1.8, Math.max(0.6, characters)) :
@@ -2110,11 +2145,11 @@ export class InkController {
     if (spacing && ((nextCharacters === lastCharacters && nextLines === lastLines) || (nextCharacters === 1 && nextLines === 1))) {
       return undefined;
     }
-    const mode = spacing ? SmartScriptMode.Off : this.smartScriptMode === SmartScriptMode.Off ? SmartScriptMode.Balanced : this.smartScriptMode;
+    const mode = spacing ? SmartScriptMode.Off : this.manualScriptMode(selection, style);
     const fixed = selection ? collectNearbyScriptStrokes(source.filter(isHandwritingStroke), this.unselectedScriptStrokes()) : [];
     if (fixed === null) return SmartScriptApplyResult.Refused;
     if (!shouldQueueSmartScript(current.concat(fixed))) return undefined;
-    const request = makeSmartScriptRequest(source, fixed, this.scriptOptions(mode),
+    const request = makeSmartScriptRequest(source, fixed, this.scriptOptions(mode, style),
       !spacing || nextCharacters === 1 ? undefined : nextCharacters, !spacing || nextLines === 1 ? undefined : nextLines, true);
     if (request === null) return SmartScriptApplyResult.Refused;
     const tracked = source === current ? current.concat(fixed) : current.concat(source, fixed);
@@ -2135,14 +2170,15 @@ export class InkController {
     }
     this.scriptJob = null;
     if (result === null) return SmartScriptApplyResult.Refused;
-    if (result.byteLength === 0) return SmartScriptApplyResult.Unchanged;
-    const refined = readSmartScriptResult(result, job.source);
+    if (result.byteLength === 0 && (!job.selection || job.spacing)) return SmartScriptApplyResult.Unchanged;
+    const refined = result.byteLength === 0 ? job.source : readSmartScriptResult(result, job.source);
     if (refined === null) return SmartScriptApplyResult.Refused;
     if (job.spacing) {
       return this.commitScriptSpacing(job.source, job.current, refined, job.characters, job.lines) ?
         SmartScriptApplyResult.Applied : SmartScriptApplyResult.Unchanged;
     }
-    if (refined !== null) this.spacingSelection = null;
+    if (job.selection) return this.commitSelectedStyle(job.current, job.source, refined);
+    this.spacingSelection = null;
     return this.replaceSmartScriptStrokes(job.current, refined, 'smart-script') ?
       SmartScriptApplyResult.Applied : SmartScriptApplyResult.Unchanged;
   }
@@ -2169,7 +2205,7 @@ export class InkController {
       return false;
     }
     const options = this.scriptOptions(this.smartScriptMode);
-    const profile = `${this.smartScriptMode}|${options.characterSpacing}|${options.lineSpacing}|` +
+    const profile = `${this.smartScriptMode}|${options.style}|${options.characterSpacing}|${options.lineSpacing}|` +
       `${options.straightenStrokes}|${options.levelBaseline}|${options.optimizeCjk}`;
     if (this.smartScriptVersion !== this.Document.Version || this.smartScriptProfile !== profile) {
       // History or a manual document edit invalidates the old refinements. Current long ink still protects nearby writing.
@@ -2227,23 +2263,39 @@ export class InkController {
     return reverse;
   }
 
-  RefineHandwriting(useSelection: boolean): boolean {
-    return this.RefineHandwritingResult(useSelection) === SmartScriptApplyResult.Applied;
+  RefineHandwriting(useSelection: boolean, style: SmartScriptStyle = this.smartScriptStyle): boolean {
+    return this.RefineHandwritingResult(useSelection, style) === SmartScriptApplyResult.Applied;
   }
 
-  RefineHandwritingResult(useSelection: boolean): SmartScriptApplyResult {
+  RefineHandwritingResult(useSelection: boolean, style: SmartScriptStyle = this.smartScriptStyle): SmartScriptApplyResult {
     this.CancelSmartScriptWork();
     if (this.smartScriptBusy()) return SmartScriptApplyResult.Discarded;
     const strokes = useSelection ? this.Selection : this.Document.Strokes.filter((stroke: InkStroke) =>
       stroke.InkLayerIndex === this.ActiveInkLayer);
-    const mode = this.smartScriptMode === SmartScriptMode.Off ? SmartScriptMode.Balanced : this.smartScriptMode;
-    const options = this.scriptOptions(mode);
-    const result = calculateSmartScriptBatch(strokes, options, undefined, undefined,
+    const source = useSelection ? this.selectedStyleSources(strokes) : strokes;
+    const options = this.scriptOptions(this.manualScriptMode(useSelection, style), style);
+    const result = calculateSmartScriptBatch(source, options, undefined, undefined,
       useSelection ? this.unselectedScriptStrokes() : []);
     if (result.refused) return SmartScriptApplyResult.Refused;
+    if (useSelection) return this.commitSelectedStyle(strokes, source, result.strokes ?? source);
     if (result.strokes !== null) this.spacingSelection = null;
     return this.replaceSmartScriptStrokes(strokes, result.strokes, 'smart-script') ?
       SmartScriptApplyResult.Applied : SmartScriptApplyResult.Unchanged;
+  }
+
+  private commitSelectedStyle(current: InkStroke[], source: InkStroke[], refined: InkStroke[]): SmartScriptApplyResult {
+    const replacements = refined.map((next: InkStroke, index: number): InkStroke => {
+      const previous = current[index];
+      if (next === previous || next.Points.every((point: InkPoint, i: number): boolean => {
+        const prior = previous.Points[i];
+        return point.X === prior.X && point.Y === prior.Y && point.Width === prior.Width;
+      })) return previous;
+      this.scriptStyleOrigins.set(next, { stroke: source[index], document: this.Document, version: next.GeometryVersion });
+      return next;
+    });
+    if (!this.replaceSmartScriptStrokes(current, replacements, 'smart-script')) return SmartScriptApplyResult.Unchanged;
+    this.spacingSelection = null;
+    return SmartScriptApplyResult.Applied;
   }
 
   AdjustSelectionSpacing(characterSpacing?: number, lineSpacing?: number): boolean {
@@ -2312,6 +2364,7 @@ export class InkController {
     if (refined === null) return false;
     const updates = new Map<InkStroke, InkStroke>();
     for (let i = 0; i < original.length; i++) if (original[i] !== refined[i]) updates.set(original[i], refined[i]);
+    if (updates.size === 0) return false;
     const reverse = this.reverseStrokeUpdates(updates);
     const document = this.Document;
     const apply = (changes: Map<InkStroke, InkStroke>): boolean => {

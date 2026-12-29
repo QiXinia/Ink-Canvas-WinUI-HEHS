@@ -73,7 +73,7 @@ export const mobileSettingsItems: SettingsSearchItem[] = [
   ...entries(SettingsPage.Writing, ['settings.writing.pathMode.title', 'settings.writing.pressureCurve.title',
     'settings.writing.hardwarePressure.title', 'settings.writing.penTilt.title', 'settings.writing.pressureSensitivity.title',
     'settings.writing.pressureMin.title', 'settings.writing.pressureMax.title', 'settings.writing.repairLift.title'], 1),
-  ...entries(SettingsPage.Writing, ['settings.writing.smartScript.title',
+  ...entries(SettingsPage.Writing, ['settings.writing.smartScript.title', 'settings.writing.smartScript.style',
     'settings.writing.smartScript.characterSpacing', 'settings.writing.smartScript.lineSpacing',
     'settings.writing.smartScript.straightenStrokes', 'settings.writing.smartScript.optimizeCjk',
     'settings.writing.smartScript.alignLines'], 2),

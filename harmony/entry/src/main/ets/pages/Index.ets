@@ -147,7 +147,8 @@ import {
 import type { DrawCommand, SceneSelectionInput, ISelectionElement, SmartScriptJob } from '@inkcanvas/ink';
 import type { AnnotatedPdfResult, PagePlacement } from '@inkcanvas/platform';
 import { InkStroke, InkColor, InkDocument, parseSettings, stringifySettings, createDefaultSettings, matrixToArray, transformPointByMatrix, PenNib, calibrationMultiplier, normalizePenOffset, PEN_OFFSET_LIMIT, toTaperKind, toPenStyle, toEraserRadius, resetToRecommendation, TaperKind, placeToolbar, summarizeInk, recognizeFromText, buildLectureNotes, shapeSnapOptions, t, languageTags, languageNativeName } from '@inkcanvas/core';
-import { SmartScriptMode, smartScriptOptions, refineReaderPen, StrokePathMode, PressureCurve, PressureCalibration } from '@inkcanvas/core';
+import { SmartScriptMode, SmartScriptStyle, smartScriptOptions, refineReaderPen, StrokePathMode, PressureCurve,
+  PressureCalibration } from '@inkcanvas/core';
 import type { ReaderInkOptions } from '@inkcanvas/core';
 import type { PenDynamicsPreviewOptions, ShortWritingSettingsLayout, SmartScriptPreviewOptions } from '@inkcanvas/controls';
 import {
@@ -2050,9 +2051,13 @@ struct Index {
     const canvas = this.settings.canvas;
     const saved = canvas.smartScript ?? 0;
     const mode = Number.isInteger(saved) && saved >= 0 && saved <= 3 ? saved as SmartScriptMode : SmartScriptMode.Off;
+    const savedStyle = canvas.smartScriptStyle ?? SmartScriptStyle.Natural;
+    const style = Number.isInteger(savedStyle) && savedStyle >= SmartScriptStyle.Natural && savedStyle <= SmartScriptStyle.Rounded ?
+      savedStyle as SmartScriptStyle : SmartScriptStyle.Natural;
     const options = smartScriptOptions(mode, canvas.smartScriptCharacterSpacing ?? 1, canvas.smartScriptLineSpacing ?? 1,
       canvas.smartScriptStraightenStrokes !== false, canvas.smartScriptAlignLines !== false, canvas.smartScriptOptimizeCjk !== false);
     this.controller.SmartScriptMode = mode;
+    this.controller.SmartScriptStyle = style;
     this.controller.SmartScriptCharacterSpacing = options.characterSpacing;
     this.controller.SmartScriptLineSpacing = options.lineSpacing;
     this.controller.SmartScriptStraightenStrokes = options.straightenStrokes;
@@ -5092,7 +5097,8 @@ struct Index {
     return {
       mode: this.controller.SmartScriptMode, characterSpacing: canvas.smartScriptCharacterSpacing ?? 1,
       lineSpacing: canvas.smartScriptLineSpacing ?? 1, straighten: canvas.smartScriptStraightenStrokes !== false,
-      align: canvas.smartScriptAlignLines !== false, optimizeCjk: canvas.smartScriptOptimizeCjk !== false
+      align: canvas.smartScriptAlignLines !== false, optimizeCjk: canvas.smartScriptOptimizeCjk !== false,
+      style: this.controller.SmartScriptStyle
     };
   }
 
@@ -5266,6 +5272,7 @@ struct Index {
   private SettingsSmartScript() {
     this.SmartScriptStrength(this.windowWidth >= 820 ? 4 : 2)
     this.SmartScriptPreviewPanel(142)
+    this.SmartScriptStyles(this.windowWidth >= 820 ? 5 : 3)
     this.SettingInfo(() => t('settings.writing.smartScript.note'))
     this.SmartScriptAdjustments()
   }
@@ -5279,12 +5286,26 @@ struct Index {
       Scroll(this.settingsScroller) {
         Column({ space: 5 }) {
           this.SmartScriptStrength(2)
+          this.SmartScriptStyles(2)
           this.SmartScriptAdjustments()
           this.SettingInfo(() => t('settings.writing.smartScript.note'))
         }.width('100%').padding({ bottom: 12, right: 3 })
       }.layoutWeight(1).height('100%').align(Alignment.Top).scrollBar(BarState.Auto).id('smart-script-content-scroll')
     }.width('100%').constraintSize({ maxWidth: 780 }).layoutWeight(1).alignItems(VerticalAlign.Top)
       .padding({ left: 12, right: 12, bottom: 8 })
+  }
+
+  @Builder
+  private SmartScriptStyles(columns: number) {
+    WritingChoices({ dark: this.dark, active: this.settings.canvas.smartScriptStyle ?? SmartScriptStyle.Natural, columns,
+      label: t('settings.writing.smartScript.style'), labels: [t('settings.writing.smartScript.styleNatural'),
+        t('settings.writing.smartScript.stylePrint'), t('settings.writing.smartScript.styleRunning'),
+        t('settings.writing.smartScript.styleSoftBrush'), t('settings.writing.smartScript.styleRounded')],
+      onPick: (style: number) => {
+        this.settings.canvas.smartScriptStyle = style;
+        this.saveSmartScriptSettings();
+      } }).id(settingControlId('writing.smartScript.style')).border({
+      width: this.settingBorder('settings.writing.smartScript.style'), radius: 8, color: themeTokens(this.dark).accent })
   }
 
   @Builder
@@ -7596,6 +7617,11 @@ struct Index {
   private handleSelectionCommand(key: string): void {
     switch (key) {
       case 'smartScriptApply': this.refineHandwriting(true); break;
+      case 'scriptStyleNatural': this.refineHandwriting(true, SmartScriptStyle.Natural); break;
+      case 'scriptStylePrint': this.refineHandwriting(true, SmartScriptStyle.Print); break;
+      case 'scriptStyleRunning': this.refineHandwriting(true, SmartScriptStyle.Running); break;
+      case 'scriptStyleSoftBrush': this.refineHandwriting(true, SmartScriptStyle.SoftBrush); break;
+      case 'scriptStyleRounded': this.refineHandwriting(true, SmartScriptStyle.Rounded); break;
       case 'scriptCharTighter': this.adjustHandwritingSpacing(0.85); break;
       case 'scriptCharStandard': this.adjustHandwritingSpacing(1); break;
       case 'scriptCharWider': this.adjustHandwritingSpacing(1.20); break;
@@ -7625,11 +7651,11 @@ struct Index {
     this.selectionLineSpacing = this.controller.SelectionLineSpacing;
   }
 
-  private refineHandwriting(selection: boolean): void {
+  private refineHandwriting(selection: boolean, style?: SmartScriptStyle): void {
     this.toolsOpen = false;
     this.mobileParents = [];
     this.mobileSheet = '';
-    this.runHandwritingCommand(selection);
+    this.runHandwritingCommand(selection, undefined, undefined, style);
   }
 
   private clearSmartScriptTask(): void {
@@ -7639,15 +7665,16 @@ struct Index {
     this.smartScriptTask.cancel();
   }
 
-  private runHandwritingCommand(selection: boolean, characters?: number, lines?: number): void {
+  private runHandwritingCommand(selection: boolean, characters?: number, lines?: number, style?: SmartScriptStyle): void {
     const spacing = characters !== undefined || lines !== undefined;
     const unchangedPreset = spacing &&
       (characters === undefined || characters === this.controller.SelectionCharacterSpacing) &&
       (lines === undefined || lines === this.controller.SelectionLineSpacing);
     if (unchangedPreset && this.smartScriptJob === null) return;
-    const job = this.controller.PrepareSmartScriptJob(selection, characters, lines);
+    const job = this.controller.PrepareSmartScriptJob(selection, characters, lines, style);
     if (job === undefined) {
-      const result = spacing ? this.controller.AdjustSelectionSpacingResult(characters, lines) : this.controller.RefineHandwritingResult(selection);
+      const result = spacing ? this.controller.AdjustSelectionSpacingResult(characters, lines) :
+        this.controller.RefineHandwritingResult(selection, style);
       if (!unchangedPreset) this.showSmartScriptResult(result);
       if (spacing) this.refreshSelectionSpacing();
       return;

@@ -11,6 +11,7 @@ import { clampScript, refineScriptGeometry, scriptInkSegmentsTouch } from './Sma
 import { connectedScriptSpacing } from './SmartScriptSpacing';
 import { inferCrossbars } from './SmartScriptCrossbars';
 import type { SmartScriptOptions } from './SmartScriptLayout';
+import { SmartScriptStyle } from './SmartScriptStyle';
 
 export const SMART_SCRIPT_ONLINE_STROKE_POINTS: number = 1024;
 const ONLINE_TOTAL_POINTS: number = 12000;
@@ -129,7 +130,7 @@ function constrainedPoints(entry: RecentHandwriting, intended: InkStroke | undef
   // the original contact segments fixed until the user explicitly runs batch layout.
   const raw = original.Points;
   const refined = connected && intended !== undefined ? refineScriptGeometry(raw.map((p: InkPoint) => new Point2(p.X, p.Y)),
-    original.Attributes.BaseWidth, options.strength, options.straightenStrokes, options.optimizeCjk) : null;
+    original.Attributes.BaseWidth, options.strength, options.straightenStrokes, options.optimizeCjk, undefined, options.style) : null;
   return raw.map((point: InkPoint, index: number) => {
     const p = connected ? refined?.[index] : intended?.Points[index];
     const next = point.clone();
@@ -153,12 +154,12 @@ function strokeWithPoints(original: InkStroke, points: InkPoint[]): InkStroke {
   return replacement;
 }
 
-function displaced(current: InkStroke, points: InkPoint[], threshold: number): boolean {
+function displaced(current: InkStroke, points: InkPoint[], threshold: number, compareWidth: boolean = false): boolean {
   return points.some((point: InkPoint, index: number) => {
     const old = current.Points[index];
     const dx = point.X - old.X;
     const dy = point.Y - old.Y;
-    return dx * dx + dy * dy > threshold;
+    return dx * dx + dy * dy > threshold || (compareWidth && Math.abs(point.Width - old.Width) > 0.002);
   });
 }
 
@@ -193,7 +194,8 @@ export function refineStableSmartScriptOnline(latest: InkStroke, recent: RecentH
     if (next === undefined && (!joining || entry.current === entry.original)) continue;
     const points = constrainedPoints(entry, next, topology.locks[i], options);
     const threshold = entry.current === latest || joining ? 0.04 : 0.36;
-    if (displaced(entry.current, points, threshold)) changes.set(entry.current, strokeWithPoints(entry.original, points));
+    const styledLatest = entry.current === latest && (options.style ?? SmartScriptStyle.Natural) !== SmartScriptStyle.Natural;
+    if (displaced(entry.current, points, threshold, styledLatest)) changes.set(entry.current, strokeWithPoints(entry.original, points));
   }
   return changes;
 }
@@ -407,7 +409,7 @@ export function calculateSmartScriptBatch(original: InkStroke[], options: SmartS
   const baseline: SmartScriptOptions = adjustment === 0 ? options : {
     strength: options.strength, levelBaseline: options.levelBaseline, harmonizeSlant: options.harmonizeSlant,
     harmonizeHeight: options.harmonizeHeight, harmonizeSpacing: options.harmonizeSpacing, characterSpacing: 1,
-    lineSpacing: options.lineSpacing, straightenStrokes: options.straightenStrokes, optimizeCjk: options.optimizeCjk
+    lineSpacing: options.lineSpacing, straightenStrokes: options.straightenStrokes, optimizeCjk: options.optimizeCjk, style: options.style
   };
   const refined = spacingOnly ? null : proposed ?? refineSmartScriptStrokes(original, baseline, canceled);
   if (canceled()) return { strokes: null, refused: true };
@@ -430,7 +432,8 @@ export function calculateSmartScriptBatch(original: InkStroke[], options: SmartS
     return { strokes: translateScriptSpacing(original, eligible, indexes, groups, 1 + adjustment, undefined, true, anchors),
       refused: false };
   }
-  const bounded = Math.abs(options.lineSpacing - 1) <= 0.01;
+  const styled = (options.style ?? SmartScriptStyle.Natural) !== SmartScriptStyle.Natural;
+  const bounded = !styled && Math.abs(options.lineSpacing - 1) <= 0.01;
   const groupSizes = new Map<number, number>();
   for (const group of groups) groupSizes.set(group, (groupSizes.get(group) ?? 0) + 1);
   const movements = new Map<number, GroupMovement>();
@@ -474,7 +477,7 @@ export function calculateSmartScriptBatch(original: InkStroke[], options: SmartS
       point.X += dx;
       point.Y += dy;
     }
-    result[indexes[i]] = displaced(originalStroke, points, 0.04) ? strokeWithPoints(originalStroke, points) : originalStroke;
+    result[indexes[i]] = displaced(originalStroke, points, 0.04, styled) ? strokeWithPoints(originalStroke, points) : originalStroke;
   }
   if (adjustment !== 0) {
     const shaped = indexes.map((index: number) => result[index]);

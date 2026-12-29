@@ -9,6 +9,7 @@ import { collectNearbyScriptStrokes, SCRIPT_BATCH_PATH_LIMIT, SCRIPT_BATCH_POINT
 import { calculateSmartScriptBatch } from './SmartScriptOnline';
 import type { SmartScriptOptions } from './SmartScriptLayout';
 import { isHandwritingStroke } from './SmartScriptEngine';
+import { SmartScriptStyle } from './SmartScriptStyle';
 
 const REQUEST_HEADER = 8;
 const STROKE_HEADER = 7;
@@ -27,7 +28,8 @@ function oneOf(value: number, min: number, max: number): boolean {
 
 function optionsFlags(options: SmartScriptOptions): number {
   return (options.levelBaseline ? 1 : 0) | (options.harmonizeSlant ? 2 : 0) | (options.harmonizeHeight ? 4 : 0) |
-    (options.harmonizeSpacing ? 8 : 0) | (options.straightenStrokes ? 16 : 0) | (options.optimizeCjk ? 32 : 0);
+    (options.harmonizeSpacing ? 8 : 0) | (options.straightenStrokes ? 16 : 0) | (options.optimizeCjk ? 32 : 0) |
+    ((options.style ?? SmartScriptStyle.Natural) << 6);
 }
 
 export function shouldQueueSmartScript(strokes: InkStroke[]): boolean {
@@ -85,14 +87,14 @@ function numbers(buffer: ArrayBuffer, limit: number): Float64Array | null {
 }
 
 function decodeOptions(input: Float64Array): SmartScriptOptions | null {
-  if (!(input[2] >= 0 && input[2] <= 1) || !oneOf(input[3], 0, 63) ||
+  if (!(input[2] >= 0 && input[2] <= 1) || !oneOf(input[3], 0, (SmartScriptStyle.Rounded << 6) | 63) ||
     !(input[4] >= 0.6 && input[4] <= 1.8) || !(input[5] >= 0.8 && input[5] <= 2) ||
     !(input[6] === 0 || (input[6] >= 0.6 && input[6] <= 1.8)) ||
     !(input[7] === 0 || (input[7] >= 0.8 && input[7] <= 2))) return null;
   const flags = input[3];
   return { strength: input[2], levelBaseline: (flags & 1) !== 0, harmonizeSlant: (flags & 2) !== 0,
     harmonizeHeight: (flags & 4) !== 0, harmonizeSpacing: (flags & 8) !== 0, straightenStrokes: (flags & 16) !== 0,
-    optimizeCjk: (flags & 32) !== 0, characterSpacing: input[4], lineSpacing: input[5] };
+    optimizeCjk: (flags & 32) !== 0, characterSpacing: input[4], lineSpacing: input[5], style: (flags >> 6) as SmartScriptStyle };
 }
 
 function decodeStrokes(input: Float64Array, count: number, canceled: () => boolean): InkStroke[] | null {

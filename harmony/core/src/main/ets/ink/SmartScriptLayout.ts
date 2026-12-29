@@ -1,8 +1,11 @@
 // @parity src/InkCanvas.Core/Ink/SmartScriptEngine.cs
-import { Matrix3x2, Point2, createRotationMatrix, createTranslationMatrix } from '../math/Matrix3x2';
-import { clampScript } from './SmartScriptGeometry';
+import { Matrix3x2, Point2, createRotationMatrix, createTranslationMatrix, multiplyMatrix } from '../math/Matrix3x2';
+import { SmartScriptStyle, scriptStyleProfile } from './SmartScriptStyle';
+import { clampScript, cumulativeScriptLengths } from './SmartScriptGeometry';
+import type { SmartScriptStyleProfile } from './SmartScriptStyle';
 import { ScriptAlphabet, ScriptGlyph, ScriptLine, analyzeLatinZones, prepareScriptLine, scriptCjkCenter,
-  scriptMedian, transformScriptGlyph, updateScriptLineBounds } from './SmartScriptClusters';
+  ScriptStroke, scriptMedian, transformScriptGlyph, transformScriptStroke, updateGlyphMetrics,
+  updateScriptLineBounds } from './SmartScriptClusters';
 
 export interface SmartScriptOptions {
   strength: number;
@@ -14,6 +17,7 @@ export interface SmartScriptOptions {
   lineSpacing: number;
   straightenStrokes: boolean;
   optimizeCjk: boolean;
+  style?: SmartScriptStyle;
 }
 
 const MAX_BASELINE_ANGLE: number = Math.PI / 12;
@@ -110,7 +114,7 @@ function clusterSlant(glyph: ScriptGlyph): WeightedAngle | null {
   return weight < 6 ? null : { angle: weightedMedian(angles), weight: weight };
 }
 
-function harmonizeSlant(line: ScriptLine, strength: number): void {
+function harmonizeSlant(line: ScriptLine, strength: number, styleSlant: number | null): void {
   const measured: Map<ScriptGlyph, WeightedAngle> = new Map<ScriptGlyph, WeightedAngle>();
   const angles: WeightedAngle[] = [];
   for (const glyph of line.body) {
@@ -138,7 +142,8 @@ function harmonizeSlant(line: ScriptLine, strength: number): void {
       const slant = measured.get(line.body[i]);
       if (slant !== undefined) word.push(slant);
     }
-    const target = word.length >= 2 ? weightedMedian(word) * 0.65 + global * 0.35 : global;
+    const wordSlant = word.length >= 2 ? weightedMedian(word) : global;
+    const target = styleSlant === null ? wordSlant * 0.65 + global * 0.35 : styleSlant * 0.62 + wordSlant * 0.38;
     for (let i = start; i < end; i++) {
       const glyph = line.body[i];
       const slant = measured.get(glyph);
@@ -154,7 +159,7 @@ function harmonizeSlant(line: ScriptLine, strength: number): void {
   }
 }
 
-function harmonizeVertical(line: ScriptLine, options: SmartScriptOptions): void {
+function harmonizeVertical(line: ScriptLine, options: SmartScriptOptions, profile: SmartScriptStyleProfile): void {
   let anchors = line.body.filter((glyph: ScriptGlyph) => glyph.cjk && !glyph.flat).map(scriptCjkCenter);
   if (anchors.length === 0) anchors = line.body.filter((glyph: ScriptGlyph) => !glyph.flat)
     .map((glyph: ScriptGlyph) => line.cjk ? scriptCjkCenter(glyph) : glyph.baseline);
@@ -190,18 +195,101 @@ function harmonizeVertical(line: ScriptLine, options: SmartScriptOptions): void 
       if (options.harmonizeHeight && !protectedHeight && comparable >= 3 && size > 4) {
         const ratio = size / referenceHeight;
         if (ratio < (glyph.cjk ? 0.75 : 0.72) || ratio > (glyph.cjk ? 1.25 : 1.30)) {
-          const desired = clampScript(Math.pow(1 / ratio, 0.5 * options.strength), 0.82, 1.22);
+          const desired = clampScript(Math.pow(1 / ratio, profile.heightGain * options.strength), 0.82, 1.22);
           if (Math.abs(desired - 1) > 0.03) scale = desired;
         }
       }
       if (glyph.cjk) pivotY = scriptCjkCenter(glyph);
       const delta = glyph.cjk ? cjkCenter - pivotY : glyph.descender ? latinBaseline - line.xHeight - glyph.bounds.Top : latinBaseline - pivotY;
-      if (options.levelBaseline && Math.abs(delta) > 0.5 && Math.abs(delta) <= line.cell * 0.65) dy = delta * 0.65 * options.strength;
+      if (options.levelBaseline && Math.abs(delta) > 0.5 && Math.abs(delta) <= line.cell * 0.65) {
+        dy = delta * profile.baselineGain * options.strength;
+      }
     }
     if (dy !== 0 || scale !== 1) {
       transformScriptGlyph(glyph, new Matrix3x2(scale, 0, 0, scale,
         glyph.bounds.centerX() * (1 - scale), pivotY * (1 - scale) + dy));
     }
+  }
+}
+
+function strokeArc(stroke: ScriptStroke): number {
+  const lengths = cumulativeScriptLengths(stroke.positions);
+  return lengths[lengths.length - 1];
+}
+
+function balanceRadicals(glyph: ScriptGlyph, cell: number, scale: number): void {
+  const middle = glyph.bounds.centerX();
+  const left = glyph.strokes.filter((stroke: ScriptStroke) => stroke.bounds.centerX() < middle);
+  const right = glyph.strokes.filter((stroke: ScriptStroke) => stroke.bounds.centerX() >= middle);
+  if (left.length === 0 || right.length === 0 ||
+    Math.max(...left.map((stroke: ScriptStroke) => stroke.bounds.Right)) >
+    Math.min(...right.map((stroke: ScriptStroke) => stroke.bounds.Left)) + cell * 0.08) return;
+  const leftY = (Math.min(...left.map((stroke: ScriptStroke) => stroke.bounds.Top)) +
+    Math.max(...left.map((stroke: ScriptStroke) => stroke.bounds.Bottom))) * 0.5;
+  const rightY = (Math.min(...right.map((stroke: ScriptStroke) => stroke.bounds.Top)) +
+    Math.max(...right.map((stroke: ScriptStroke) => stroke.bounds.Bottom))) * 0.5;
+  const shift = clampScript((rightY - leftY) * 0.5 * scale, -cell * 0.14, cell * 0.14);
+  if (Math.abs(shift) < 0.4) return;
+  const leftMatrix = createTranslationMatrix(0, shift);
+  const rightMatrix = createTranslationMatrix(0, -shift);
+  for (const stroke of left) transformScriptStroke(stroke, leftMatrix);
+  for (const stroke of right) transformScriptStroke(stroke, rightMatrix);
+  updateGlyphMetrics(glyph);
+}
+
+function beautifyStructure(glyph: ScriptGlyph, cell: number, options: SmartScriptOptions, profile: SmartScriptStyleProfile): void {
+  if (!glyph.cjk || cell < 8) return;
+  const strength = options.strength;
+  if (profile.parallelAlign > 0 && options.straightenStrokes && !profile.roundCorners) {
+    const maxTilt = 14 * Math.PI / 180;
+    const maxRotate = 10 * Math.PI / 180;
+    for (const stroke of glyph.strokes) {
+      if (stroke.micro || stroke.positions.length < 2) continue;
+      const a = stroke.positions[0];
+      const b = stroke.positions[stroke.positions.length - 1];
+      const dx = b.X - a.X;
+      const dy = b.Y - a.Y;
+      const chord = Math.sqrt(dx * dx + dy * dy);
+      if (chord < cell * 0.22 || chord / strokeArc(stroke) < 0.90) continue;
+      const angle = Math.atan2(dy, dx);
+      let target: number;
+      if (dx > 0 && Math.abs(angle) <= maxTilt) target = profile.horizontalLift;
+      else if (Math.abs(Math.abs(angle) - Math.PI * 0.5) <= maxTilt) target = Math.sign(angle) * Math.PI * 0.5;
+      else continue;
+      const rotate = clampScript((target - angle) * profile.parallelAlign * strength, -maxRotate, maxRotate);
+      if (Math.abs(rotate) >= 0.008) {
+        const x = (a.X + b.X) * 0.5;
+        const y = (a.Y + b.Y) * 0.5;
+        transformScriptStroke(stroke, multiplyMatrix(multiplyMatrix(createTranslationMatrix(-x, -y),
+          createRotationMatrix(rotate)), createTranslationMatrix(x, y)));
+      }
+    }
+    updateGlyphMetrics(glyph);
+  }
+  if (profile.radicalBalance > 0 && glyph.strokes.length >= 2) balanceRadicals(glyph, cell, profile.radicalBalance * strength);
+  if (profile.tightenCenter > 0 && glyph.strokes.length >= 3) {
+    const x = glyph.bounds.centerX();
+    const y = scriptCjkCenter(glyph);
+    const pull = profile.tightenCenter * strength;
+    for (const stroke of glyph.strokes) {
+      if (stroke.micro || strokeArc(stroke) >= cell * 0.55) continue;
+      const dx = (x - stroke.bounds.centerX()) * pull;
+      const dy = (y - stroke.bounds.centerY()) * pull;
+      if (dx * dx + dy * dy >= 0.09) transformScriptStroke(stroke, createTranslationMatrix(dx, dy));
+    }
+    updateGlyphMetrics(glyph);
+  }
+  const width = glyph.bounds.width();
+  const height = glyph.bounds.height();
+  if (profile.squareAspect <= 0 || glyph.flat || glyph.narrowVertical || width <= 4 || height <= 4) return;
+  const aspect = width / height;
+  if (aspect >= 0.72 && aspect <= 1.24) return;
+  const ratio = Math.sqrt(clampScript(aspect, 0.82, 1.14) / aspect);
+  const blend = profile.squareAspect * strength;
+  const sx = 1 + (clampScript(ratio, 0.86, 1.16) - 1) * blend;
+  const sy = 1 + (clampScript(1 / ratio, 0.86, 1.16) - 1) * blend;
+  if (Math.abs(sx - 1) > 0.015 || Math.abs(sy - 1) > 0.015) {
+    transformScriptGlyph(glyph, new Matrix3x2(sx, 0, 0, sy, glyph.bounds.centerX() * (1 - sx), scriptCjkCenter(glyph) * (1 - sy)));
   }
 }
 
@@ -330,12 +418,18 @@ export function harmonizeScriptLine(line: ScriptLine, options: SmartScriptOption
       }
     }
   }
+  const profile = scriptStyleProfile(options.style ?? SmartScriptStyle.Natural);
+  if (profile.customWidth) {
+    for (const glyph of line.body) beautifyStructure(glyph, line.cell, options, profile);
+    updateScriptLineBounds(line);
+  }
   analyzeLatinZones(line);
   if (options.levelBaseline) levelLine(line, options.strength);
-  if (options.harmonizeSlant) harmonizeSlant(line, options.strength);
-  harmonizeVertical(line, options);
-  const explicit = Math.abs(options.characterSpacing - 1) > 0.01;
-  if (options.harmonizeSpacing || explicit) spaceGlyphs(line, options.characterSpacing,
+  if (options.harmonizeSlant) harmonizeSlant(line, options.strength, profile.latinSlant);
+  harmonizeVertical(line, options, profile);
+  const spacing = clampScript(options.characterSpacing * profile.spacing, 0.6, 1.8);
+  const explicit = Math.abs(spacing - 1) > 0.01;
+  if (options.harmonizeSpacing || explicit) spaceGlyphs(line, spacing,
     options.harmonizeSpacing ? 0.60 * options.strength : 0, Math.max(0.82, options.strength), false);
   updateScriptLineBounds(line);
 }

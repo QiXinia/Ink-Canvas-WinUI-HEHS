@@ -212,7 +212,7 @@ function mayMergeRadicals(a: ScriptGlyph, b: ScriptGlyph, cell: number): boolean
   return (minHeight > 0 && overlap >= 0.35 * minHeight) || Math.abs(a.bounds.centerY() - b.bounds.centerY()) <= 0.35 * cell;
 }
 
-function updateGlyphMetrics(glyph: ScriptGlyph): void {
+export function updateGlyphMetrics(glyph: ScriptGlyph): void {
   let bounds = Rect.empty();
   const ys: number[] = [];
   let weightedY = 0;
@@ -418,11 +418,13 @@ function isDescender(glyph: ScriptGlyph, baseline: number, height: number): bool
     glyph.bounds.Top >= baseline - 1.25 * height;
 }
 
+export function transformScriptStroke(stroke: ScriptStroke, matrix: Matrix3x2): void {
+  stroke.positions = stroke.positions.map((p: Point2) => transformPointByMatrix(matrix, p.X, p.Y));
+  stroke.bounds = scriptBounds(stroke.positions, stroke.source.Attributes.BaseWidth);
+  stroke.changed = true;
+}
+
 export function transformScriptGlyph(glyph: ScriptGlyph, matrix: Matrix3x2): void {
-  for (const stroke of glyph.strokes) {
-    stroke.positions = stroke.positions.map((p: Point2) => transformPointByMatrix(matrix, p.X, p.Y));
-    stroke.bounds = scriptBounds(stroke.positions, stroke.source.Attributes.BaseWidth);
-    stroke.changed = true;
-  }
+  for (const stroke of glyph.strokes) transformScriptStroke(stroke, matrix);
   updateGlyphMetrics(glyph);
 }

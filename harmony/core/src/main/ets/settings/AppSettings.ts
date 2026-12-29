@@ -53,6 +53,7 @@ export interface CanvasSettings {
   pressureMinimum?: number | null;
   pressureMaximum?: number | null;
   smartScript?: number;
+  smartScriptStyle?: number;
   readerSmartScript?: boolean;
   selectionMode?: number;
   requireFullRegionSelection?: boolean;
@@ -340,6 +341,7 @@ export function createDefaultSettings(): AppSettings {
       strokePathMode: 0,
       pressureCurve: 0,
       smartScript: 0,
+      smartScriptStyle: 0,
       readerSmartScript: false,
       selectionMode: 0,
       requireFullRegionSelection: true,

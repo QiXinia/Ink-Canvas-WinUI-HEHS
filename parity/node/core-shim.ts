@@ -68,6 +68,7 @@ export { pdfHighlight, pdfSearchIndex } from '../../harmony/core/src/main/ets/pd
 export { decodePdfInkSummary, encodePdfInk, encodePdfInkCooperatively } from '../../harmony/core/src/main/ets/pdf/PdfInkCodec';
 export { SmartScriptMode, smartScriptOptions, isHandwritingStroke, isRawSmartScriptInk, refineSmartScriptOnline,
   refineSmartScriptStrokes, adjustSmartScriptSpacing } from '../../harmony/core/src/main/ets/ink/SmartScriptEngine.ts';
+export { SmartScriptStyle } from '../../harmony/core/src/main/ets/ink/SmartScriptStyle.ts';
 export { SMART_SCRIPT_ONLINE_STROKE_POINTS, refineStableSmartScriptBatch, calculateSmartScriptBatch,
   refineStableSmartScriptOnline } from '../../harmony/core/src/main/ets/ink/SmartScriptOnline.ts';
 export { makeSmartScriptRequest, computeSmartScriptRequest, readSmartScriptResult, shouldQueueSmartScript } from

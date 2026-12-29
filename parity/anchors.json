@@ -574,6 +574,10 @@
       "csharp": "src/InkCanvas.Core/Ink/SmartScriptEngine.cs"
     },
     {
+      "arkts": "harmony/core/src/main/ets/ink/SmartScriptStyle.ts",
+      "csharp": "src/InkCanvas.Core/Ink/SmartScriptEngine.cs"
+    },
+    {
       "arkts": "harmony/core/src/main/ets/ink/SmartScriptClusters.ts",
       "csharp": "src/InkCanvas.Core/Ink/SmartScriptEngine.cs"
     },

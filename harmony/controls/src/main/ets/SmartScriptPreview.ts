@@ -1,4 +1,4 @@
-import { InkColor, InkStroke, Rect, SmartScriptMode, StrokeAttributes, TaperKind, refineStableSmartScriptBatch,
+import { InkColor, InkStroke, Rect, SmartScriptMode, SmartScriptStyle, StrokeAttributes, TaperKind, refineStableSmartScriptBatch,
   smartScriptOptions } from '@inkcanvas/core';
 import { HANDWRITING_PREVIEW_HEIGHT, HANDWRITING_PREVIEW_WIDTH } from './HandwritingSample';
 
@@ -9,6 +9,7 @@ export interface SmartScriptPreviewOptions {
   straighten: boolean;
   align: boolean;
   optimizeCjk: boolean;
+  style?: SmartScriptStyle;
 }
 
 export interface SmartScriptPreviewData {
@@ -52,10 +53,10 @@ export class SmartScriptPreviewModel {
 
   evaluate(options: SmartScriptPreviewOptions): SmartScriptPreviewData {
     const profile = options.mode === SmartScriptMode.Off ? 'off' :
-      `${options.mode}|${options.characterSpacing}|${options.lineSpacing}|${options.straighten}|${options.align}|${options.optimizeCjk}`;
+      `${options.mode}|${options.style}|${options.characterSpacing}|${options.lineSpacing}|${options.straighten}|${options.align}|${options.optimizeCjk}`;
     if (this.previous !== null && this.profile === profile) return this.previous;
     const script = smartScriptOptions(options.mode, options.characterSpacing, options.lineSpacing, options.straighten,
-      options.align, options.optimizeCjk);
+      options.align, options.optimizeCjk, options.style);
     const refined = (options.mode === SmartScriptMode.Off ? null : refineStableSmartScriptBatch(this.original, script)) ?? this.original;
     let refinedBounds = this.originalBounds;
     if (refined !== this.original) {
