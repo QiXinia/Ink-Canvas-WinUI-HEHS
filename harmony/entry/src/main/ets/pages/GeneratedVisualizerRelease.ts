@@ -2,6 +2,7 @@
 export class VisualizerRelease {
   static readonly path: string = "plugins/visualizer-1.2.1.icplugin";
   static readonly url: string = "https://inkcanvas.chemwiki.xyz/plugins/visualizer-1.2.1.icplugin";
+  static readonly mirrorUrl: string = "https://qixinia.github.io/Ink-Canvas-WinUI-HEHS/site/plugins/visualizer-1.2.1.icplugin";
   static readonly sha256: string = "e3080da9d6d9d02ba3b1d9eea2cbe35ecd1f77fdb7215a17cb943c16ec81f5b4";
   static readonly size: number = 568;
   static readonly version: string = "1.2.1";

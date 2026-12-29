@@ -30,6 +30,7 @@ test('The camera plugin contains only native actions and matches both pinned mob
   for (const [, source] of files) {
     assert.ok(source.includes(digest));
     assert.ok(source.includes('https://inkcanvas.chemwiki.xyz/' + path));
+    assert.ok(source.includes('https://qixinia.github.io/Ink-Canvas-WinUI-HEHS/site/' + path));
     assert.ok(source.includes('= ' + bytes.length));
   }
   for (const edit of [
