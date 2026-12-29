@@ -45,6 +45,7 @@
     <None Include="..\..\shared\mobile\board-pdf-layers.json" Link="Shared\board-pdf-layers.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\shared\mobile\selection-regions.json" Link="Shared\selection-regions.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\shared\mobile\eraser-speed.json" Link="Shared\eraser-speed.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\shared\mobile\held-shapes.json" Link="Shared\held-shapes.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\shared\mobile\handwriting-preview.json" Link="Shared\handwriting-preview.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
