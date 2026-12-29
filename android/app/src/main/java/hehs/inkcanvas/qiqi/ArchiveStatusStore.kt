@@ -33,7 +33,8 @@ internal class ArchiveStatusStore(private val files: File) {
             val (title, bytes) = entry(result)
             val safeTitle = title.filterNot { it.isISOControl() || it in '\u202a'..'\u202e' || it in '\u2066'..'\u2069' }
                 .take(240)
-            it.copy(success = ArchiveSuccess(System.currentTimeMillis(), snapshot.pageCount, bytes, safeTitle))
+            val pages = snapshot.document.main.pages.size + (snapshot.document.side?.pages?.size ?: 0)
+            it.copy(success = ArchiveSuccess(System.currentTimeMillis(), pages, bytes, safeTitle))
         }
         return result
     }

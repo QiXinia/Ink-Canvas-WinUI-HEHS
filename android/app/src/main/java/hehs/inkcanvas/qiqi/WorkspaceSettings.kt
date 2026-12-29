@@ -173,6 +173,22 @@ internal fun BoardMenus.settingsRows(state: SettingsState, reopen: () -> Unit) =
     link(ARCHIVE, "controls.boardLibrary.historySnapshots", "History") { files.library.open(true) }
     link(ARCHIVE, "modules.infinite.command.saveAs", "Save") { files.export(OutputKind.BOARD) }
     link(ARCHIVE, "settings.archive.state.title", "History") { archiveStatus(reopen) }
+    val automatic = "settings.archive.section.boardAutoSave"
+    fun autoToggle(key: String, preference: String, default: Boolean) {
+        row(ARCHIVE, key, group = automatic) {
+            toggle(tr(key), prefs.getBoolean(preference, default)) { prefs.edit().putBoolean(preference, it).apply() }
+        }
+    }
+    autoToggle("settings.archive.autoSave.title", AutomaticArchivePolicy.PERIODIC, false)
+    autoToggle("settings.archive.saveOnExit.title", AutomaticArchivePolicy.ON_EXIT, false)
+    row(ARCHIVE, "settings.archive.interval.title", group = automatic) {
+        slider(tr("settings.archive.interval.title"), AutomaticArchivePolicy.read(prefs).minutes,
+            AutomaticArchivePolicy.MINUTES_RANGE) { prefs.edit().putInt(AutomaticArchivePolicy.MINUTES, it).apply() }
+    }
+    autoToggle("settings.archive.onlyChanged.title", AutomaticArchivePolicy.ONLY_CHANGED, true)
+    autoToggle("settings.archive.skipEmpty.title", AutomaticArchivePolicy.SKIP_EMPTY, true)
+    link(ARCHIVE, "settings.archive.mobileList.title", "Folder", group = automatic) { automaticArchiveList(reopen) }
+    link(ARCHIVE, "settings.archive.mobileRetention.title", "Delete", group = automatic) { automaticArchiveRetention(reopen) }
 
     link(STORAGE, "app.module.library", "Library") { files.library.open() }
     link(STORAGE, "settings.storage.refresh.title", "Folder") { storageUsage(reopen) }

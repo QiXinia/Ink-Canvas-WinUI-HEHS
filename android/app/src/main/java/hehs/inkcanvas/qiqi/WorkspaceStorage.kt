@@ -11,7 +11,8 @@ import java.nio.file.SimpleFileVisitor
 import java.nio.file.attribute.BasicFileAttributes
 
 internal data class LocalStorageUsage(val books: List<LocalBoard>, val checkpoints: List<LocalBoard>,
-                                      val recoveryBytes: Long, val settingsBytes: Long, val shares: ShareCopies)
+                                      val recoveryBytes: Long, val settingsBytes: Long, val shares: ShareCopies,
+                                      val automatic: List<AutomaticBoard>)
 
 internal fun localStorageUsage(files: File, noBackup: File, cache: File, preferences: File): LocalStorageUsage {
     val library = LocalBoardStore(files)
@@ -21,6 +22,7 @@ internal fun localStorageUsage(files: File, noBackup: File, cache: File, prefere
         drafts.sumOf { storedBytes(File(files, it)) } + storedBytes(File(noBackup, "reader-ink")),
         storedBytes(preferences) + storedBytes(File(files, "board-archive-status.properties")),
         ExchangeCopies(cache).inspect(),
+        AutomaticBoardStore(files).list(),
     )
 }
 

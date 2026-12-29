@@ -9,10 +9,29 @@ import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.text.Normalizer
 import java.util.UUID
+import java.util.concurrent.CancellationException
 
 internal data class LocalBoard(
     val name: String, val modified: Long, val bytes: Long, val checkpoint: Boolean
 )
+
+internal fun writePrivateBoard(snapshot: BoardSnapshot, file: File, mayPublish: () -> Boolean = { true }) {
+    val temp = File.createTempFile("writing-", ".tmp", file.parentFile)
+    try {
+        temp.outputStream().use { output ->
+            val buffered = output.buffered(64 * 1024)
+            snapshot.save(buffered)
+            buffered.flush()
+            output.fd.sync()
+        }
+        if (Thread.currentThread().isInterrupted) throw InterruptedException()
+        if (!mayPublish()) throw CancellationException()
+        Files.move(temp.toPath(), file.toPath())
+    } finally {
+        // Only our incomplete temporary file can exist here. A published board is never overwritten.
+        temp.delete()
+    }
+}
 
 /** Private ICINK files follow HarmonyOS board-library and board-history naming conventions. */
 internal class LocalBoardStore(private val files: File, val decode: (InputStream) -> BoardSnapshot = BoardSnapshot::load) {
@@ -60,21 +79,8 @@ internal class LocalBoardStore(private val files: File, val decode: (InputStream
     }
 
     private fun save(snapshot: BoardSnapshot, file: File, history: Boolean): LocalBoard {
-        val temp = File.createTempFile("writing-", ".tmp", file.parentFile)
-        try {
-            temp.outputStream().use { output ->
-                val buffered = output.buffered(64 * 1024)
-                snapshot.save(buffered)
-                buffered.flush()
-                output.fd.sync()
-            }
-            if (Thread.currentThread().isInterrupted) throw InterruptedException()
-            Files.move(temp.toPath(), file.toPath())
-            return entry(file, history)
-        } finally {
-            // Only our incomplete temporary file can exist here. A published board is never overwritten.
-            temp.delete()
-        }
+        writePrivateBoard(snapshot, file)
+        return entry(file, history)
     }
 
     fun saveCopy(title: String, snapshot: BoardSnapshot) = synchronized(writes) {

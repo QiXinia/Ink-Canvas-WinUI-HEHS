@@ -21,6 +21,7 @@ import android.os.ResultReceiver
 import android.provider.MediaStore
 import android.view.Gravity
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.ProgressBar
@@ -80,6 +81,9 @@ internal open class MainActivity : Activity(), FeatureHost {
     private var closed = false
     private var systemReady = false
     private val draft = DraftStore(this)
+    internal val boardArchive by lazy {
+        BoardAutoArchive(this) { systemReady && !closed && !working && !capturing && hasWindowFocus() }
+    }
     private val screenCapture = InkCastScreenCapture(this, ::askScreenConsent, { str(it) })
     internal val hasUnsavedBoard get() = board.dirty || draft.recovered
 
@@ -137,6 +141,7 @@ internal open class MainActivity : Activity(), FeatureHost {
             chrome.refresh()
             navigator.refresh()
             if (systemReady) draft.schedule()
+            boardArchive.boardChanged()
         }
         if (Build.VERSION.SDK_INT >= 33) {
             onBackInvokedDispatcher.registerOnBackInvokedCallback(
@@ -668,6 +673,7 @@ internal open class MainActivity : Activity(), FeatureHost {
 
     internal fun exitWorkspace() {
         val exit = { savedOrReplaced(); finish() }
+        if (systemReady && boardArchive.requestExit(exit)) return
         if (!hasUnsavedBoard && preferences.getBoolean("confirmExit", false)) {
             confirm(str("app.shell.exitConfirm"), str("board.more.exit"), exit)
         } else replaceDocument(exit)
@@ -691,6 +697,11 @@ internal open class MainActivity : Activity(), FeatureHost {
 
     @Deprecated("Pre-Android 13 keyboard and system back handling")
     override fun onBackPressed() = back()
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        boardArchive.touch(event)
+        return super.dispatchTouchEvent(event)
+    }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         if (working) return true
@@ -734,6 +745,7 @@ internal open class MainActivity : Activity(), FeatureHost {
     override fun onResume() {
         super.onResume()
         foreground = true
+        boardArchive.resume()
         screenCapture.resume()
         viewport.post {
             if (foreground && !closed) {
@@ -745,6 +757,7 @@ internal open class MainActivity : Activity(), FeatureHost {
 
     override fun onPause() {
         foreground = false
+        boardArchive.pause()
         screenCapture.pause()
         if (systemReady && !isFinishing) draft.flush()
         files.pause()
@@ -760,6 +773,7 @@ internal open class MainActivity : Activity(), FeatureHost {
 
     override fun onDestroy() {
         closed = true
+        boardArchive.pause()
         pendingDocument = null
         activeSheet?.dismiss()
         board.onChanged = null
