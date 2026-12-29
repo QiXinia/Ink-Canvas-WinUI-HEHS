@@ -77,6 +77,7 @@ internal fun BoardMenus.settingsRows(state: SettingsState, reopen: () -> Unit) =
     link(CANVAS, "board.more.canvasPaper", "BackgroundToggle") { canvasMenu(reopen) }
     link(CANVAS, "app.module.inkLayers", "MapLayers") { layerMenu(reopen) }
     addAll(shapeSettingsRows())
+    addAll(palmSettingsRows(reopen))
 
     row(TOUCH, "app.shell.fingerMode", "gesture.fingerMode", tr("board.more.oneFingerPan")) {
         section(tr("app.shell.fingerMode"))

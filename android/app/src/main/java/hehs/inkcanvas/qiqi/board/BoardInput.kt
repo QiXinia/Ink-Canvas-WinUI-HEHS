@@ -8,6 +8,7 @@ import android.graphics.Path
 import android.os.Build
 import android.os.SystemClock
 import android.view.MotionEvent
+import android.view.View
 import android.view.ViewConfiguration
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -55,9 +56,13 @@ internal fun MotionEvent.inkSample(index: Int, history: Int, position: Vec, styl
 internal class BoardInput(
     private val board: InkBoard,
     private val editor: BoardEngine,
-    private val renderer: BoardRenderer
+    private val renderer: BoardRenderer,
+    private val contactAt: (MotionEvent, View, Int, Int) -> TouchContact? = MotionEvent::touchContact,
 ) {
-    private enum class Mode { IDLE, PEN, SHAPE, ERASE, ERASE_LASSO, MOVE, SCALE, ROTATE, BOX, LASSO, PAN, PINCH, RESIZE, LASER }
+    private enum class Mode {
+        IDLE, PEN, SHAPE, ERASE, ERASE_LASSO, MOVE, SCALE, ROTATE, BOX, LASSO, PAN, PINCH, RESIZE, LASER,
+        PALM_CANDIDATE, PALM_ERASE, CONTACT_REJECTED,
+    }
     private enum class Handle(val x: Float, val y: Float) {
         TOP_LEFT(0f, 0f), TOP(.5f, 0f), TOP_RIGHT(1f, 0f), RIGHT(1f, .5f),
         BOTTOM_RIGHT(1f, 1f), BOTTOM(.5f, 1f), BOTTOM_LEFT(0f, 1f), LEFT(0f, .5f);
@@ -125,7 +130,11 @@ internal class BoardInput(
     private var delta = Affine.IDENTITY
     private var erasing: BoardPage? = null
     private var eraserMotion: AreaEraserMotion? = null
-    private val eraserRadiusPx get() = (eraserMotion?.radius ?: (board.eraserWidth * .5f)) * dp
+    private data class PalmStroke(val page: BoardPage, val screen: Affine, val calibration: PalmCalibration,
+                                  val candidate: PalmEraseCandidate, var radius: Float = 0f)
+    private var palmStroke: PalmStroke? = null
+    private val eraserRadiusPx get() = (palmStroke?.radius?.takeIf { mode == Mode.PALM_ERASE }
+        ?: eraserMotion?.radius ?: (board.eraserWidth * .5f)) * dp
     private val lasso = ArrayList<Vec>()
     private data class LassoEraseStart(val page: BoardPage, val screen: Affine)
     private var lassoEraseStart: LassoEraseStart? = null
@@ -155,10 +164,14 @@ internal class BoardInput(
     /** Back dismisses an unfinished stroke or navigation gesture before leaving the board. */
     fun cancelGestureForBack(): Boolean {
         if (!active && shapeDraft == null) return false
+        abortGesture()
+        return true
+    }
+
+    private fun abortGesture() {
         val restore = mode == Mode.PAN || mode == Mode.PINCH
         cancel()
         if (restore) editor.setView(startView)
-        return true
     }
 
     fun cancelSelectionGesture(): Boolean {
@@ -181,6 +194,7 @@ internal class BoardInput(
         brush = null
         erasing = null
         eraserMotion = null
+        palmStroke = null
         delta = Affine.IDENTITY
         lasso.clear()
         lassoEraseStart = null
@@ -192,11 +206,7 @@ internal class BoardInput(
         val index = event.actionIndex
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> begin(event, index)
-            MotionEvent.ACTION_POINTER_DOWN -> {
-                if (mode == Mode.ERASE_LASSO && (stylus || event.pen(index))) cancel()
-                else if (!stylus && event.pen(index)) begin(event, index)
-                else if (!stylus && secondary < 0 && primary >= 0) pinchStart(event, index)
-            }
+            MotionEvent.ACTION_POINTER_DOWN -> additionalPointer(event, index)
             MotionEvent.ACTION_MOVE -> {
                 if (secondary >= 0) pinchMove(event)
                 else {
@@ -207,13 +217,13 @@ internal class BoardInput(
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
                 val pointer = event.getPointerId(index)
                 if (pointer != primary && pointer != secondary) return true
-                if (Build.VERSION.SDK_INT >= 33 && event.flags and MotionEvent.FLAG_CANCELED != 0) cancel()
+                if (Build.VERSION.SDK_INT >= 33 && event.flags and MotionEvent.FLAG_CANCELED != 0) abortGesture()
                 else {
                     if (secondary >= 0) pinchMove(event) else move(event, index, event.historySize)
                     finish(event, index)
                 }
             }
-            MotionEvent.ACTION_CANCEL -> cancel()
+            MotionEvent.ACTION_CANCEL -> abortGesture()
             else -> return false
         }
         board.postInvalidateOnAnimation()
@@ -221,6 +231,31 @@ internal class BoardInput(
     }
 
     private fun MotionEvent.position(i: Int) = Vec(getX(i), getY(i))
+
+    private fun additionalPointer(event: MotionEvent, index: Int) {
+        val incomingPen = event.pen(index)
+        if (mode == Mode.ERASE_LASSO && (stylus || incomingPen)) {
+            abortGesture()
+            return
+        }
+        if (incomingPen) {
+            if (!stylus && board.palmOptions.penPriority && primary >= 0) {
+                abortGesture()
+                begin(event, index)
+            }
+            return
+        }
+        if (stylus || primary < 0 || mode == Mode.CONTACT_REJECTED) return
+        if (palmStroke != null) {
+            abortGesture()
+            return
+        }
+        val options = board.palmOptions
+        val calibration = options.calibration
+        if (options.mode != BoardPalmMode.OFF && calibration != null &&
+            calibration.isPalm(contactAt(event, board, index, event.historySize))) return
+        if (secondary < 0) pinchStart(event, index)
+    }
 
     private fun begin(event: MotionEvent, index: Int) {
         val displayed = visibleSelection?.takeIf { it.ids == editor.selection && it.transform == screen }?.outline
@@ -241,6 +276,7 @@ internal class BoardInput(
         last = from
         startedAt = event.eventTime
         startView = editor.page.view
+        if (!stylus && startPalm(event, index)) return
         val temporaryEraser = event.getToolType(index) == MotionEvent.TOOL_TYPE_ERASER ||
             stylus && event.buttonState and MotionEvent.BUTTON_STYLUS_PRIMARY != 0
         tool = when {
@@ -289,6 +325,21 @@ internal class BoardInput(
                 }
             }
         }
+    }
+
+    private fun startPalm(event: MotionEvent, index: Int): Boolean {
+        val options = board.palmOptions
+        val calibration = options.calibration ?: return false
+        if (options.mode == BoardPalmMode.OFF || !calibration.isPalm(contactAt(event, board, index, event.historySize))) return false
+        val writing = when (board.tool) {
+            InkTool.PEN, InkTool.PENCIL, InkTool.HIGHLIGHTER, InkTool.INK_WASH -> true
+            else -> false
+        }
+        if (options.mode == BoardPalmMode.CALIBRATED_ERASE && writing) {
+            palmStroke = PalmStroke(editor.page, screen, calibration, PalmEraseCandidate(calibration, origin, startedAt, dp))
+            mode = Mode.PALM_CANDIDATE
+        } else mode = Mode.CONTACT_REJECTED
+        return true
     }
 
     private fun selectStart(displayed: FrameOutline?) {
@@ -357,6 +408,7 @@ internal class BoardInput(
                     else event.getHistoricalEventTime(history))
                 if (distance > .01f) erase(point)
             }
+            Mode.PALM_CANDIDATE, Mode.PALM_ERASE -> if (!movePalm(event, index, history, pixel, point)) return
             Mode.PAN -> editor.setView(startView.then(Affine.translate((pixel - origin) * (1f / board.fit.scale))))
             Mode.MOVE -> if (pixel.distance(origin) > 2f * dp) delta = Affine.translate(point - from)
             Mode.SCALE -> {
@@ -397,9 +449,32 @@ internal class BoardInput(
         lasso += point
     }
 
+    private fun movePalm(event: MotionEvent, index: Int, history: Int, pixel: Vec, point: Vec): Boolean {
+        if (event.actionMasked != MotionEvent.ACTION_MOVE) return false
+        val stroke = palmStroke ?: return false
+        val contact = contactAt(event, board, index, history)
+        if (stroke.page !== editor.page || stroke.screen != screen || !stroke.calibration.isPalm(contact)) {
+            erasing = null
+            palmStroke = null
+            mode = Mode.CONTACT_REJECTED
+            return false
+        }
+        if (mode == Mode.PALM_CANDIDATE) {
+            val time = if (history == event.historySize) event.eventTime else event.getHistoricalEventTime(history)
+            if (!stroke.candidate.confirm(contact, pixel, time)) return false
+            stroke.radius = ((contact?.size ?: return false) * .4f).coerceIn(5f, 100f)
+            last = point
+            mode = Mode.PALM_ERASE
+            board.onDrawingStarted?.invoke()
+        }
+        erase(point)
+        return true
+    }
+
     private fun erase(point: Vec) {
         val radius = eraserRadiusPx / screen.scale
-        erasing = editor.erase(erasing ?: editor.page, EraserSweep(last, point, radius), board.eraseWholeStroke)
+        erasing = editor.erase(erasing ?: editor.page, EraserSweep(last, point, radius),
+            mode != Mode.PALM_ERASE && board.eraseWholeStroke)
     }
 
     private fun pinchStart(event: MotionEvent, index: Int) {
@@ -460,7 +535,8 @@ internal class BoardInput(
     private fun finish(event: MotionEvent, index: Int) {
         val tapSlop = 4f * dp
         val tracedLasso = mode == Mode.LASSO && lasso.any { screen(it).distance(origin) > tapSlop }
-        val tap = secondary < 0 && mode != Mode.ERASE_LASSO && !tracedLasso && !shapeHold.held &&
+        val suppressed = mode == Mode.PALM_CANDIDATE || mode == Mode.PALM_ERASE || mode == Mode.CONTACT_REJECTED
+        val tap = secondary < 0 && !suppressed && mode != Mode.ERASE_LASSO && !tracedLasso && !shapeHold.held &&
             origin.distance(event.position(index)) <= tapSlop
         var shapeCommitted = false
         when (mode) {
@@ -484,6 +560,9 @@ internal class BoardInput(
                 }
             }
             Mode.ERASE -> erasing?.let(editor::commitErase)
+            Mode.PALM_ERASE -> palmStroke?.takeIf { it.page === editor.page && it.screen == screen }?.let {
+                erasing?.let(editor::commitErase)
+            }
             Mode.ERASE_LASSO -> finishLassoErase(event.position(index))
             Mode.LASSO, Mode.BOX -> if (tap) editor.selectPoint(from, 8f * dp / screen.scale)
                 else finishRegionSelection(screen.inverse()(event.position(index)).takeIf(Vec::valid) ?: last)
@@ -573,7 +652,7 @@ internal class BoardInput(
         canvas.restoreToCount(depth)
         drawLaser(canvas)
         drawSelection(canvas, preview)
-        if (mode == Mode.ERASE) {
+        if (mode == Mode.ERASE || mode == Mode.PALM_ERASE) {
             val p = screen(last)
             val r = eraserRadiusPx
             paint.color = 0x66ffffff

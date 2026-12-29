@@ -759,6 +759,7 @@ internal open class MainActivity : Activity(), FeatureHost {
         foreground = false
         boardArchive.pause()
         screenCapture.pause()
+        board.cancelGestureForBack()
         if (systemReady && !isFinishing) draft.flush()
         files.pause()
         if (::features.isInitialized) features.pause()

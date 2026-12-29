@@ -47,6 +47,13 @@ internal class ScreenProbeActivity : MainActivity() {
             if (!isFinishing && !isDestroyed) shapeHold = ScreenShapeHoldProbe(this).also {
                 it.start(requireNotNull(intent.getStringExtra("shape-hold-probe")))
             }
+        } else if (intent.getBooleanExtra("palm-input-probe", false)) window.decorView.post {
+            if (!isFinishing && !isDestroyed) provePalmInput()
+        } else if (intent.getBooleanExtra("palm-settings-probe", false)) window.decorView.post {
+            if (!isFinishing && !isDestroyed) menus.settingsMenu(null, SettingsState().apply {
+                page = SettingsPage.TOUCH
+                target = "gesture.penPriority"
+            })
         } else if (intent.getBooleanExtra("board-pdf-vector-probe", false)) window.decorView.post {
             if (!isFinishing && !isDestroyed) proveBoardPdfVector()
         } else if (intent.hasExtra("pdf-capacity-vector-probe")) window.decorView.post {

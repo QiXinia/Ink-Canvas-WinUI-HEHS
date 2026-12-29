@@ -33,6 +33,11 @@ class InkBoard @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
             field = value
         }
     internal var requireFullRegionSelection = true
+    internal var palmOptions = BoardPalmOptions()
+        set(value) {
+            if (field != value) input.cancelGestureForBack()
+            field = value
+        }
     internal fun cancelSelectionGesture(): Boolean = input.cancelSelectionGesture()
     internal fun cancelGestureForBack(): Boolean = input.cancelGestureForBack()
     internal val smartPreview = SmartScriptPreview(::postInvalidateOnAnimation)

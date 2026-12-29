@@ -82,6 +82,7 @@ internal class BoardMenus(internal val host: MainActivity) {
             style.width = prefs.getFloat("width-${tool.name}", style.width)
         }
         board.fingerDraw = prefs.getBoolean("finger", true)
+        board.palmOptions = prefs.boardPalmOptions()
         board.requireFullRegionSelection = prefs.getBoolean("requireFullRegionSelection", true)
         board.inkToShape = prefs.inkToShapeOptions()
         board.eraseWholeStroke = prefs.getBoolean("whole", board.eraseWholeStroke)
