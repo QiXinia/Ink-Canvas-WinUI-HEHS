@@ -23,6 +23,8 @@
   "controls.selectionPalette.lasso": "เลือกแบบบ่วง",
   "controls.selectionPalette.selectAll": "เลือกทั้งหมด",
   "controls.selectionPalette.invert": "กลับด้านการเลือก",
+  "controls.selectionPalette.multiSelect": "เลือกหลายรายการ",
+  "controls.selectionPalette.multiSelectHint": "แตะเพื่อเพิ่มหรือนำรายการออก ใช้กรอบสี่เหลี่ยมหรือบ่วงเพื่อเลือกเพิ่ม",
   "controls.selectionToolbar.collapse": "ยุบ",
   "controls.selectionToolbar.expand": "ขยาย",
   "controls.selectionToolbar.clone": "โคลน",

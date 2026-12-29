@@ -23,6 +23,8 @@
   "controls.selectionPalette.lasso": "Kement seçimi",
   "controls.selectionPalette.selectAll": "Tümünü seç",
   "controls.selectionPalette.invert": "Seçimi ters çevir",
+  "controls.selectionPalette.multiSelect": "Çoklu seçim",
+  "controls.selectionPalette.multiSelectHint": "Bir öğeyi eklemek veya çıkarmak için dokunun. Daha fazlasını eklemek için dikdörtgeni veya kementi kullanın.",
   "controls.selectionToolbar.collapse": "Daralt",
   "controls.selectionToolbar.expand": "Genişlet",
   "controls.selectionToolbar.clone": "Kopyala",

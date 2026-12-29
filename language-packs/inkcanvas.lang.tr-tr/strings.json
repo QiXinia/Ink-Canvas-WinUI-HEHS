@@ -1203,6 +1203,8 @@
   "controls.popupHeader.unpinTooltip": "Sabitlemeyi kaldır; otomatik daraltmak için dışarı tıklayın",
   "controls.selectionPalette.invert": "Seçimi ters çevir",
   "controls.selectionPalette.lasso": "Kement seçimi",
+  "controls.selectionPalette.multiSelect": "Çoklu seçim",
+  "controls.selectionPalette.multiSelectHint": "Bir öğeyi eklemek veya çıkarmak için dokunun. Daha fazlasını eklemek için dikdörtgeni veya kementi kullanın.",
   "controls.selectionPalette.rectangle": "Dikdörtgen seçim",
   "controls.selectionPalette.selectAll": "Tümünü seç",
   "controls.selectionToolbar.advancedRotate": "Gelişmiş döndürme",

@@ -1214,6 +1214,8 @@ public static class BuiltinStrings
             ["controls.popupHeader.unpinTooltip"] = "Unpin; click outside to auto-collapse",
             ["controls.selectionPalette.invert"] = "Invert selection",
             ["controls.selectionPalette.lasso"] = "Lasso selection",
+            ["controls.selectionPalette.multiSelect"] = "Multi-select",
+            ["controls.selectionPalette.multiSelectHint"] = "Tap to add or remove an item. Use a rectangle or lasso to add more.",
             ["controls.selectionPalette.rectangle"] = "Rectangle selection",
             ["controls.selectionPalette.selectAll"] = "Select all",
             ["controls.selectionToolbar.advancedRotate"] = "Advanced rotation",

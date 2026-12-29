@@ -1203,6 +1203,8 @@
   "controls.popupHeader.unpinTooltip": "Lossa; klicka utanför för att automatiskt fälla ihop",
   "controls.selectionPalette.invert": "Invertera markering",
   "controls.selectionPalette.lasso": "Lassomarkering",
+  "controls.selectionPalette.multiSelect": "Markera flera",
+  "controls.selectionPalette.multiSelectHint": "Tryck för att lägga till eller ta bort ett objekt. Använd rektangeln eller lassot för att lägga till fler.",
   "controls.selectionPalette.rectangle": "Rektangulär markering",
   "controls.selectionPalette.selectAll": "Markera allt",
   "controls.selectionToolbar.advancedRotate": "Avancerad rotation",

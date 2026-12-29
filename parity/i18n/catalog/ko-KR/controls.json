@@ -23,6 +23,8 @@
   "controls.selectionPalette.lasso": "올가미 선택",
   "controls.selectionPalette.selectAll": "모두 선택",
   "controls.selectionPalette.invert": "선택 반전",
+  "controls.selectionPalette.multiSelect": "다중 선택",
+  "controls.selectionPalette.multiSelectHint": "항목을 탭하여 선택하거나 해제합니다. 사각형이나 올가미로 더 추가할 수 있습니다.",
   "controls.selectionToolbar.collapse": "접기",
   "controls.selectionToolbar.expand": "펼치기",
   "controls.selectionToolbar.clone": "복제",

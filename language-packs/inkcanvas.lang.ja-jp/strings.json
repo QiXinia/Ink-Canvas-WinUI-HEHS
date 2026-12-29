@@ -1203,6 +1203,8 @@
   "controls.popupHeader.unpinTooltip": "固定を解除。外側をクリックすると自動的に折りたたまれます",
   "controls.selectionPalette.invert": "選択範囲を反転",
   "controls.selectionPalette.lasso": "なげなわ選択",
+  "controls.selectionPalette.multiSelect": "複数選択",
+  "controls.selectionPalette.multiSelectHint": "タップで選択と解除を切り替えます。四角形やなげなわでさらに追加できます。",
   "controls.selectionPalette.rectangle": "矩形選択",
   "controls.selectionPalette.selectAll": "すべて選択",
   "controls.selectionToolbar.advancedRotate": "詳細な回転",

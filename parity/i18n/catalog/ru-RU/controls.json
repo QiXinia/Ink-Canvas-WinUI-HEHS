@@ -23,6 +23,8 @@
   "controls.selectionPalette.lasso": "Выделение лассо",
   "controls.selectionPalette.selectAll": "Выбрать всё",
   "controls.selectionPalette.invert": "Инвертировать выделение",
+  "controls.selectionPalette.multiSelect": "Множественный выбор",
+  "controls.selectionPalette.multiSelectHint": "Коснитесь объекта, чтобы выбрать его или снять выделение. Чтобы добавить ещё объекты, используйте рамку или лассо.",
   "controls.selectionToolbar.collapse": "Свернуть",
   "controls.selectionToolbar.expand": "Развернуть",
   "controls.selectionToolbar.clone": "Клонировать",

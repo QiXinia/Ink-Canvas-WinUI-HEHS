@@ -1203,6 +1203,8 @@
   "controls.popupHeader.unpinTooltip": "고정 해제, 바깥을 클릭하면 자동으로 접힘",
   "controls.selectionPalette.invert": "선택 반전",
   "controls.selectionPalette.lasso": "올가미 선택",
+  "controls.selectionPalette.multiSelect": "다중 선택",
+  "controls.selectionPalette.multiSelectHint": "항목을 탭하여 선택하거나 해제합니다. 사각형이나 올가미로 더 추가할 수 있습니다.",
   "controls.selectionPalette.rectangle": "사각형 선택",
   "controls.selectionPalette.selectAll": "모두 선택",
   "controls.selectionToolbar.advancedRotate": "고급 회전",

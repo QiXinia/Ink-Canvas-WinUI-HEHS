@@ -23,6 +23,8 @@
   "controls.selectionPalette.lasso": "なげなわ選択",
   "controls.selectionPalette.selectAll": "すべて選択",
   "controls.selectionPalette.invert": "選択範囲を反転",
+  "controls.selectionPalette.multiSelect": "複数選択",
+  "controls.selectionPalette.multiSelectHint": "タップで選択と解除を切り替えます。四角形やなげなわでさらに追加できます。",
   "controls.selectionToolbar.collapse": "折りたたむ",
   "controls.selectionToolbar.expand": "展開",
   "controls.selectionToolbar.clone": "複製",

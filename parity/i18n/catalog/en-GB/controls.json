@@ -23,6 +23,8 @@
   "controls.selectionPalette.lasso": "Lasso selection",
   "controls.selectionPalette.selectAll": "Select all",
   "controls.selectionPalette.invert": "Invert selection",
+  "controls.selectionPalette.multiSelect": "Multi-select",
+  "controls.selectionPalette.multiSelectHint": "Tap to add or remove an item. Use a rectangle or lasso to add more.",
   "controls.selectionToolbar.collapse": "Collapse",
   "controls.selectionToolbar.expand": "Expand",
   "controls.selectionToolbar.clone": "Clone",

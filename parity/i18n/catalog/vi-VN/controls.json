@@ -23,6 +23,8 @@
   "controls.selectionPalette.lasso": "Chọn bằng lasso",
   "controls.selectionPalette.selectAll": "Chọn tất cả",
   "controls.selectionPalette.invert": "Đảo vùng chọn",
+  "controls.selectionPalette.multiSelect": "Chọn nhiều",
+  "controls.selectionPalette.multiSelectHint": "Chạm để thêm hoặc bỏ chọn một mục. Dùng hình chữ nhật hoặc dây thòng lọng để chọn thêm.",
   "controls.selectionToolbar.collapse": "Thu gọn",
   "controls.selectionToolbar.expand": "Mở rộng",
   "controls.selectionToolbar.clone": "Nhân bản",

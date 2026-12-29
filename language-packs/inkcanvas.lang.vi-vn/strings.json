@@ -1203,6 +1203,8 @@
   "controls.popupHeader.unpinTooltip": "Bỏ ghim; nhấp ra ngoài để tự động thu gọn",
   "controls.selectionPalette.invert": "Đảo vùng chọn",
   "controls.selectionPalette.lasso": "Chọn bằng lasso",
+  "controls.selectionPalette.multiSelect": "Chọn nhiều",
+  "controls.selectionPalette.multiSelectHint": "Chạm để thêm hoặc bỏ chọn một mục. Dùng hình chữ nhật hoặc dây thòng lọng để chọn thêm.",
   "controls.selectionPalette.rectangle": "Chọn bằng hình chữ nhật",
   "controls.selectionPalette.selectAll": "Chọn tất cả",
   "controls.selectionToolbar.advancedRotate": "Xoay nâng cao",

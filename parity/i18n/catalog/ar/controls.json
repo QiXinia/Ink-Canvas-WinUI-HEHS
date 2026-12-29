@@ -23,6 +23,8 @@
   "controls.selectionPalette.lasso": "تحديد بالحصر",
   "controls.selectionPalette.selectAll": "تحديد الكل",
   "controls.selectionPalette.invert": "عكس التحديد",
+  "controls.selectionPalette.multiSelect": "تحديد متعدد",
+  "controls.selectionPalette.multiSelectHint": "انقر لإضافة عنصر أو إزالته. استخدم المستطيل أو التحديد الحر لإضافة المزيد.",
   "controls.selectionToolbar.collapse": "طي",
   "controls.selectionToolbar.expand": "توسيع",
   "controls.selectionToolbar.clone": "نسخ",

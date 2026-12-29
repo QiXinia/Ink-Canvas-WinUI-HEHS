@@ -1203,6 +1203,8 @@
   "controls.popupHeader.unpinTooltip": "取消釘選，點擊外部自動收合",
   "controls.selectionPalette.invert": "反選",
   "controls.selectionPalette.lasso": "套索選取",
+  "controls.selectionPalette.multiSelect": "多選",
+  "controls.selectionPalette.multiSelectHint": "輕點以加入或移除，框選與套索可繼續加入物件",
   "controls.selectionPalette.rectangle": "矩形選取",
   "controls.selectionPalette.selectAll": "全選",
   "controls.selectionToolbar.advancedRotate": "進階旋轉",

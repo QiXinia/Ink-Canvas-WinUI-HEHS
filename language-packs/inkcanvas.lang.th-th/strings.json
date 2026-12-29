@@ -1203,6 +1203,8 @@
   "controls.popupHeader.unpinTooltip": "เลิกปักหมุด คลิกด้านนอกเพื่อยุบอัตโนมัติ",
   "controls.selectionPalette.invert": "กลับด้านการเลือก",
   "controls.selectionPalette.lasso": "เลือกแบบบ่วง",
+  "controls.selectionPalette.multiSelect": "เลือกหลายรายการ",
+  "controls.selectionPalette.multiSelectHint": "แตะเพื่อเพิ่มหรือนำรายการออก ใช้กรอบสี่เหลี่ยมหรือบ่วงเพื่อเลือกเพิ่ม",
   "controls.selectionPalette.rectangle": "เลือกแบบสี่เหลี่ยม",
   "controls.selectionPalette.selectAll": "เลือกทั้งหมด",
   "controls.selectionToolbar.advancedRotate": "การหมุนขั้นสูง",

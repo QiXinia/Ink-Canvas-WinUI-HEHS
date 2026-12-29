@@ -1203,6 +1203,8 @@
   "controls.popupHeader.unpinTooltip": "अनपिन करें; स्वतः-संक्षिप्त करने के लिए बाहर क्लिक करें",
   "controls.selectionPalette.invert": "चयन उलटें",
   "controls.selectionPalette.lasso": "लस्सो चयन",
+  "controls.selectionPalette.multiSelect": "एक से अधिक चुनें",
+  "controls.selectionPalette.multiSelectHint": "किसी आइटम को जोड़ने या हटाने के लिए टैप करें। और आइटम जोड़ने के लिए आयत या लैसो का उपयोग करें।",
   "controls.selectionPalette.rectangle": "आयत चयन",
   "controls.selectionPalette.selectAll": "सभी चुनें",
   "controls.selectionToolbar.advancedRotate": "उन्नत घुमाव",

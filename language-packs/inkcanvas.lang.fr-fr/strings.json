@@ -1203,6 +1203,8 @@
   "controls.popupHeader.unpinTooltip": "Désépingler ; cliquez à l'extérieur pour réduire automatiquement",
   "controls.selectionPalette.invert": "Inverser la sélection",
   "controls.selectionPalette.lasso": "Sélection au lasso",
+  "controls.selectionPalette.multiSelect": "Sélection multiple",
+  "controls.selectionPalette.multiSelectHint": "Touchez un élément pour l’ajouter ou le retirer. Utilisez le rectangle ou le lasso pour en ajouter d’autres.",
   "controls.selectionPalette.rectangle": "Sélection rectangulaire",
   "controls.selectionPalette.selectAll": "Tout sélectionner",
   "controls.selectionToolbar.advancedRotate": "Rotation avancée",

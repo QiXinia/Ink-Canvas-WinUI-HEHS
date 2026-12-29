@@ -23,6 +23,8 @@
   "controls.selectionPalette.lasso": "लस्सो चयन",
   "controls.selectionPalette.selectAll": "सभी चुनें",
   "controls.selectionPalette.invert": "चयन उलटें",
+  "controls.selectionPalette.multiSelect": "एक से अधिक चुनें",
+  "controls.selectionPalette.multiSelectHint": "किसी आइटम को जोड़ने या हटाने के लिए टैप करें। और आइटम जोड़ने के लिए आयत या लैसो का उपयोग करें।",
   "controls.selectionToolbar.collapse": "संक्षिप्त करें",
   "controls.selectionToolbar.expand": "विस्तृत करें",
   "controls.selectionToolbar.clone": "क्लोन करें",

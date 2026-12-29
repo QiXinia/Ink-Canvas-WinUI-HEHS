@@ -1203,6 +1203,8 @@
   "controls.popupHeader.unpinTooltip": "إلغاء التثبيت؛ انقر خارجها للطي التلقائي",
   "controls.selectionPalette.invert": "عكس التحديد",
   "controls.selectionPalette.lasso": "تحديد بالحصر",
+  "controls.selectionPalette.multiSelect": "تحديد متعدد",
+  "controls.selectionPalette.multiSelectHint": "انقر لإضافة عنصر أو إزالته. استخدم المستطيل أو التحديد الحر لإضافة المزيد.",
   "controls.selectionPalette.rectangle": "تحديد مستطيل",
   "controls.selectionPalette.selectAll": "تحديد الكل",
   "controls.selectionToolbar.advancedRotate": "تدوير متقدم",

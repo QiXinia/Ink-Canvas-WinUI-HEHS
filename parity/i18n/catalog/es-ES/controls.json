@@ -23,6 +23,8 @@
   "controls.selectionPalette.lasso": "Selección con lazo",
   "controls.selectionPalette.selectAll": "Seleccionar todo",
   "controls.selectionPalette.invert": "Invertir selección",
+  "controls.selectionPalette.multiSelect": "Selección múltiple",
+  "controls.selectionPalette.multiSelectHint": "Toca para añadir o quitar un elemento. Usa el rectángulo o el lazo para añadir más.",
   "controls.selectionToolbar.collapse": "Contraer",
   "controls.selectionToolbar.expand": "Expandir",
   "controls.selectionToolbar.clone": "Clonar",

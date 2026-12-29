@@ -23,6 +23,8 @@
   "controls.selectionPalette.lasso": "套索選取",
   "controls.selectionPalette.selectAll": "全選",
   "controls.selectionPalette.invert": "反轉選取",
+  "controls.selectionPalette.multiSelect": "多選",
+  "controls.selectionPalette.multiSelectHint": "點按即可加入或移除，框選與套索可繼續加入物件",
   "controls.selectionToolbar.collapse": "收起",
   "controls.selectionToolbar.expand": "展開",
   "controls.selectionToolbar.clone": "複製",

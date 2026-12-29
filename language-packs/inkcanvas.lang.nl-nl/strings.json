@@ -1203,6 +1203,8 @@
   "controls.popupHeader.unpinTooltip": "Losmaken; klik buiten om automatisch in te klappen",
   "controls.selectionPalette.invert": "Selectie omkeren",
   "controls.selectionPalette.lasso": "Lassoselectie",
+  "controls.selectionPalette.multiSelect": "Meerdere selecteren",
+  "controls.selectionPalette.multiSelectHint": "Tik om een item toe te voegen of te verwijderen. Voeg meer toe met de rechthoek of lasso.",
   "controls.selectionPalette.rectangle": "Rechthoekselectie",
   "controls.selectionPalette.selectAll": "Alles selecteren",
   "controls.selectionToolbar.advancedRotate": "Geavanceerd draaien",

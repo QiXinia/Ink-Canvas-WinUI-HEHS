@@ -1203,6 +1203,8 @@
   "controls.popupHeader.unpinTooltip": "Frigør; klik udenfor for automatisk sammenklapning",
   "controls.selectionPalette.invert": "Omvend markering",
   "controls.selectionPalette.lasso": "Lassomarkering",
+  "controls.selectionPalette.multiSelect": "Markér flere",
+  "controls.selectionPalette.multiSelectHint": "Tryk for at tilføje eller fjerne et element. Brug rektanglet eller lassoen til at tilføje flere.",
   "controls.selectionPalette.rectangle": "Rektangelmarkering",
   "controls.selectionPalette.selectAll": "Vælg alle",
   "controls.selectionToolbar.advancedRotate": "Avanceret rotation",

@@ -23,6 +23,8 @@
   "controls.selectionPalette.lasso": "Pilihan laso",
   "controls.selectionPalette.selectAll": "Pilih semua",
   "controls.selectionPalette.invert": "Balikkan pilihan",
+  "controls.selectionPalette.multiSelect": "Pilih beberapa",
+  "controls.selectionPalette.multiSelectHint": "Ketuk untuk menambah atau menghapus item dari pilihan. Gunakan persegi panjang atau laso untuk menambah item lainnya.",
   "controls.selectionToolbar.collapse": "Ciutkan",
   "controls.selectionToolbar.expand": "Perluas",
   "controls.selectionToolbar.clone": "Klon",

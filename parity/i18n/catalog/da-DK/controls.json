@@ -23,6 +23,8 @@
   "controls.selectionPalette.lasso": "Lassomarkering",
   "controls.selectionPalette.selectAll": "Vælg alle",
   "controls.selectionPalette.invert": "Omvend markering",
+  "controls.selectionPalette.multiSelect": "Markér flere",
+  "controls.selectionPalette.multiSelectHint": "Tryk for at tilføje eller fjerne et element. Brug rektanglet eller lassoen til at tilføje flere.",
   "controls.selectionToolbar.collapse": "Klap sammen",
   "controls.selectionToolbar.expand": "Udvid",
   "controls.selectionToolbar.clone": "Klon",

@@ -23,6 +23,8 @@
   "controls.selectionPalette.lasso": "Lassoauswahl",
   "controls.selectionPalette.selectAll": "Alles auswählen",
   "controls.selectionPalette.invert": "Auswahl umkehren",
+  "controls.selectionPalette.multiSelect": "Mehrfachauswahl",
+  "controls.selectionPalette.multiSelectHint": "Tippen, um ein Element hinzuzufügen oder zu entfernen. Mit Rechteck oder Lasso weitere hinzufügen.",
   "controls.selectionToolbar.collapse": "Einklappen",
   "controls.selectionToolbar.expand": "Ausklappen",
   "controls.selectionToolbar.clone": "Klonen",

@@ -1203,6 +1203,8 @@
   "controls.popupHeader.unpinTooltip": "Desafixar; clique fora para recolher automaticamente",
   "controls.selectionPalette.invert": "Inverter seleção",
   "controls.selectionPalette.lasso": "Seleção por laço",
+  "controls.selectionPalette.multiSelect": "Seleção múltipla",
+  "controls.selectionPalette.multiSelectHint": "Toque para adicionar ou remover um item. Use o retângulo ou o laço para adicionar mais.",
   "controls.selectionPalette.rectangle": "Seleção retangular",
   "controls.selectionPalette.selectAll": "Selecionar tudo",
   "controls.selectionToolbar.advancedRotate": "Rotação avançada",

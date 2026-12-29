@@ -1203,6 +1203,8 @@
   "controls.popupHeader.unpinTooltip": "Sblocca; fai clic all'esterno per comprimere automaticamente",
   "controls.selectionPalette.invert": "Inverti selezione",
   "controls.selectionPalette.lasso": "Selezione lazo",
+  "controls.selectionPalette.multiSelect": "Selezione multipla",
+  "controls.selectionPalette.multiSelectHint": "Tocca un elemento per aggiungerlo o rimuoverlo. Usa il rettangolo o il lazo per aggiungerne altri.",
   "controls.selectionPalette.rectangle": "Selezione rettangolare",
   "controls.selectionPalette.selectAll": "Seleziona tutto",
   "controls.selectionToolbar.advancedRotate": "Rotazione avanzata",

@@ -23,6 +23,8 @@
   "controls.selectionPalette.lasso": "Lassoselectie",
   "controls.selectionPalette.selectAll": "Alles selecteren",
   "controls.selectionPalette.invert": "Selectie omkeren",
+  "controls.selectionPalette.multiSelect": "Meerdere selecteren",
+  "controls.selectionPalette.multiSelectHint": "Tik om een item toe te voegen of te verwijderen. Voeg meer toe met de rechthoek of lasso.",
   "controls.selectionToolbar.collapse": "Inklappen",
   "controls.selectionToolbar.expand": "Uitklappen",
   "controls.selectionToolbar.clone": "Klonen",

@@ -23,6 +23,8 @@
   "controls.selectionPalette.lasso": "Lassomarkering",
   "controls.selectionPalette.selectAll": "Markera allt",
   "controls.selectionPalette.invert": "Invertera markering",
+  "controls.selectionPalette.multiSelect": "Markera flera",
+  "controls.selectionPalette.multiSelectHint": "Tryck för att lägga till eller ta bort ett objekt. Använd rektangeln eller lassot för att lägga till fler.",
   "controls.selectionToolbar.collapse": "Fäll ihop",
   "controls.selectionToolbar.expand": "Expandera",
   "controls.selectionToolbar.clone": "Klona",

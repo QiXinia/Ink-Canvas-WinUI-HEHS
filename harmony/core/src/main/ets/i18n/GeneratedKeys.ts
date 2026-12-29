@@ -1206,6 +1206,8 @@ export const K = {
   Controls_PopupHeader_UnpinTooltip: 'controls.popupHeader.unpinTooltip',
   Controls_SelectionPalette_Invert: 'controls.selectionPalette.invert',
   Controls_SelectionPalette_Lasso: 'controls.selectionPalette.lasso',
+  Controls_SelectionPalette_MultiSelect: 'controls.selectionPalette.multiSelect',
+  Controls_SelectionPalette_MultiSelectHint: 'controls.selectionPalette.multiSelectHint',
   Controls_SelectionPalette_Rectangle: 'controls.selectionPalette.rectangle',
   Controls_SelectionPalette_SelectAll: 'controls.selectionPalette.selectAll',
   Controls_SelectionToolbar_AdvancedRotate: 'controls.selectionToolbar.advancedRotate',

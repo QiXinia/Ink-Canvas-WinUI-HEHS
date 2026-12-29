@@ -1210,6 +1210,8 @@ public static class LocKeys
     public const string Controls_PopupHeader_UnpinTooltip = "controls.popupHeader.unpinTooltip";
     public const string Controls_SelectionPalette_Invert = "controls.selectionPalette.invert";
     public const string Controls_SelectionPalette_Lasso = "controls.selectionPalette.lasso";
+    public const string Controls_SelectionPalette_MultiSelect = "controls.selectionPalette.multiSelect";
+    public const string Controls_SelectionPalette_MultiSelectHint = "controls.selectionPalette.multiSelectHint";
     public const string Controls_SelectionPalette_Rectangle = "controls.selectionPalette.rectangle";
     public const string Controls_SelectionPalette_SelectAll = "controls.selectionPalette.selectAll";
     public const string Controls_SelectionToolbar_AdvancedRotate = "controls.selectionToolbar.advancedRotate";
