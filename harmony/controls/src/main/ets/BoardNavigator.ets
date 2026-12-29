@@ -1,5 +1,8 @@
 import { t } from '@inkcanvas/core';
 import { panelBackground } from './PanelStyle';
+import { INK_ICON_REGULAR, ToolbarGlyph } from './IconGlyph';
+import { WindowsGlyph } from './WindowsGlyphs';
+import { themeTokens } from './ThemeTokens';
 
 export interface BoardNavigatorModel {
   bounds: number[];
@@ -11,6 +14,8 @@ export interface BoardNavigatorModel {
 
 @Component
 export struct BoardNavigator {
+  @StorageProp(INK_ICON_REGULAR) regularIcons: boolean = true;
+  @Prop useIconFont: boolean = false;
   @Prop @Watch('draw') dark: boolean = false;
   @Prop @Watch('draw') mapWidth: number = 268;
   @Prop @Watch('draw') mapHeight: number = 156;
@@ -156,8 +161,10 @@ export struct BoardNavigator {
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .layoutWeight(1)
-        Button('−')
-          .width(38).height(36)
+        Button({ type: ButtonType.Normal }) {
+          ToolbarGlyph({ codepoint: WindowsGlyph.ZoomOut, symbol: 'minus', iconSize: 18,
+            color: themeTokens(this.dark).textPrimary, useIconFont: this.useIconFont, regular: this.regularIcons })
+        }.width(38).height(36).padding(0).backgroundColor(themeTokens(this.dark).surfaceAlt)
           .accessibilityText(t('modules.infinite.command.zoomOut'))
           .bindTips(t('modules.infinite.command.zoomOut'))
           .onClick(() => this.onZoom(0.8))
@@ -167,8 +174,10 @@ export struct BoardNavigator {
           .width(42)
           .textAlign(TextAlign.Center)
           .maxLines(1)
-        Button('+')
-          .width(38).height(36)
+        Button({ type: ButtonType.Normal }) {
+          ToolbarGlyph({ codepoint: WindowsGlyph.ZoomIn, symbol: 'plus', iconSize: 18,
+            color: themeTokens(this.dark).textPrimary, useIconFont: this.useIconFont, regular: this.regularIcons })
+        }.width(38).height(36).padding(0).backgroundColor(themeTokens(this.dark).surfaceAlt)
           .accessibilityText(t('modules.infinite.command.zoomIn'))
           .bindTips(t('modules.infinite.command.zoomIn'))
           .onClick(() => this.onZoom(1.25))
@@ -181,8 +190,10 @@ export struct BoardNavigator {
           .height(36)
           .padding({ left: 6, right: 6 })
           .onClick(() => this.onFitContent())
-        Button('×')
-          .width(36).height(36)
+        Button({ type: ButtonType.Normal }) {
+          ToolbarGlyph({ codepoint: WindowsGlyph.Close, symbol: 'xmark', iconSize: 18,
+            color: themeTokens(this.dark).textPrimary, useIconFont: this.useIconFont, regular: this.regularIcons })
+        }.width(36).height(36).padding(0).backgroundColor(themeTokens(this.dark).surfaceAlt)
           .accessibilityText(t('dialogs.common.close'))
           .bindTips(t('dialogs.common.close'))
           .onClick(() => this.onClose())

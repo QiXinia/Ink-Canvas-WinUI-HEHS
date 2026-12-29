@@ -2,12 +2,16 @@
 // 魔法套索入口：选择工具下浮在光标/选区附近的 pill 按钮，也可用 Q 触发。
 import { ThemeTokens, themeTokens } from './ThemeTokens';
 import { t } from '@inkcanvas/core';
+import { INK_ICON_REGULAR, ToolbarGlyph } from './IconGlyph';
+import { WindowsGlyph } from './WindowsGlyphs';
 
 export const LASSO_ENTRY_WIDTH: number = 148;
 export const LASSO_ENTRY_HEIGHT: number = 40;
 
 @Component
 export struct MagicLassoEntry {
+  @StorageProp(INK_ICON_REGULAR) regularIcons: boolean = true;
+  @Prop useIconFont: boolean = false;
   @Prop dark: boolean = false;
   @Prop entryEnabled: boolean = true;
   @Prop armed: boolean = false;
@@ -33,9 +37,9 @@ export struct MagicLassoEntry {
 
   build() {
     Row({ space: 6 }) {
-      Text('✦')
-        .fontSize(16)
-        .fontColor(this.entryEnabled ? this.tokens().accent : this.tokens().textSecondary)
+      ToolbarGlyph({ codepoint: WindowsGlyph.Assistant, iconSize: 16,
+        color: this.entryEnabled ? this.tokens().accent : this.tokens().textSecondary,
+        useIconFont: this.useIconFont, regular: this.regularIcons })
       Text(t('app.ai.recognizeQuestion'))
         .fontSize(12)
         .fontColor(this.entryEnabled ? this.tokens().textPrimary : this.tokens().textSecondary)

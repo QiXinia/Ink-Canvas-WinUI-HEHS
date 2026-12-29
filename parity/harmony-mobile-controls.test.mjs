@@ -118,6 +118,24 @@ test('default illustration-only bars preserve visible labels by explicit prefere
   assert.match(control('PhoneWorkspace'), /rail && this\.showToolbarLabels/);
 });
 
+test('command glyphs require registered project fonts and calculator operators remain literal inputs', () => {
+  const glyphs = control('IconGlyph');
+  assert.match(glyphs, /this\.fontReady && this\.useIconFont && this\.glyph\(\)\.char !== ''/);
+  assert.match(glyphs, /inkIconReady && options\.useIconFont === true/);
+  const fonts = page('InkIconFonts');
+  assert.match(fonts, /fonts\.registerFont[\s\S]*fonts\.registerFont[\s\S]*setInkIconReady\(true\)/);
+  const calculator = page('ClassroomPanel');
+  assert.match(calculator, /\['4', '5', '6', '×'\]/);
+  assert.match(calculator, /key === 'backspace'\) this\.expression = this\.expression\.slice\(0, -1\)/);
+  assert.match(calculator, /WindowsGlyph\.(?:Backspace|Add|Subtract)/g);
+  assert.doesNotMatch(calculator, /⌫|this\.Key\('[+−]', /u);
+  for (const viewer of ['CloudPresentationViewer', 'PaperComparisonPane']) {
+    const source = page(viewer);
+    assert.match(source, /WindowsGlyph\.ZoomOut[\s\S]*WindowsGlyph\.ZoomIn[\s\S]*WindowsGlyph\.FitPage/);
+    assert.doesNotMatch(source, /fallback:\s*.*[+−↔]/u);
+  }
+});
+
 test('an installed visualizer can open a local image before any camera request', async () => {
   const source = page('LivePaperPreview');
   const code = methods(source, ['aboutToAppear', 'surfaceAttached', 'requestCamera', 'chooseGallery', 'rememberLiveView', 'hasStillChanges']);

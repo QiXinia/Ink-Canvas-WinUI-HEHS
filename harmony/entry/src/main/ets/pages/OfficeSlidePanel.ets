@@ -1,6 +1,6 @@
 import { image } from '@kit.ImageKit';
 import { KeyboardAvoidMode } from '@kit.ArkUI';
-import { IconGlyph, INK_ICON_REGULAR, WindowsGlyph, mobileLayout, themeTokens } from '@inkcanvas/controls';
+import { ToolbarGlyph, INK_ICON_REGULAR, WindowsGlyph, mobileLayout, themeTokens } from '@inkcanvas/controls';
 import { t, documentPageIndex } from '@inkcanvas/core';
 import { OfficeMatch, OFFICE_SEARCH_BATCH } from './OfficeSearch';
 
@@ -136,12 +136,11 @@ export struct OfficeSlidePanel {
   }
 
   @Builder
-  private Action(label: string, glyph: number, fallback: string, action: () => void, available: boolean, primary: boolean) {
+  private Action(label: string, glyph: number, action: () => void, available: boolean, primary: boolean) {
     Row() {
-      if (this.compact()) {
-        IconGlyph({ symbol: '', fallback: fallback, size: 21,
-          color: primary ? '#FFFFFFFF' : themeTokens(this.dark).textPrimary, enabled: false,
-          fluentCodepoint: glyph, regular: this.regular, useIconFont: this.useIconFont })
+      if (this.compact() && this.useIconFont) {
+        ToolbarGlyph({ codepoint: glyph, iconSize: 21,
+          color: primary ? '#FFFFFFFF' : themeTokens(this.dark).textPrimary, regular: this.regular, useIconFont: true })
       } else {
         Text(label).fontSize(14).fontColor(primary ? Color.White : themeTokens(this.dark).textPrimary)
           .textAlign(TextAlign.Center).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -194,12 +193,12 @@ export struct OfficeSlidePanel {
     }.width('100%').layoutWeight(1).align(Alignment.TopStart)
     if (this.count > 16 || this.busy) {
       Row({ space: 6 }) {
-        this.Action(t('app.office.previousGroup'), WindowsGlyph.PageLeft, '‹', () => this.onPage(Math.max(0, this.start - 16)),
+        this.Action(t('app.office.previousGroup'), WindowsGlyph.PageLeft, () => this.onPage(Math.max(0, this.start - 16)),
           !this.busy && this.start > 0, false)
         Text(this.busy ? t('app.office.slidePanel.generating') : (Math.min(this.count, this.start + 16) + ' / ' + this.count))
           .fontSize(12).fontColor(themeTokens(this.dark).textSecondary).textAlign(TextAlign.Center)
           .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
-        this.Action(t('app.office.nextGroup'), WindowsGlyph.PageRight, '›', () => this.onPage(this.start + 16),
+        this.Action(t('app.office.nextGroup'), WindowsGlyph.PageRight, () => this.onPage(this.start + 16),
           !this.busy && this.start + 16 < this.count, false)
       }.width('100%')
     }
@@ -212,7 +211,7 @@ export struct OfficeSlidePanel {
       Column({ space: this.shortView() ? 4 : 8 }) {
         if (!this.hideNavigation()) {
           Row({ space: 6 }) {
-            this.Action(t('dialogs.common.back'), WindowsGlyph.Back, '←', () => this.onClose(), true, false)
+            this.Action(t('dialogs.common.back'), WindowsGlyph.Back, () => this.onClose(), true, false)
             Text(this.wordPages ? t('board.pageNavigator.overview') : t('app.office.slidePanel.title'))
               .fontSize(17).fontWeight(FontWeight.Medium).layoutWeight(1).maxLines(1)
               .fontColor(themeTokens(this.dark).textPrimary).textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -227,17 +226,17 @@ export struct OfficeSlidePanel {
             Text('/ ' + this.count).fontSize(13).fontColor(themeTokens(this.dark).textSecondary)
               .maxLines(1).constraintSize({ maxWidth: 70 })
             if (this.jump.length) {
-              this.Action(t('modules.pdf.contextMenu.goToPage'), WindowsGlyph.PageRight, '→', () => this.goto(), true, true)
+              this.Action(t('modules.pdf.contextMenu.goToPage'), WindowsGlyph.PageRight, () => this.goto(), true, true)
             }
           }.width('100%')
         }
         if (!this.shortView() || !this.jumpFocused) {
           Row({ space: 6 }) {
             if (this.hideNavigation()) {
-              this.Action(t('dialogs.common.back'), WindowsGlyph.Back, '←', () => this.onClose(), true, false)
+              this.Action(t('dialogs.common.back'), WindowsGlyph.Back, () => this.onClose(), true, false)
             }
             if (this.showingHits && !this.running) {
-              this.Action(t('board.pageNavigator.overview'), WindowsGlyph.SlideList, '▦', () => this.overview(), true, false)
+              this.Action(t('board.pageNavigator.overview'), WindowsGlyph.SlideList, () => this.overview(), true, false)
             }
             TextInput({ text: this.query, placeholder: t('modules.pdf.sidebar.searchPlaceholder'), controller: this.searchInput })
               .layoutWeight(1).height(48).maxLength(512).defaultFocus(this.focusSearch).enterKeyType(EnterKeyType.Search)
@@ -249,7 +248,7 @@ export struct OfficeSlidePanel {
               .onChange((value: string) => { this.updateQuery(value); })
               .onSubmit(() => { void this.find(); })
             this.Action(this.running ? t('dialogs.common.cancel') : t('modules.pdf.contextMenu.searchDocument'),
-              this.running ? WindowsGlyph.Close : WindowsGlyph.Search, this.running ? '×' : '⌕',
+              this.running ? WindowsGlyph.Close : WindowsGlyph.Search,
               () => { if (this.running) this.overview(); else void this.find(); }, true, true)
           }.width('100%')
         }

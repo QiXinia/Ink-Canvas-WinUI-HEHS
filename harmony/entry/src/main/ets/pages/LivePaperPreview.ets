@@ -8,7 +8,7 @@ import { hilog } from '@kit.PerformanceAnalysisKit';
 import { image } from '@kit.ImageKit';
 import { DEBUG } from 'BuildProfile';
 import { t } from '@inkcanvas/core';
-import { IconGlyph, WindowsGlyph } from '@inkcanvas/controls';
+import { ToolbarGlyph, WindowsGlyph } from '@inkcanvas/controls';
 import { readBoardPhoto, shareVisualizerJpeg } from '@inkcanvas/platform';
 import { INKCAST_FRAME_LIMIT } from './InkCastWire';
 import { LivePaperCamera } from './LivePaperCamera';
@@ -925,8 +925,7 @@ export struct LivePaperPreview {
     enabled: boolean = true, selected: boolean = false, caption: boolean = false) {
     Column({ space: 3 }) {
       Row() {
-        IconGlyph({ symbol, fallback: label, size: 22, color: selected ? '#ABE9FF' : '#F2F6FC', enabled: true,
-          fluentCodepoint: glyph, useIconFont: true })
+        ToolbarGlyph({ codepoint: glyph, symbol: symbol, iconSize: 22, color: selected ? '#ABE9FF' : '#F2F6FC' })
       }.width(44).height(44).justifyContent(FlexAlign.Center).borderRadius(13)
         .backgroundColor(selected ? '#184E78' : '#223149')
       if (caption) {
@@ -947,8 +946,7 @@ export struct LivePaperPreview {
           .fill(Color.Transparent).stroke('#F7FAFF').strokeWidth(3)
         Circle().width(cameraUsesCompactControls(this.contentHeight()) ? 41 : 49)
           .height(cameraUsesCompactControls(this.contentHeight()) ? 41 : 49).fill('#F7FAFF')
-        IconGlyph({ symbol: 'camera', fallback: '', size: 23, color: '#18263A', enabled: true,
-          fluentCodepoint: WindowsGlyph.Camera, useIconFont: true })
+        ToolbarGlyph({ codepoint: WindowsGlyph.Camera, symbol: 'camera', iconSize: 23, color: '#18263A' })
       }.width(64).height(cameraUsesCompactControls(this.contentHeight()) ? 54 : 64)
       if (!cameraUsesCompactControls(this.contentHeight())) {
         Text(t('modules.other.visualizer.toolbar.capture')).fontSize(11).fontColor('#F2F6FC')
@@ -962,8 +960,7 @@ export struct LivePaperPreview {
   private Header() {
     Row({ space: 8 }) {
       Row() {
-        IconGlyph({ symbol: 'chevron_left', fallback: '‹', size: 24, color: '#FFFFFF', enabled: true,
-          fluentCodepoint: WindowsGlyph.Back, useIconFont: true })
+        ToolbarGlyph({ codepoint: WindowsGlyph.Back, symbol: 'chevron_left', iconSize: 24, color: '#FFFFFF' })
       }.width(44).height(44).justifyContent(FlexAlign.Center).borderRadius(10)
         .accessibilityRole(AccessibilityRoleType.BUTTON).accessibilityText(t('dialogs.common.back'))
         .onClick(() => { if (!this.requestBack()) this.onStop(); })
@@ -1056,8 +1053,7 @@ export struct LivePaperPreview {
       }.width(this.fit().width).height(this.fit().height).clip(true)
       if (this.still === null && !this.cameraRequested) {
         Column({ space: 10 }) {
-          IconGlyph({ symbol: 'camera', fallback: '', size: 31, color: '#BED9FE', enabled: true,
-            fluentCodepoint: WindowsGlyph.Camera, useIconFont: true })
+          ToolbarGlyph({ codepoint: WindowsGlyph.Camera, symbol: 'camera', iconSize: 31, color: '#BED9FE' })
           this.Control(t('app.presentation.labCameraStart'), () => this.requestCamera(false), !this.inBackground && !this.picking, true)
           this.Control(t('app.scan.importPhoto'), () => { void this.chooseGallery(true); }, !this.picking && !this.inBackground)
         }.padding(12).constraintSize({ maxWidth: '95%' }).backgroundColor('#EE101825').borderRadius(12)

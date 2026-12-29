@@ -1,5 +1,5 @@
 import { t } from '@inkcanvas/core';
-import { IconGlyph } from './IconGlyph';
+import { IconGlyph, ToolbarGlyph } from './IconGlyph';
 import { themeTokens } from './ThemeTokens';
 import { WindowsGlyph } from './WindowsGlyphs';
 import { SettingsPage, settingsPrerequisiteKey, settingsResultScope } from './SettingsSearch';
@@ -85,8 +85,8 @@ export struct SettingsNavigation {
                 .maxLines(2)
                 .textOverflow({ overflow: TextOverflow.Ellipsis })
               if (this.compact) {
-                IconGlyph({ symbol: '', fallback: '›', size: 16, color: themeTokens(this.dark).textSecondary,
-                  enabled: false, useIconFont: this.useIconFont, fluentCodepoint: WindowsGlyph.PageRight, regular: this.regular })
+                ToolbarGlyph({ codepoint: WindowsGlyph.PageRight, symbol: 'chevron_right', iconSize: 16,
+                  color: themeTokens(this.dark).textSecondary, regular: this.regular, useIconFont: this.useIconFont })
               }
             }
             .width('100%')

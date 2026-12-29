@@ -211,6 +211,13 @@ export const SYMBOL_FLUENT: SymbolFluentEntry[] = [
 
 // 图标风格（Filled/Regular）：由 entry 依设置 appearance.isIconRegularStyle 注入；默认 Filled。
 export const INK_ICON_REGULAR: string = 'inkCanvasIconRegular';
+export const INK_ICON_READY: string = 'inkCanvasIconReady';
+let inkIconReady: boolean = false;
+
+export function setInkIconReady(ready: boolean): void {
+  inkIconReady = ready;
+  AppStorage.setOrCreate(INK_ICON_READY, ready);
+}
 let iconStyleRegular: boolean = true;
 
 export function setIconStyleRegular(regular: boolean): void {
@@ -447,17 +454,19 @@ function toolbarNativeSymbol(codepoint: number): string {
 
 @Component
 export struct ToolbarGlyph {
+  @StorageProp(INK_ICON_READY) fontReady: boolean = false;
+  @StorageProp(INK_ICON_REGULAR) appRegular: boolean = true;
   @Prop codepoint: number = 0;
   @Prop iconSize: number = 22;
   @Prop color: ResourceColor = Color.Black;
-  @Prop useIconFont: boolean = false;
-  @Prop regular: boolean = true;
+  @Prop useIconFont: boolean = true;
+  @Prop regular: boolean | undefined = undefined;
   @Prop symbol: string = '';
 
-  private glyph(): FluentGlyphResult { return fluentGlyph(this.symbol, '', this.codepoint, this.regular); }
+  private glyph(): FluentGlyphResult { return fluentGlyph(this.symbol, '', this.codepoint, this.regular ?? this.appRegular); }
 
   build() {
-    if (this.useIconFont && this.glyph().char !== '') {
+    if (this.fontReady && this.useIconFont && this.glyph().char !== '') {
       Text(this.glyph().char).fontFamily(this.glyph().family).fontSize(this.iconSize).fontColor(this.color).accessibilityLevel('no')
     } else {
       IconGlyph({ symbol: this.symbol || toolbarNativeSymbol(this.codepoint), fallback: '', size: this.iconSize,
@@ -475,7 +484,7 @@ function resolvedFluentGlyph(options: IconGlyphOptions): FluentGlyphResult {
 // 或 symbol 为空时回退文字，保持原有布局尺寸。
 @Builder
 export function IconGlyph(options: IconGlyphOptions) {
-  if (options.useIconFont === true && resolvedFluentGlyph(options).char !== '') {
+  if (inkIconReady && options.useIconFont === true && resolvedFluentGlyph(options).char !== '') {
     // Fluent System Icons（MIT，双风格：Filled/Regular 由设置切换，与 Windows 端共用）。
     Text(resolvedFluentGlyph(options).char)
       .fontFamily(resolvedFluentGlyph(options).family)
@@ -575,6 +584,10 @@ export function IconGlyph(options: IconGlyphOptions) {
     SymbolGlyph($r('sys.symbol.lock_open')).fontSize(options.size).fontColor([options.color])
   } else if (options.symbol === 'plus') {
     SymbolGlyph($r('sys.symbol.plus')).fontSize(options.size).fontColor([options.color])
+  } else if (options.symbol === 'minus') {
+    SymbolGlyph($r('sys.symbol.minus')).fontSize(options.size).fontColor([options.color])
+  } else if (options.symbol === 'checkmark') {
+    SymbolGlyph($r('sys.symbol.checkmark')).fontSize(options.size).fontColor([options.color])
   } else if (options.symbol === 'magnifyingglass') {
     SymbolGlyph($r('sys.symbol.magnifyingglass')).fontSize(options.size).fontColor([options.color])
   } else if (options.symbol === 'arrow_clockwise') {

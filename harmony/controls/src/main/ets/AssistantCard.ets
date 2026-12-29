@@ -7,12 +7,16 @@ import { ThemeTokens, themeTokens } from './ThemeTokens';
 import { panelBackground, panelBlurStyle } from './PanelStyle';
 import { StreamMessage } from './StreamMessage';
 import { MOTION_STANDARD } from './Motion';
+import { INK_ICON_REGULAR, ToolbarGlyph } from './IconGlyph';
+import { WindowsGlyph } from './WindowsGlyphs';
 
 export const AI_CARD_WIDTH: number = 360;
 export const AI_CARD_CORNER: number = 8;
 
 @Component
 export struct AssistantCard {
+  @StorageProp(INK_ICON_REGULAR) regularIcons: boolean = true;
+  @Prop useIconFont: boolean = false;
   @Prop dark: boolean = false;
   @Prop state: number = AssistantState.Idle;
   @Prop mode: number = AssistantMode.Auto;
@@ -123,13 +127,12 @@ export struct AssistantCard {
           .fontWeight(FontWeight.Medium)
           .fontColor(this.tokens().textPrimary)
           .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
-        Text('✕')
-          .fontSize(14)
-          .fontColor(this.tokens().textSecondary)
-          .width(44)
-          .height(44)
+        Button({ type: ButtonType.Normal }) {
+          ToolbarGlyph({ codepoint: WindowsGlyph.Close, symbol: 'xmark', iconSize: 17,
+            color: this.tokens().textSecondary, useIconFont: this.useIconFont, regular: this.regularIcons })
+        }.padding(0).width(44).height(44).backgroundColor(Color.Transparent)
           .accessibilityText(t('dialogs.common.close'))
-          .textAlign(TextAlign.Center)
+          .bindTips(t('dialogs.common.close'))
           .borderRadius(6)
           .onClick(() => {
             this.onClose();
@@ -168,8 +171,10 @@ export struct AssistantCard {
                 .layoutWeight(1).height(this.cardMaxHeight < 350 ? 60 : 116).objectFit(ImageFit.Contain)
                 .backgroundColor(this.dark ? '#33000000' : '#0A000000').borderRadius(6)
                 .accessibilityText(t('modules.ai.visualContext.selection')).onClick(() => this.onPreviewImage(-1))
-              Button('×').width(44).height(44).fontSize(23)
-                .fontColor(this.tokens().textPrimary).backgroundColor(this.tokens().surfaceAlt)
+              Button({ type: ButtonType.Normal }) {
+                ToolbarGlyph({ codepoint: WindowsGlyph.Close, symbol: 'xmark', iconSize: 20,
+                  color: this.tokens().textPrimary, useIconFont: this.useIconFont, regular: this.regularIcons })
+              }.width(44).height(44).padding(0).backgroundColor(this.tokens().surfaceAlt)
                 .enabled(this.modeEnabled).accessibilityText(t('controls.panel.remove')).onClick(() => this.onRemoveImage(-1))
             }.width('100%')
             if (this.pendingQuestion) {

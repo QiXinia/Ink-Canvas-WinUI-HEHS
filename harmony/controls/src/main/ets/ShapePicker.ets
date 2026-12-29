@@ -44,8 +44,8 @@ export struct ShapeSymbol {
     Stack({ alignContent: Alignment.BottomEnd }) {
       Canvas(this.context).width(this.iconWidth).height(this.iconHeight).onReady(() => this.draw())
       if (this.sticky) {
-        Text('∞').fontSize(15).fontWeight(FontWeight.Bold).fontColor(this.ink)
-          .height(14).offset({ x: 6, y: 7 })
+        ToolbarGlyph({ codepoint: WindowsGlyph.Pin, iconSize: 13, color: this.ink })
+          .offset({ x: 6, y: 7 })
       }
     }.hitTestBehavior(HitTestMode.None)
   }

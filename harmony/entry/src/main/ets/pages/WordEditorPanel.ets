@@ -1,6 +1,6 @@
 // The reader owns the edit session. The panel keeps no second copy of unsaved text.
 import { KeyboardAvoidMode } from '@kit.ArkUI';
-import { IconGlyph, INK_ICON_REGULAR, WindowsGlyph, themeTokens, mobileLayout } from '@inkcanvas/controls';
+import { ToolbarGlyph, INK_ICON_REGULAR, WindowsGlyph, themeTokens, mobileLayout } from '@inkcanvas/controls';
 import { t } from '@inkcanvas/core';
 
 @Component
@@ -38,13 +38,13 @@ export struct WordEditorPanel {
   }
 
   @Builder
-  private Action(title: string, code: number, fallback: string, enabled: boolean, command: () => void) {
+  private Action(title: string, code: number, enabled: boolean, command: () => void) {
     Row({ space: 6 }) {
-      if (this.useIconFont || this.compact()) {
-        IconGlyph({ symbol: '', fallback: fallback, size: 21, color: themeTokens(this.dark).textPrimary,
-          enabled: false, fluentCodepoint: code, regular: this.regular, useIconFont: this.useIconFont })
+      if (this.useIconFont) {
+        ToolbarGlyph({ codepoint: code, iconSize: 21, color: themeTokens(this.dark).textPrimary,
+          regular: this.regular, useIconFont: true })
       }
-      if (!this.compact()) {
+      if (!this.compact() || !this.useIconFont) {
         Text(title).fontSize(14).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
           .fontColor(themeTokens(this.dark).textPrimary).constraintSize({ maxWidth: 148 })
       }
@@ -75,12 +75,12 @@ export struct WordEditorPanel {
       }.width('100%').layoutWeight(1).scrollBar(BarState.Auto)
       if (this.total > 24) {
         Row({ space: 6 }) {
-          this.Action(t('app.office.previousGroup'), WindowsGlyph.PageLeft, '‹', this.first > 0,
+          this.Action(t('app.office.previousGroup'), WindowsGlyph.PageLeft, this.first > 0,
             () => this.onLoad(this.first - 24))
           Text((this.first + 1) + '–' + Math.min(this.first + 24, this.total) + ' / ' + this.total)
             .fontSize(14).minFontSize(11).maxFontSize(14).maxLines(1)
             .layoutWeight(1).fontColor(themeTokens(this.dark).textSecondary).textAlign(TextAlign.Center)
-          this.Action(t('app.office.nextGroup'), WindowsGlyph.PageRight, '›', this.first + 24 < this.total,
+          this.Action(t('app.office.nextGroup'), WindowsGlyph.PageRight, this.first + 24 < this.total,
             () => this.onLoad(this.first + 24))
         }.width('100%')
       }
@@ -98,9 +98,9 @@ export struct WordEditorPanel {
       .accessibilityText(t('app.office.wordBody') + ' ' + (this.index + 1))
       .onChange((value: string) => { this.draft = value; })
     Row({ space: 6 }) {
-      this.Action(t('dialogs.common.cancel'), WindowsGlyph.Undo, '↶', true, () => this.onClose(false))
+      this.Action(t('dialogs.common.cancel'), WindowsGlyph.Close, true, () => this.onClose(false))
       if (this.hasAnswer) {
-        this.Action(t('app.office.useAssistantBody'), WindowsGlyph.Agent, 'AI', true, () => this.onUseAnswer())
+        this.Action(t('app.office.useAssistantBody'), WindowsGlyph.Agent, true, () => this.onUseAnswer())
       }
       Text(t('app.office.applyChanges')).fontSize(15).fontWeight(FontWeight.Medium).fontColor(Color.White)
         .height(48).textAlign(TextAlign.Center).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -115,7 +115,7 @@ export struct WordEditorPanel {
       Row() {}.width('100%').height('100%').backgroundColor('#66000000').hitTestBehavior(HitTestMode.Block)
       Column({ space: this.compact() ? 6 : 12 }) {
         Row({ space: 6 }) {
-          this.Action(t('dialogs.common.back'), WindowsGlyph.Back, '←', true, () => this.onClose(this.index < 0))
+          this.Action(t('dialogs.common.back'), WindowsGlyph.Back, true, () => this.onClose(this.index < 0))
           Text(t('app.office.wordBody') + (this.index >= 0 ? ' · ' + (this.index + 1) : ''))
             .fontSize(18).fontWeight(FontWeight.Medium).fontColor(themeTokens(this.dark).textPrimary)
             .layoutWeight(1).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -123,7 +123,7 @@ export struct WordEditorPanel {
             Text('*').fontSize(19).fontWeight(FontWeight.Bold).fontColor(themeTokens(this.dark).accent)
               .accessibilityText(t('app.office.unsavedChanges.title'))
           }
-          this.Action(t('app.courseware.saveAsDocx'), WindowsGlyph.SaveStrokes, '↓', true, () => this.onSave())
+          this.Action(t('app.courseware.saveAsDocx'), WindowsGlyph.SaveStrokes, true, () => this.onSave())
         }.width('100%')
         if (this.index < 0) {
           this.Paragraphs()

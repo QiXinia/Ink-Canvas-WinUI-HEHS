@@ -1,4 +1,4 @@
-import { IconGlyph, INK_ICON_REGULAR } from './IconGlyph';
+import { ToolbarGlyph, INK_ICON_REGULAR } from './IconGlyph';
 import { themeTokens } from './ThemeTokens';
 import { WindowsGlyph } from './WindowsGlyphs';
 
@@ -52,8 +52,8 @@ export struct SettingsChoice {
           Text(this.options[this.selected] ?? '').fontSize(13).textAlign(TextAlign.End)
             .constraintSize({ maxWidth: '46%' }).fontColor(themeTokens(this.dark).textSecondary)
           Stack() {
-            IconGlyph({ symbol: '', fallback: '⌄', size: 16, color: themeTokens(this.dark).textSecondary,
-              fluentCodepoint: WindowsGlyph.ChevronDown, regular: this.regular, enabled: false, useIconFont: this.useIconFont })
+            ToolbarGlyph({ codepoint: WindowsGlyph.ChevronDown, symbol: 'chevron_down', iconSize: 16,
+              color: themeTokens(this.dark).textSecondary, regular: this.regular, useIconFont: this.useIconFont })
           }.width(18).height(18).rotate({ angle: this.expanded ? 180 : 0 })
         }.width('100%')
       }.width('100%').constraintSize({ minHeight: 52 }).borderRadius(8)

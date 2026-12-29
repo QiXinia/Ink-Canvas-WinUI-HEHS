@@ -3,7 +3,7 @@ import { t } from '@inkcanvas/core';
 import { BoardPageTile } from './BoardPageTile';
 import type { BoardPreview } from './BoardPreview';
 import { PdfThumbnail } from './PdfOrganizerPanel';
-import { IconGlyph, INK_ICON_REGULAR } from './IconGlyph';
+import { ToolbarGlyph, INK_ICON_REGULAR } from './IconGlyph';
 import { WindowsGlyph } from './WindowsGlyphs';
 import { themeTokens } from './ThemeTokens';
 
@@ -65,8 +65,8 @@ export struct WritingPages {
         }.layoutWeight(1).height(44).borderRadius(6).backgroundColor(Color.Transparent).padding(0)
           .accessibilityText(t('board.toolbar.pageOverview')).onClick(() => this.onOverview())
         Button({ type: ButtonType.Normal }) {
-          IconGlyph({ symbol: '', fallback: '×', size: 17, color: themeTokens(this.dark).textPrimary,
-            enabled: false, fluentCodepoint: WindowsGlyph.Close, regular: this.regular, useIconFont: this.useIconFont })
+          ToolbarGlyph({ codepoint: WindowsGlyph.Close, symbol: 'xmark', iconSize: 17,
+            color: themeTokens(this.dark).textPrimary, regular: this.regular, useIconFont: this.useIconFont })
         }.width(44).height(44).padding(0).backgroundColor(Color.Transparent).borderRadius(6)
           .accessibilityText(t('dialogs.common.close')).onClick(() => this.onClose())
       }.width('100%')

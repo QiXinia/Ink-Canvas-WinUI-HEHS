@@ -227,6 +227,18 @@
       "target": null
     },
     {
+      "name": "MultiselectLtr",
+      "codepoint": "U+E85B",
+      "char": "",
+      "target": null
+    },
+    {
+      "name": "Backspace",
+      "codepoint": "U+F1B2",
+      "char": "",
+      "target": null
+    },
+    {
       "name": "Lock",
       "codepoint": "U+E79E",
       "char": "",

@@ -1,6 +1,6 @@
 import { image } from '@kit.ImageKit';
 import { t } from '@inkcanvas/core';
-import { IconGlyph, WindowsGlyph, themeTokens } from '@inkcanvas/controls';
+import { ToolbarGlyph, WindowsGlyph, themeTokens } from '@inkcanvas/controls';
 import { BoardCloud, BoardCloudHttpError } from '@inkcanvas/platform';
 import type { CloudPresentationEntry } from '@inkcanvas/platform';
 import { CloudPresentationLogin } from './CloudPresentationLogin';
@@ -272,9 +272,9 @@ export struct CloudPresentationViewer {
   @Builder
   private ZoomButton(direction: number) {
     Button({ type: ButtonType.Normal }) {
-      IconGlyph({ symbol: '', fallback: direction < 0 ? '−' : direction > 0 ? '+' : '↔', size: 21,
-        color: themeTokens(this.dark).textPrimary, fluentCodepoint: direction < 0 ? WindowsGlyph.ZoomOut :
-          direction > 0 ? WindowsGlyph.ZoomIn : WindowsGlyph.FitPage, useIconFont: true, enabled: true })
+      ToolbarGlyph({ codepoint: direction < 0 ? WindowsGlyph.ZoomOut : direction > 0 ? WindowsGlyph.ZoomIn : WindowsGlyph.FitPage,
+        symbol: direction < 0 ? 'minus' : direction > 0 ? 'plus' : 'rectangle_stack', iconSize: 21,
+        color: themeTokens(this.dark).textPrimary })
     }.width(44).height(44).padding(0).borderRadius(8).backgroundColor(themeTokens(this.dark).surfaceAlt)
       .enabled(this.canZoom(direction)).opacity(this.canZoom(direction) ? 1 : 0.45)
       .accessibilityText(this.zoomLabel(direction)).bindTips(this.zoomLabel(direction))
@@ -350,8 +350,8 @@ export struct CloudPresentationViewer {
       ForEach(this.entries, (entry: CloudPresentationEntry) => {
         Button({ type: ButtonType.Normal }) {
           Row({ space: 10 }) {
-            IconGlyph({ symbol: '', fallback: '', size: 22, color: themeTokens(this.dark).accent,
-              fluentCodepoint: entry.kind === 'lab' ? WindowsGlyph.TimerWpf : WindowsGlyph.Video, useIconFont: true, enabled: true })
+            ToolbarGlyph({ codepoint: entry.kind === 'lab' ? WindowsGlyph.TimerWpf : WindowsGlyph.Video,
+              iconSize: 22, color: themeTokens(this.dark).accent })
             Column({ space: 2 }) {
               Text(entry.title).fontSize(16).maxLines(2).width('100%').fontColor(themeTokens(this.dark).textPrimary)
               Text(t(entry.kind === 'lab' ? 'app.presentation.labTitle' : 'app.presentation.screenShare'))

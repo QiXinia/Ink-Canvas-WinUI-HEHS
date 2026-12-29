@@ -1,6 +1,7 @@
 // Both bundled font faces use the Fluent codepoints in Windows Glyphs.cs.
 export enum WindowsGlyph {
   Back = 0xF15C,
+  Backspace = 0xF1B2,
   Cursor = 0xE450,
   More = 0xE833,
   Library = 0xF4DD,
@@ -56,6 +57,7 @@ export enum WindowsGlyph {
   PageRight = 0xF2B1,
   ExitBoard = 0xF6E3,
   ChevronDown = 0xF2A4,
+  ChevronUp = 0xF2B7,
   PositionToFront = 0xE9C1,
   PositionForward = 0xE9BD,
   PositionBackward = 0xE9BB,

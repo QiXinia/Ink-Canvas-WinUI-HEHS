@@ -9,6 +9,8 @@ import { ThemeTokens, themeTokens } from './ThemeTokens';
 import { panelBackground, panelBlurStyle } from './PanelStyle';
 import { FormulaView } from './FormulaView';
 import { animateMotion, MOTION_FAST, MOTION_STANDARD, MOTION_SLOW, motionDuration } from './Motion';
+import { INK_ICON_REGULAR, ToolbarGlyph } from './IconGlyph';
+import { WindowsGlyph } from './WindowsGlyphs';
 
 const AI_CYAN: string = '#FF38E1FF';
 const AI_BLUE: string = '#FF2E7BFF';
@@ -16,6 +18,15 @@ const AI_VIOLET: string = '#FF7C4DFF';
 const AI_MINT: string = '#FF22C55E';
 const AI_AMBER: string = '#FFF59E0B';
 const AI_TRACK: string = '#3322D3EE';
+
+@Builder
+function AiCloseButton(color: string, useIconFont: boolean, regular: boolean, close: () => void) {
+  Button({ type: ButtonType.Normal }) {
+    ToolbarGlyph({ codepoint: WindowsGlyph.Close, symbol: 'xmark', iconSize: 17, color: color,
+      useIconFont: useIconFont, regular: regular })
+  }.width(44).height(44).padding(0).borderRadius(7).backgroundColor(Color.Transparent)
+    .accessibilityText(t('dialogs.common.close')).bindTips(t('dialogs.common.close')).onClick(close)
+}
 
 // 圈选阶段文案（0.4s 一档）。
 const SCAN_STAGE_KEYS: string[] = [
@@ -429,6 +440,8 @@ export struct AiGeneratingOverlay {
 
 @Component
 export struct AiResultCard {
+  @StorageProp(INK_ICON_REGULAR) regularIcons: boolean = true;
+  @Prop useIconFont: boolean = false;
   onPasteFormula: (latex: string) => void = () => {};
   @Prop dark: boolean = false;
   @Prop reduceMotion: boolean = false;
@@ -539,13 +552,7 @@ export struct AiResultCard {
               .fontColor(this.accent())
           }
           Blank()
-          Text('✕')
-            .fontSize(14)
-            .fontColor(this.tokens().textSecondary)
-            .padding(8)
-            .onClick(() => {
-              this.onClose();
-            })
+          AiCloseButton(this.tokens().textSecondary, this.useIconFont, this.regularIcons, () => this.onClose())
         }
 
         // 识别文本
@@ -724,6 +731,8 @@ export struct AiResultCard {
 
 @Component
 export struct AiNotesPanel {
+  @StorageProp(INK_ICON_REGULAR) regularIcons: boolean = true;
+  @Prop useIconFont: boolean = false;
   @Prop dark: boolean = false;
   @Prop reduceMotion: boolean = false;
   @Prop notes: LectureNotes = {
@@ -867,13 +876,7 @@ export struct AiNotesPanel {
               .fontSize(10)
               .fontColor('#C6FFFFFF')
             Blank()
-            Text('✕')
-              .fontSize(14)
-              .fontColor('#D8FFFFFF')
-              .padding(6)
-              .onClick(() => {
-                this.onClose();
-              })
+            AiCloseButton('#D8FFFFFF', this.useIconFont, this.regularIcons, () => this.onClose())
           }
           .width('100%')
           Text(this.notesTitle())
@@ -975,6 +978,8 @@ export struct AiNotesPanel {
 
 @Component
 export struct ShapeSnapPanel {
+  @StorageProp(INK_ICON_REGULAR) regularIcons: boolean = true;
+  @Prop useIconFont: boolean = false;
   @Prop dark: boolean = false;
   @Prop reduceMotion: boolean = false;
   @Prop options: ShapeSnapOption[] = [];
@@ -1054,9 +1059,8 @@ export struct ShapeSnapPanel {
             .width(32)
             .height(32)
             .fill('#1F38E1FF')
-          Text('◇')
-            .fontSize(14)
-            .fontColor(AI_CYAN)
+          ToolbarGlyph({ codepoint: WindowsGlyph.ShapesWpf, symbol: 'rectangle_stack', iconSize: 17,
+            color: AI_CYAN, useIconFont: this.useIconFont, regular: this.regularIcons })
         }
         Column({ space: 2 }) {
           Text(t('controls.ai.snap.title'))
@@ -1068,13 +1072,7 @@ export struct ShapeSnapPanel {
             .fontColor(this.tokens().textSecondary)
         }
         Blank()
-        Text('✕')
-          .fontSize(14)
-          .fontColor(this.tokens().textSecondary)
-          .padding(6)
-          .onClick(() => {
-            this.onClose();
-          })
+        AiCloseButton(this.tokens().textSecondary, this.useIconFont, this.regularIcons, () => this.onClose())
       }
       .width('100%')
 

@@ -1,5 +1,5 @@
 import { InkPoint, Matrix3x2, t, transformPointByMatrix } from '@inkcanvas/core';
-import { IconGlyph, WindowsGlyph } from '@inkcanvas/controls';
+import { ToolbarGlyph, WindowsGlyph } from '@inkcanvas/controls';
 import { ConstructionPoint, ConstructionShape, GeometryConstruction, constructionNumber, constructionShapePaths,
   constructionPlacement, newConstruction, solveConstruction } from './GeometryConstruction';
 import { ConstructionHistory, appendConstruction, constructionInputs, constructionOperand, constructionPosition,
@@ -577,8 +577,7 @@ export struct ConstructionPanel {
   @Builder
   private Icon(label: string, glyph: number, symbol: string, run: () => void, enabled: boolean = true) {
     Row() {
-      IconGlyph({ symbol, fallback: label, size: 20, color: this.dark ? '#ECF3FF' : '#172A40', enabled: true,
-        fluentCodepoint: glyph, useIconFont: true })
+      ToolbarGlyph({ codepoint: glyph, symbol: symbol, iconSize: 20, color: this.dark ? '#ECF3FF' : '#172A40' })
     }.width(44).height(44).justifyContent(FlexAlign.Center).borderRadius(9)
       .backgroundColor(this.dark ? '#313E50' : '#E8EEF7')
       .accessibilityRole(AccessibilityRoleType.BUTTON).accessibilityText(label)
@@ -588,9 +587,8 @@ export struct ConstructionPanel {
   @Builder
   private HistoryButton(undo: boolean) {
     Button({ type: ButtonType.Normal }) {
-      IconGlyph({ symbol: undo ? 'undo' : 'redo', fallback: undo ? '↶' : '↷', size: 20,
-        color: this.dark ? '#ECF3FF' : '#172A40', enabled: true, fluentCodepoint: undo ? WindowsGlyph.Undo : WindowsGlyph.Redo,
-        useIconFont: true })
+      ToolbarGlyph({ codepoint: undo ? WindowsGlyph.Undo : WindowsGlyph.Redo, symbol: undo ? 'undo' : 'redo',
+        iconSize: 20, color: this.dark ? '#ECF3FF' : '#172A40' })
     }.width(44).height(44).padding(0).borderRadius(9).backgroundColor(this.dark ? '#313E50' : '#E8EEF7')
       .accessibilityText(t(undo ? 'board.toolbar.undo' : 'board.toolbar.redo'))
       .enabled(!this.busy && (undo ? this.canUndo : this.canRedo))
@@ -783,9 +781,8 @@ export struct ConstructionPanel {
       ForEach(CONSTRUCTION_TABS, (tab: string, index: number) => {
         Button({ type: ButtonType.Normal }) {
           if (constructionCompactLabels(this.viewWidth, this.viewHeight) || (!phone && constructionDockWidth(this.viewWidth) < 220)) {
-            IconGlyph({ symbol: CONSTRUCTION_TAB_SYMBOLS[index], fallback: t('modules.geometry.workbench.' + tab), size: 20,
-              color: (!phone || this.phoneTray) && this.dockTab === tab || this.dark ? '#FFFFFF' : '#202A37',
-              enabled: true, fluentCodepoint: CONSTRUCTION_TAB_GLYPHS[index], useIconFont: true })
+            ToolbarGlyph({ codepoint: CONSTRUCTION_TAB_GLYPHS[index], symbol: CONSTRUCTION_TAB_SYMBOLS[index], iconSize: 20,
+              color: (!phone || this.phoneTray) && this.dockTab === tab || this.dark ? '#FFFFFF' : '#202A37' })
           } else {
             Text(t('modules.geometry.workbench.' + tab)).fontSize(this.viewWidth < 550 ? 12 : 13)
               .textAlign(TextAlign.Center).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })

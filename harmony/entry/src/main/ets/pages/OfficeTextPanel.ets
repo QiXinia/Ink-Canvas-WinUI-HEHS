@@ -1,6 +1,6 @@
 import type { OfficeTextBlock } from './OfficeTextReader';
 import { KeyboardAvoidMode } from '@kit.ArkUI';
-import { IconGlyph, INK_ICON_REGULAR, WindowsGlyph, themeTokens, mobileLayout } from '@inkcanvas/controls';
+import { ToolbarGlyph, INK_ICON_REGULAR, WindowsGlyph, themeTokens, mobileLayout } from '@inkcanvas/controls';
 import { t } from '@inkcanvas/core';
 
 @Component
@@ -29,11 +29,11 @@ export struct OfficeTextPanel {
   }
 
   @Builder
-  private Action(title: string, icon: number, fallback: string, action: () => void) {
-    if (this.compact()) {
+  private Action(title: string, icon: number, action: () => void) {
+    if (this.compact() && this.useIconFont) {
       Row() {
-        IconGlyph({ symbol: '', fallback: fallback, size: 21, color: themeTokens(this.dark).textPrimary,
-          enabled: false, fluentCodepoint: icon, regular: this.regular, useIconFont: this.useIconFont })
+        ToolbarGlyph({ codepoint: icon, iconSize: 21, color: themeTokens(this.dark).textPrimary,
+          regular: this.regular, useIconFont: true })
       }.width(48).height(48).justifyContent(FlexAlign.Center)
         .backgroundColor(themeTokens(this.dark).surfaceAlt).borderRadius(10)
         .focusable(true).accessibilityText(title).bindTips(title).onClick(action)
@@ -53,7 +53,7 @@ export struct OfficeTextPanel {
       Row() {}.width('100%').height('100%').backgroundColor('#66000000').hitTestBehavior(HitTestMode.Block)
       Column({ space: this.viewHeight < 360 ? 4 : 10 }) {
         Row({ space: 8 }) {
-          this.Action(t('dialogs.common.back'), WindowsGlyph.Back, '←', () => this.onClose())
+          this.Action(t('dialogs.common.back'), WindowsGlyph.Back, () => this.onClose())
           Text(this.title).fontSize(18).fontWeight(FontWeight.Medium).layoutWeight(1)
             .fontColor(themeTokens(this.dark).textPrimary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
           Text(this.visibleBlocks().length + ' / ' + this.blocks.length).fontSize(12)
@@ -74,7 +74,7 @@ export struct OfficeTextPanel {
                     .layoutWeight(1).padding({ top: 4, bottom: 4 })
                     .textSelectable(TextSelectableMode.SELECTABLE_FOCUSABLE)
                     .copyOption(CopyOptions.LocalDevice)
-                  this.Action(t('modules.pdf.regionImport.insertToBoard'), WindowsGlyph.AddPage, '+', () => this.onInsert(block.text))
+                  this.Action(t('modules.pdf.regionImport.insertToBoard'), WindowsGlyph.AddPage, () => this.onInsert(block.text))
                 }.width('100%')
               }
             }, (block: OfficeTextBlock, index: number) => this.search + ':' + index + ':' + block.style)

@@ -5,6 +5,7 @@ import { pasteboard } from '@kit.BasicServicesKit';
 import { picker, fileIo } from '@kit.CoreFileKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { Matrix3x2, matrixToArray, stringifyIcink, t } from '@inkcanvas/core';
+import { ToolbarGlyph, WindowsGlyph, themeTokens } from '@inkcanvas/controls';
 import { InkCanvasSurface, CanvasInkRenderer, PointerKind, pointerKind } from '@inkcanvas/platform';
 import { InkController, InkTool, InkEraserMode, PointerSample, buildSceneFromCommands,
   LiveStrokeCommands, Invalidation, CommittedStrokeCommands } from '@inkcanvas/ink';
@@ -403,8 +404,14 @@ export struct WebAnnotationPanel {
         Button(t('app.webAnnotation.exportInk')).enabled(this.ready).onClick(() => this.exportInk())
         Button(this.followingPane ? t('app.webAnnotation.followWholePage') : this.selectingPane ? t('app.webAnnotation.cancelSelection') : t('app.webAnnotation.selectScrollArea')).enabled(this.ready)
           .onClick(() => { void this.toggleFollowingPane().catch(() => { this.status = t('app.webAnnotation.switchFollowAreaFailed'); }); })
-        Button('−').accessibilityText(t('app.webAnnotation.zoomOut')).enabled(this.ready).onClick(() => this.zoom(0.8))
-        Button('+').accessibilityText(t('app.webAnnotation.zoomIn')).enabled(this.ready).onClick(() => this.zoom(1.25))
+        Button({ type: ButtonType.Normal }) {
+          ToolbarGlyph({ codepoint: WindowsGlyph.ZoomOut, symbol: 'minus', iconSize: 20, color: themeTokens(false).textPrimary })
+        }.width(44).height(44).padding(0).backgroundColor(themeTokens(false).surfaceAlt)
+          .accessibilityText(t('app.webAnnotation.zoomOut')).enabled(this.ready).onClick(() => this.zoom(0.8))
+        Button({ type: ButtonType.Normal }) {
+          ToolbarGlyph({ codepoint: WindowsGlyph.ZoomIn, symbol: 'plus', iconSize: 20, color: themeTokens(false).textPrimary })
+        }.width(44).height(44).padding(0).backgroundColor(themeTokens(false).surfaceAlt)
+          .accessibilityText(t('app.webAnnotation.zoomIn')).enabled(this.ready).onClick(() => this.zoom(1.25))
       }.padding({ left: 10, right: 10 }).width('100%')
       if (this.status.length > 0) {
         Text(this.status).fontSize(13).fontColor('#A3291C').padding({ left: 10 }).width('100%')

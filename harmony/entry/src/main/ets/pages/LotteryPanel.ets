@@ -1,6 +1,6 @@
 // @parity src/InkCanvas.App/Views/LotteryWindow.cs
 import { t } from '@inkcanvas/core';
-import { panelBackground, panelBlurStyle, panelTransition, sharedId } from '@inkcanvas/controls';
+import { panelBackground, panelBlurStyle, panelTransition, sharedId, ToolbarGlyph, WindowsGlyph } from '@inkcanvas/controls';
 
 /** Keep the last draw and the editable roster independent of this resizable view. */
 @Component
@@ -55,13 +55,17 @@ export struct LotteryPanel {
     Row({ space: 6 }) {
       Text(t('dialogs.lottery.countTitle')).fontSize(14).layoutWeight(1)
         .fontColor(this.dark ? Color.White : Color.Black)
-      Text('−').fontSize(22).width(46).height(46).textAlign(TextAlign.Center)
-        .fontColor(this.dark ? '#FF85CAFF' : '#FF0067C0')
+      Button({ type: ButtonType.Normal }) {
+        ToolbarGlyph({ codepoint: WindowsGlyph.Subtract, symbol: 'minus', iconSize: 20,
+          color: this.dark ? '#FF85CAFF' : '#FF0067C0' })
+      }.width(46).height(46).padding(0).borderRadius(8).backgroundColor(Color.Transparent)
         .accessibilityText(t('dialogs.lottery.decrease')).focusable(true)
         .onClick(() => { this.count = Math.max(1, this.count - 1); })
       Text(this.count.toString()).fontSize(18).fontColor(this.dark ? Color.White : Color.Black)
-      Text('+').fontSize(22).width(46).height(46).textAlign(TextAlign.Center)
-        .fontColor(this.dark ? '#FF85CAFF' : '#FF0067C0')
+      Button({ type: ButtonType.Normal }) {
+        ToolbarGlyph({ codepoint: WindowsGlyph.Add, symbol: 'plus', iconSize: 20,
+          color: this.dark ? '#FF85CAFF' : '#FF0067C0' })
+      }.width(46).height(46).padding(0).borderRadius(8).backgroundColor(Color.Transparent)
         .accessibilityText(t('dialogs.lottery.increase')).focusable(true)
         .onClick(() => { this.count = Math.min(99, this.count + 1); })
     }.width('100%')

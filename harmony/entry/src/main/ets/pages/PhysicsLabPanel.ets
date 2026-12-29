@@ -8,7 +8,7 @@ import { fileIo, picker } from '@kit.CoreFileKit';
 import { currentLanguage, t } from '@inkcanvas/core';
 import { LabAudio, LabLocation, LabMotion, coursewareFileName, readDocumentBuffer, writeDocumentBytes } from '@inkcanvas/platform';
 import type { LabAudioSamples, LabSampleDetails, LabSamples } from '@inkcanvas/platform';
-import { IconGlyph, WindowsGlyph, panelBackground } from '@inkcanvas/controls';
+import { ToolbarGlyph, WindowsGlyph, panelBackground } from '@inkcanvas/controls';
 import { MAX_LAB_EXPORT, MAX_LAB_TEXT, labBase64Size, labExportName, labImportName,
   labJavaScriptValue, readLabRequest, validLabFrame } from './LabBridgeProtocol';
 import type { LabFrame, LabRequest } from './LabBridgeProtocol';
@@ -611,8 +611,8 @@ export struct PhysicsLabPanel {
       if (!this.ready || this.failed) {
         Column({ space: 12 }) {
           Row() {
-            IconGlyph({ symbol: 'chevron_left', fallback: '‹', size: 24, color: this.dark ? Color.White : '#172A40',
-              enabled: true, fluentCodepoint: WindowsGlyph.Back, useIconFont: true })
+            ToolbarGlyph({ codepoint: WindowsGlyph.Back, symbol: 'chevron_left', iconSize: 24,
+              color: this.dark ? Color.White : '#172A40' })
           }.width(46).height(44).justifyContent(FlexAlign.Center).alignSelf(ItemAlign.Start)
             .accessibilityRole(AccessibilityRoleType.BUTTON).accessibilityText(t('dialogs.common.back')).onClick(() => this.onClose())
           if (this.failed) {

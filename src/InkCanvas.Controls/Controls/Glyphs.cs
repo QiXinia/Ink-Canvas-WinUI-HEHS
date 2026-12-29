@@ -50,6 +50,8 @@ public static class Glyphs
     public const string PositionForward = "\uE9BD";
     public const string PositionBackward = "\uE9BB";
     public const string PositionToBack = "\uE9BF";
+    public const string MultiselectLtr = "\uE85B";
+    public const string Backspace = "\uF1B2";
 
     public const string Lock = "\uE79E";
     public const string Unlock = "\uE7A4";

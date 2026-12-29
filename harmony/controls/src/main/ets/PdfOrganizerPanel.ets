@@ -1,7 +1,7 @@
 import { t, PdfPagePlan, documentPageIndex } from '@inkcanvas/core';
 import type { PdfOutlineItem } from '@inkcanvas/core';
 import { KeyboardAvoidMode } from '@kit.ArkUI';
-import { IconGlyph, INK_ICON_REGULAR } from './IconGlyph';
+import { ToolbarGlyph, INK_ICON_REGULAR } from './IconGlyph';
 import { WindowsGlyph } from './WindowsGlyphs';
 import { themeTokens } from './ThemeTokens';
 import { PageGallery } from './PageGallery';
@@ -267,8 +267,8 @@ export struct PdfOrganizerPanel {
   @Builder
   private ActionIcon(glyph: number, label: string, active: () => boolean, action: () => void) {
     Button({ type: ButtonType.Normal }) {
-      IconGlyph({ symbol: '', fallback: label.substring(0, 1), size: 20, color: themeTokens(this.dark).textPrimary,
-        enabled: false, fluentCodepoint: glyph, regular: this.regular, useIconFont: this.useIconFont })
+      ToolbarGlyph({ codepoint: glyph, iconSize: 20, color: themeTokens(this.dark).textPrimary,
+        regular: this.regular, useIconFont: this.useIconFont })
     }.width(44).height(44).padding(0).borderRadius(8).backgroundColor(Color.Transparent)
       .enabled(active() && !this.busy).opacity(active() && !this.busy ? 1 : 0.32)
       .accessibilityText(label).bindTips(label).hoverEffect(HoverEffect.Highlight).onClick(action)
@@ -372,9 +372,9 @@ export struct PdfOrganizerPanel {
   private EditAction(id: string, glyph: number, label: string, active: () => boolean) {
     Button({ type: ButtonType.Normal }) {
       Row({ space: 5 }) {
-        IconGlyph({ symbol: '', fallback: label.substring(0, 1), size: 19,
+        ToolbarGlyph({ codepoint: glyph, iconSize: 19,
           color: id === 'delete' ? (this.dark ? '#FFFFB4AB' : '#FFB42318') : themeTokens(this.dark).textPrimary,
-          enabled: false, fluentCodepoint: glyph, regular: this.regular, useIconFont: this.useIconFont })
+          regular: this.regular, useIconFont: this.useIconFont })
         if (!this.small()) {
           Text(label).fontSize(13).fontColor(id === 'delete' ? (this.dark ? '#FFFFB4AB' : '#FFB42318') :
             themeTokens(this.dark).textPrimary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -464,8 +464,8 @@ export struct PdfOrganizerPanel {
         if (this.editing) {
           Stack() {
             if (this.plan.selected.includes(page)) {
-              IconGlyph({ symbol: '', fallback: '✓', size: 16, color: Color.White, enabled: false,
-                fluentCodepoint: WindowsGlyph.CheckMark, regular: this.regular, useIconFont: this.useIconFont })
+              ToolbarGlyph({ codepoint: WindowsGlyph.CheckMark, iconSize: 16, color: Color.White,
+                regular: this.regular, useIconFont: this.useIconFont })
             }
           }.width(24).height(24).borderRadius(12).margin(5)
             .border({ radius: 12, width: 1, color: this.plan.selected.includes(page) ? '#FF0067C0' : '#FF8C96A0' })
@@ -481,7 +481,11 @@ export struct PdfOrganizerPanel {
           .fontColor(page === this.current ? themeTokens(this.dark).accent : themeTokens(this.dark).textPrimary)
           .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).flexShrink(1)
         if (page !== index) {
-          Text('← ' + (page + 1)).fontSize(12).fontColor(themeTokens(this.dark).textSecondary)
+          Row({ space: 3 }) {
+            ToolbarGlyph({ codepoint: WindowsGlyph.Back, symbol: 'chevron_left', iconSize: 12,
+              color: themeTokens(this.dark).textSecondary, regular: this.regular, useIconFont: this.useIconFont })
+            Text((page + 1).toString()).fontSize(12).fontColor(themeTokens(this.dark).textSecondary)
+          }
         }
         if (this.plan.rotations[page] > 0) {
           Text(this.plan.rotations[page] + '°').fontSize(12).fontWeight(FontWeight.Medium)

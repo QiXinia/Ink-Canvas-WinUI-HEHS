@@ -7,7 +7,7 @@ import { picker } from '@kit.CoreFileKit';
 import { util } from '@kit.ArkTS';
 import { DocumentScanner, DocType, FilterId, SaveOption, ShootingMode } from '@kit.VisionKit';
 import { t } from '@inkcanvas/core';
-import { IconGlyph, WindowsGlyph, panelBackground } from '@inkcanvas/controls';
+import { ToolbarGlyph, WindowsGlyph, panelBackground } from '@inkcanvas/controls';
 import { readBoardPhoto, writeDocumentBytes } from '@inkcanvas/platform';
 import { SCAN_FILTERS } from './OfficeContract';
 import { OfficePageSource } from './OfficePageSource';
@@ -325,12 +325,17 @@ export struct PaperScanPanel {
   }
 
   @Builder
-  Action(label: string, run: () => void, enabled: boolean = true, primary: boolean = false) {
-    Text(label).fontSize(14).fontWeight(primary ? FontWeight.Medium : FontWeight.Regular)
-      .fontColor(primary || this.dark ? Color.White : '#17191B')
-      .backgroundColor(primary ? '#0067C0' : (this.dark ? '#22FFFFFF' : '#0B000000'))
+  Action(label: string, run: () => void, enabled: boolean = true, primary: boolean = false, glyph: number = 0) {
+    Row({ space: 5 }) {
+      if (glyph !== 0) {
+        ToolbarGlyph({ codepoint: glyph, symbol: 'plus', iconSize: 17, color: primary || this.dark ? Color.White : '#17191B' })
+      }
+      Text(label).fontSize(14).fontWeight(primary ? FontWeight.Medium : FontWeight.Regular)
+        .fontColor(primary || this.dark ? Color.White : '#17191B').textAlign(TextAlign.Center)
+    }.backgroundColor(primary ? '#0067C0' : (this.dark ? '#22FFFFFF' : '#0B000000'))
       .constraintSize({ minHeight: 40, minWidth: 44 }).padding({ left: 12, right: 12, top: 8, bottom: 8 })
-      .borderRadius(7).textAlign(TextAlign.Center).margin({ right: 6, bottom: 6 })
+      .borderRadius(7).margin({ right: 6, bottom: 6 })
+      .accessibilityRole(AccessibilityRoleType.BUTTON).accessibilityText(label)
       .opacity(enabled && !this.busy ? 1 : 0.45).enabled(enabled && !this.busy).onClick(() => run())
   }
 
@@ -409,8 +414,8 @@ export struct PaperScanPanel {
             this.Action(t('dialogs.common.replace') + ' · ' + t('modules.other.visualizer.window.photoName', this.editing + 1),
               () => this.savePhoto(this.editing), true, true)
           }
-          this.Action('+ ' + t('modules.other.visualizer.layout.gallery'), () => this.savePhoto(-1),
-            this.gallery.length < SCAN_PAGE_LIMIT)
+          this.Action(t('modules.other.visualizer.layout.gallery'), () => this.savePhoto(-1),
+            this.gallery.length < SCAN_PAGE_LIMIT, false, WindowsGlyph.Add)
         } else {
           this.Action(t('modules.other.visualizer.toolbar.smartCorrection'), () => {
             void this.perform(async () => {
@@ -522,9 +527,8 @@ export struct PaperScanPanel {
         Column({ space: 8 }) {
           Row({ space: 8 }) {
             Row() {
-              IconGlyph({ symbol: 'chevron_left', fallback: '‹', size: 23,
-                color: this.dark ? Color.White : Color.Black, enabled: true,
-                fluentCodepoint: WindowsGlyph.Back, useIconFont: true })
+              ToolbarGlyph({ codepoint: WindowsGlyph.Back, symbol: 'chevron_left', iconSize: 23,
+                color: this.dark ? Color.White : Color.Black })
             }.width(44).height(44).justifyContent(FlexAlign.Center).enabled(!this.busy)
               .accessibilityRole(AccessibilityRoleType.BUTTON).accessibilityText(t('dialogs.common.back'))
               .onClick(() => this.goBack())

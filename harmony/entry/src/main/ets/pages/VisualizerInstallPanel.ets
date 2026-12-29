@@ -1,4 +1,4 @@
-import { IconGlyph, themeTokens, WindowsGlyph } from '@inkcanvas/controls';
+import { ToolbarGlyph, themeTokens, WindowsGlyph } from '@inkcanvas/controls';
 import { t } from '@inkcanvas/core';
 import { VisualizerPackageSource } from './VisualizerPackageStore';
 
@@ -30,8 +30,8 @@ export struct VisualizerInstallPanel {
       Column({ space: 6 }) {
         Row({ space: 8 }) {
           Button({ type: ButtonType.Normal }) {
-            IconGlyph({ symbol: 'chevron_left', fallback: '‹', size: 22, color: themeTokens(this.dark).textPrimary,
-              enabled: true, fluentCodepoint: WindowsGlyph.Back, useIconFont: true })
+            ToolbarGlyph({ codepoint: WindowsGlyph.Back, symbol: 'chevron_left', iconSize: 22,
+              color: themeTokens(this.dark).textPrimary })
           }.width(44).height(44).padding(0).backgroundColor(Color.Transparent)
             .accessibilityText(t('dialogs.common.back')).onClick(this.onClose)
           Text(t('modules.other.visualizer.module.name')).fontSize(19).fontWeight(FontWeight.Medium)

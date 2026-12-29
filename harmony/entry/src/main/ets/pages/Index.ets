@@ -2690,6 +2690,7 @@ struct Index {
 
       if (this.mode === 'courseware' && this.coursewareKind === 'pdf' && this.pdfSearchOpen) {
         PdfSearchBar({
+          useIconFont: this.iconFontReady,
           dark: this.dark, busy: this.pdfSearchBusy, query: this.pdfQuery, error: this.pdfSearchError,
           hits: this.pdfHits, selected: this.pdfHitIndex,
           onQuery: (query: string) => this.queuePdfSearch(query),
@@ -3621,6 +3622,7 @@ struct Index {
       if (this.formulaOpen) {
         Stack({ alignContent: Alignment.Center }) {
           FormulaEditorPanel({
+            useIconFont: this.iconFontReady,
             dark: this.dark, editing: this.formulaIndex >= 0, initial: this.formulaInitial,
             availableHeight: this.windowHeight,
             onClose: () => this.closeFormulaEditor(),
@@ -3722,6 +3724,7 @@ struct Index {
 
       if (this.selectedId === 'select' && !this.boardOpen) {
         MagicLassoEntry({
+          useIconFont: this.iconFontReady,
           dark: this.dark,
           entryEnabled: this.controller.HasSelection || this.controller.Document.Count > 0,
           armed: this.lassoArmed,
@@ -3961,6 +3964,7 @@ struct Index {
 
       if (this.assistantOpen) {
         AssistantCard({
+          useIconFont: this.iconFontReady,
           sessionId: this.assistantSession.SessionId,
           demoMode: this.assistantDemoMode,
           modelName: this.assistantModelNames[this.assistantModelIndex] ?? '',
@@ -4106,6 +4110,7 @@ struct Index {
       if (this.boardOpen && this.boardNavigatorOpen) {
         Stack({ alignContent: Alignment.TopEnd }) {
           BoardNavigator({
+            useIconFont: this.iconFontReady,
             dark: this.dark,
             mapWidth: Math.min(isTablet() ? 292 : 268, Math.max(220, this.windowWidth - 24)),
             mapHeight: Math.min(isTablet() ? 170 : 156, Math.max(120, this.windowHeight * 0.3)),
@@ -4151,6 +4156,7 @@ struct Index {
       if (this.aiResultOpen) {
         Stack({ alignContent: Alignment.Center }) {
           AiResultCard({
+            useIconFont: this.iconFontReady,
             dark: this.dark,
             reduceMotion: this.isMotionReduced(),
             result: this.aiResult,
@@ -4180,6 +4186,7 @@ struct Index {
       if (this.aiNotesOpen) {
         Stack({ alignContent: Alignment.Top }) {
           AiNotesPanel({
+            useIconFont: this.iconFontReady,
             dark: this.dark,
             reduceMotion: this.isMotionReduced(),
             notes: this.aiNotes,
@@ -4211,6 +4218,7 @@ struct Index {
       if (this.aiSnapOpen) {
         Stack({ alignContent: Alignment.Center }) {
           ShapeSnapPanel({
+            useIconFont: this.iconFontReady,
             dark: this.dark,
             reduceMotion: this.isMotionReduced(),
             options: this.aiSnapOptions,
@@ -5161,8 +5169,10 @@ struct Index {
         .fontSize(13)
         .fontColor(this.dark ? Color.White : Color.Black)
         .layoutWeight(1)
-      Button('−', { type: ButtonType.Normal })
-        .width(44).height(44)
+      Button({ type: ButtonType.Normal }) {
+        ToolbarGlyph({ codepoint: WindowsGlyph.Subtract, symbol: 'minus', iconSize: 20,
+          color: themeTokens(this.dark).textPrimary, useIconFont: this.iconFontReady })
+      }.width(44).height(44).padding(0).backgroundColor(themeTokens(this.dark).surfaceAlt)
         .accessibilityText(t('app.settings.decrease', label))
         .enabled(value() > -PEN_OFFSET_LIMIT)
         .onClick(() => { onChanged(value() - 0.5); })
@@ -5171,8 +5181,10 @@ struct Index {
         .fontSize(13)
         .fontColor(this.dark ? Color.White : Color.Black)
         .textAlign(TextAlign.Center)
-      Button('+', { type: ButtonType.Normal })
-        .width(44).height(44)
+      Button({ type: ButtonType.Normal }) {
+        ToolbarGlyph({ codepoint: WindowsGlyph.Add, symbol: 'plus', iconSize: 20,
+          color: themeTokens(this.dark).textPrimary, useIconFont: this.iconFontReady })
+      }.width(44).height(44).padding(0).backgroundColor(themeTokens(this.dark).surfaceAlt)
         .accessibilityText(t('app.settings.increase', label))
         .enabled(value() < PEN_OFFSET_LIMIT)
         .onClick(() => { onChanged(value() + 0.5); })

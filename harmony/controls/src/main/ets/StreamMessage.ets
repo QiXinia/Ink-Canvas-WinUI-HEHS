@@ -44,10 +44,8 @@ export struct StreamMessage {
         this.BlockView(block)
       }, (block: MdBlock, index: number) => String(index) + '-' + block.Kind + '-' + block.Text)
       if (this.streaming) {
-        Text('▍')
-          .fontSize(14)
-          .fontColor(this.tokens().accent)
-          .opacity(this.cursorOn ? 1 : 0.15)
+        Row().width(2).height(14).backgroundColor(this.tokens().accent)
+          .opacity(this.cursorOn ? 1 : 0.15).accessibilityLevel('no')
       }
     }
     .width('100%')

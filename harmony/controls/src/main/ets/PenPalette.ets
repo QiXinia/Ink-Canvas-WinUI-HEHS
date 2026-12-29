@@ -86,7 +86,7 @@ export struct InkBrushSwatches {
               .border({ width: 1, radius: this.marker ? 6 : 19, color: '#35000000' })
               .borderRadius(this.marker ? 6 : 19)
             if (swatchMatches(packedSwatch(swatch), this.selected)) {
-              IconGlyph({ symbol: '', fallback: '✓', size: 20, enabled: false, regular: this.regular, useIconFont: this.useIconFont,
+              IconGlyph({ symbol: 'checkmark', fallback: '', size: 20, enabled: true, regular: this.regular, useIconFont: this.useIconFont,
                 fluentCodepoint: WindowsGlyph.CheckMark, color: swatch.R * 0.3 + swatch.G * 0.59 + swatch.B * 0.11 > 162 ?
                   '#FF111111' : '#FFFFFFFF' })
             }
@@ -200,20 +200,20 @@ export struct PenPalette {
   }
 
   @Builder
-  private Glyph(code: number, fallback: string, size: number, tint: string) {
-    IconGlyph({ symbol: '', fallback: fallback, size: size, color: tint, enabled: false,
+  private Glyph(code: number, size: number, tint: string) {
+    IconGlyph({ symbol: code === WindowsGlyph.Close ? 'xmark' : '', fallback: '', size: size, color: tint, enabled: true,
       fluentCodepoint: code, regular: this.regular, useIconFont: this.useIconFont })
   }
 
   @Builder
   private TitleBand() {
     Row({ space: 4 }) {
-      this.Glyph(WindowsGlyph.PenWpf, '', 21, this.tokens().textPrimary)
+      this.Glyph(WindowsGlyph.PenWpf, 21, this.tokens().textPrimary)
       Text(t('controls.penPalette.inkOptionsTitle'))
         .fontSize(this.font(17)).fontWeight(FontWeight.Medium).fontColor(this.tokens().textPrimary)
         .layoutWeight(1).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).padding({ left: 5 })
       Button({ type: ButtonType.Normal }) {
-        this.Glyph(this.pinned ? WindowsGlyph.Unpin : WindowsGlyph.Pin, '', 19,
+        this.Glyph(this.pinned ? WindowsGlyph.Unpin : WindowsGlyph.Pin, 19,
           this.pinned ? this.tokens().accent : this.tokens().textPrimary)
       }.width(46).height(46).padding(0).borderRadius(7)
         .backgroundColor(this.pinned ? this.tokens().accentSoft : Color.Transparent)
@@ -221,7 +221,7 @@ export struct PenPalette {
         .bindTips(t(this.pinned ? 'controls.popupHeader.unpinTooltip' : 'controls.popupHeader.pin'))
         .onClick(() => this.onPin())
       Button({ type: ButtonType.Normal }) {
-        this.Glyph(WindowsGlyph.Close, '×', 19, this.tokens().textPrimary)
+        this.Glyph(WindowsGlyph.Close, 19, this.tokens().textPrimary)
       }.width(46).height(46).padding(0).borderRadius(7).backgroundColor(Color.Transparent)
         .accessibilityText(t('dialogs.common.close')).onClick(() => this.onClose())
     }.width('100%').padding({ left: 16, right: 6, top: 5, bottom: 5 })

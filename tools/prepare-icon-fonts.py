@@ -37,9 +37,9 @@ def check_mobile_glyphs(catalog, windows, filled, regular):
         source = by_id.get(icon.get("segoeCodepoint"))
         if source and source.get("fluentCodepoint") != expected:
             raise ValueError(f"{name} uses {expected} but {source['name']} maps to {source.get('fluentCodepoint')}")
-        # Fluent-only layer positions don't have legacy Segoe aliases.
+        # Fluent-only commands don't have legacy Segoe aliases.
         outline = icon.get("fluentName")
-        if name.startswith("Position"):
+        if name.startswith("Position") or name in {"Backspace", "MultiselectLtr"}:
             outline = re.sub(r"(?<!^)(?=[A-Z])", "_", name).lower()
         if outline and filled.get(code) != f"ic_fluent_{outline}_24_filled":
             raise ValueError(f"Incorrect Fluent icon name for {name}. Run node tools/extract-glyphs.mjs.")

@@ -1,5 +1,5 @@
 import { t } from '@inkcanvas/core';
-import { IconGlyph, WindowsGlyph } from '@inkcanvas/controls';
+import { ToolbarGlyph, WindowsGlyph } from '@inkcanvas/controls';
 import { cameraViewSize, containCameraViewport, defaultCameraViewport, fitCameraView, panCameraViewport,
   zoomCameraViewport } from './PaperCameraGeometry';
 import type { CameraViewport } from './PaperCameraGeometry';
@@ -23,9 +23,9 @@ export struct PaperZoomControls {
   @Builder
   private ZoomButton(direction: number) {
     Button({ type: ButtonType.Normal }) {
-      IconGlyph({ symbol: '', fallback: direction < 0 ? '−' : direction > 0 ? '+' : '↔', color: '#ECF3FD', size: 20,
-        fluentCodepoint: direction < 0 ? WindowsGlyph.ZoomOut : direction > 0 ? WindowsGlyph.ZoomIn : WindowsGlyph.FitPage,
-        useIconFont: true, enabled: true })
+      ToolbarGlyph({ codepoint: direction < 0 ? WindowsGlyph.ZoomOut : direction > 0 ? WindowsGlyph.ZoomIn : WindowsGlyph.FitPage,
+        symbol: direction < 0 ? 'minus' : direction > 0 ? 'plus' : 'rectangle_stack', iconSize: 20,
+        color: '#ECF3FD' })
     }.width(44).height(44).padding(0).borderRadius(8).backgroundColor('#223149')
       .enabled(this.available(direction)).opacity(this.available(direction) ? 1 : 0.46)
       .accessibilityText(this.label(direction)).bindTips(this.label(direction))

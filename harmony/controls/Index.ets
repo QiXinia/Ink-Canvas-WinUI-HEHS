@@ -82,6 +82,7 @@ export {
   setIconStyleRegular,
   iconStyleIsRegular,
   INK_ICON_REGULAR,
+  setInkIconReady,
   IconGlyph, ToolbarGlyph
 } from './src/main/ets/IconGlyph';
 export type { GlyphSymbolEntry, IconGlyphOptions, SymbolFluentEntry, FluentGlyphResult } from './src/main/ets/IconGlyph';

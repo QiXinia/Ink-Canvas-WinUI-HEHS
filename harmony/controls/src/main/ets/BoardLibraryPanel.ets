@@ -1,5 +1,5 @@
 import { currentLanguage, t } from '@inkcanvas/core';
-import { IconGlyph, INK_ICON_REGULAR } from './IconGlyph';
+import { ToolbarGlyph, INK_ICON_REGULAR } from './IconGlyph';
 import { themeTokens } from './ThemeTokens';
 import { WindowsGlyph } from './WindowsGlyphs';
 
@@ -48,10 +48,9 @@ export struct BoardLibraryPanel {
   }
 
   @Builder
-  private Glyph(code: number, fallback: string, size: number = 20, accent: boolean = false) {
-    IconGlyph({ symbol: '', fallback: fallback, size: this.useIconFont ? size : 15,
-      color: accent ? themeTokens(this.dark).accent : themeTokens(this.dark).textSecondary, enabled: false,
-      fluentCodepoint: code, regular: this.regularIcons, useIconFont: this.useIconFont })
+  private Glyph(code: number, size: number = 20, accent: boolean = false) {
+    ToolbarGlyph({ codepoint: code, iconSize: size, regular: this.regularIcons, useIconFont: this.useIconFont,
+      color: accent ? themeTokens(this.dark).accent : themeTokens(this.dark).textSecondary })
   }
 
   @Builder
@@ -74,7 +73,7 @@ export struct BoardLibraryPanel {
     Button({ type: ButtonType.Normal }) {
       Row({ space: 6 }) {
         if (this.useIconFont && this.widthVp >= 460) {
-          this.Glyph(code, '', 19, active)
+          this.Glyph(code, 19, active)
         }
         Text(label).fontSize(14).fontWeight(FontWeight.Medium).maxLines(2)
           .fontColor(active ? themeTokens(this.dark).accent : themeTokens(this.dark).textPrimary)
@@ -88,10 +87,10 @@ export struct BoardLibraryPanel {
   @Builder
   private Entry(name: string, history: boolean) {
     Row({ space: 12 }) {
-      this.Glyph(history ? WindowsGlyph.ReplayWpf : WindowsGlyph.Document, history ? '↺' : '▤', 22, true)
+      this.Glyph(history ? WindowsGlyph.ReplayWpf : WindowsGlyph.Document, 22, true)
       Text(this.rowTitle(name, history)).fontSize(14).fontColor(themeTokens(this.dark).textPrimary)
         .layoutWeight(1).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
-      this.Glyph(WindowsGlyph.PageRight, '›', 15)
+      this.Glyph(WindowsGlyph.PageRight, 15)
     }.width('100%').constraintSize({ minHeight: 52 }).padding({ left: 12, right: 10, top: 7, bottom: 7 })
     .borderRadius(7).hoverEffect(HoverEffect.Highlight).accessibilityGroup(true).focusable(true)
     .accessibilityText(this.rowTitle(name, history)).enabled(!this.busy)
@@ -114,7 +113,7 @@ export struct BoardLibraryPanel {
     if (this.history ? this.snapshots.length === 0 : this.filterFiles().length === 0) {
       Column({ space: 10 }) {
         if (this.heightVp >= 410) {
-          this.Glyph(this.history ? WindowsGlyph.ReplayWpf : WindowsGlyph.Library, '▤', 36)
+          this.Glyph(this.history ? WindowsGlyph.ReplayWpf : WindowsGlyph.Library, 36)
         }
         Text(this.history ? t('controls.boardLibrary.noSnapshots') : this.files.length === 0 ?
           t('controls.boardLibrary.noBoards') : t('modules.pdf.view.noMatches'))
@@ -153,7 +152,7 @@ export struct BoardLibraryPanel {
         if (this.busy) {
           LoadingProgress().width(22).height(22).color(themeTokens(this.dark).accent)
         }
-        Button({ type: ButtonType.Normal }) { this.Glyph(WindowsGlyph.Close, '×') }
+        Button({ type: ButtonType.Normal }) { this.Glyph(WindowsGlyph.Close) }
           .backgroundColor(Color.Transparent).borderRadius(7).width(44).height(44).enabled(!this.busy)
           .accessibilityText(t('dialogs.common.close')).onClick(() => this.onClose())
       }.width('100%')

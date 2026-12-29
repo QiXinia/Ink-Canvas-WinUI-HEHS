@@ -4,9 +4,13 @@ import { themeTokens } from './ThemeTokens';
 import { FormulaView } from './FormulaView';
 
 import { FORMULA_TEMPLATES, applyFormulaTemplate } from './FormulaEdit';
+import { INK_ICON_REGULAR, ToolbarGlyph } from './IconGlyph';
+import { WindowsGlyph } from './WindowsGlyphs';
 
 @Component
 export struct FormulaEditorPanel {
+  @StorageProp(INK_ICON_REGULAR) regularIcons: boolean = true;
+  @Prop useIconFont: boolean = false;
   @Prop dark: boolean = false;
   @Prop editing: boolean = false;
   @Prop initial: string = '';
@@ -50,8 +54,10 @@ export struct FormulaEditorPanel {
         Text(this.editing ? t('board.object.editFormula') : t('board.aiCard.latexLabel'))
           .fontSize(18).fontWeight(FontWeight.Medium).fontColor(themeTokens(this.dark).textPrimary)
           .layoutWeight(1).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
-        Button('×').width(44).height(44).fontSize(24)
-          .fontColor(themeTokens(this.dark).textPrimary).backgroundColor(themeTokens(this.dark).surfaceAlt)
+        Button({ type: ButtonType.Normal }) {
+          ToolbarGlyph({ codepoint: WindowsGlyph.Close, symbol: 'xmark', iconSize: 20,
+            color: themeTokens(this.dark).textPrimary, useIconFont: this.useIconFont, regular: this.regularIcons })
+        }.width(44).height(44).padding(0).backgroundColor(themeTokens(this.dark).surfaceAlt)
           .accessibilityText(t('dialogs.common.close')).onClick(() => this.onClose())
         Button(this.editing ? t('dialogs.common.save') : t('floatingBar.more.insert')).height(44)
           .enabled(!this.readOnly && this.draft.length <= FORMULA_MAX_EDITABLE && this.draft.trim().length > 0)

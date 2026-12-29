@@ -1,6 +1,6 @@
 import { t } from '@inkcanvas/core';
 import { themeTokens } from './ThemeTokens';
-import { IconGlyph, INK_ICON_REGULAR } from './IconGlyph';
+import { ToolbarGlyph, INK_ICON_REGULAR } from './IconGlyph';
 import { WindowsGlyph } from './WindowsGlyphs';
 
 @Component
@@ -32,8 +32,8 @@ export struct WritingLayoutPicker {
         }.width('100%').height(49).backgroundColor(this.dark ? '#FF17191E' : '#FFE4EAF2').borderRadius(5).clip(true)
         Row({ space: 5 }) {
           if (top === this.topBar) {
-            IconGlyph({ symbol: '', fallback: '✓', size: 16, enabled: false, useIconFont: this.useIconFont,
-              regular: this.regular, fluentCodepoint: WindowsGlyph.CheckMark, color: themeTokens(this.dark).accent })
+            ToolbarGlyph({ codepoint: WindowsGlyph.CheckMark, iconSize: 16, useIconFont: this.useIconFont,
+              regular: this.regular, color: themeTokens(this.dark).accent })
           }
           Text(t(top ? 'settings.appearance.toolbar.topWriting' : 'settings.appearance.toolbar.floating'))
             .fontSize(13).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).maxFontScale(1.25)

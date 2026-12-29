@@ -1,5 +1,5 @@
 import { t } from '@inkcanvas/core';
-import { panelBackground } from '@inkcanvas/controls';
+import { panelBackground, ToolbarGlyph, WindowsGlyph } from '@inkcanvas/controls';
 import { calculateClassroom, classroomDecimal, ClassroomScores } from './ClassroomMath';
 
 @Component
@@ -19,7 +19,7 @@ export struct ClassroomPanel {
   @State private answer: string = '';
   @State private invalid: boolean = false;
   private keypad: string[][] = [
-    ['C', '(', ')', '⌫'], ['7', '8', '9', '÷'], ['4', '5', '6', '×'],
+    ['C', '(', ')', 'backspace'], ['7', '8', '9', '÷'], ['4', '5', '6', '×'],
     ['1', '2', '3', '−'], ['0', '.', '%', '+']
   ];
 
@@ -56,7 +56,7 @@ export struct ClassroomPanel {
       return;
     }
     if (key === 'C') this.expression = '';
-    else if (key === '⌫') this.expression = this.expression.slice(0, -1);
+    else if (key === 'backspace') this.expression = this.expression.slice(0, -1);
     else {
       const start = this.answer.length === 0 ? this.expression :
         ('+−×÷%'.indexOf(key) >= 0 ? this.answer : '');
@@ -77,10 +77,15 @@ export struct ClassroomPanel {
   }
 
   @Builder
-  private Key(title: string, description: string, active: boolean, available: boolean, tap: () => void) {
-    Text(title).fontSize(18).textAlign(TextAlign.Center)
-      .fontColor(active ? Color.White : this.dark ? Color.White : '#FF16202D')
-      .backgroundColor(active ? '#FF0067C0' : this.dark ? '#FF393E46' : '#FFF0F3F8')
+  private Key(title: string, description: string, active: boolean, available: boolean, tap: () => void, glyph: number = 0) {
+    Button({ type: ButtonType.Normal }) {
+      if (glyph === 0) {
+        Text(title).fontSize(18).textAlign(TextAlign.Center).fontColor(active || this.dark ? Color.White : '#FF16202D')
+      } else {
+        ToolbarGlyph({ codepoint: glyph, iconSize: 21, color: active || this.dark ? Color.White : '#FF16202D',
+          symbol: glyph === WindowsGlyph.Add ? 'plus' : glyph === WindowsGlyph.Subtract ? 'minus' : 'delete_left' })
+      }
+    }.backgroundColor(active ? '#FF0067C0' : this.dark ? '#FF393E46' : '#FFF0F3F8')
       .padding({ left: 4, right: 4, top: 6, bottom: 6 }).layoutWeight(1).constraintSize({ minHeight: 48 })
       .borderRadius(9).opacity(available ? 1 : 0.45).enabled(available).focusable(available)
       .accessibilityText(description).onClick(tap)
@@ -96,15 +101,15 @@ export struct ClassroomPanel {
       } else {
         Text(this.labels[i] || t('app.classroom.team', i + 1)).fontSize(16).maxLines(3).layoutWeight(1.6)
           .textOverflow({ overflow: TextOverflow.Ellipsis }).fontColor(this.dark ? Color.White : Color.Black)
-        this.Key('−', this.titleFor(i) + ' ' + t('app.classroom.subtractPoint'), false,
-          this.scores[i] > -9999, () => { this.changePoints(i, -1); })
+        this.Key('', this.titleFor(i) + ' ' + t('app.classroom.subtractPoint'), false,
+          this.scores[i] > -9999, () => { this.changePoints(i, -1); }, WindowsGlyph.Subtract)
       }
       Text(this.scores[i].toString()).fontSize(27).minFontSize(17).maxFontSize(27).maxLines(1)
         .width(78).textAlign(TextAlign.Center).fontWeight(FontWeight.Medium)
         .fontColor(this.dark ? '#FF85CAFF' : '#FF0067C0')
       if (!this.editing) {
-        this.Key('+', this.titleFor(i) + ' ' + t('app.classroom.addPoint'), true,
-          this.scores[i] < 9999, () => { this.changePoints(i, 1); })
+        this.Key('', this.titleFor(i) + ' ' + t('app.classroom.addPoint'), true,
+          this.scores[i] < 9999, () => { this.changePoints(i, 1); }, WindowsGlyph.Add)
       }
     }.width('100%').padding({ top: 4, bottom: 4 })
   }
@@ -114,9 +119,11 @@ export struct ClassroomPanel {
     Row({ space: 8 }) {
       if (!this.editing) {
         Text(t('app.classroom.teams')).fontSize(15).layoutWeight(1.5).fontColor(this.dark ? Color.White : Color.Black)
-        this.Key('−', t('app.classroom.teams') + ' −1', false, this.scores.length > 2, () => { this.changeTeams(-1); })
+        this.Key('', t('app.classroom.teams') + ' −1', false, this.scores.length > 2,
+          () => { this.changeTeams(-1); }, WindowsGlyph.Subtract)
         Text(this.scores.length.toString()).fontSize(18).fontColor(this.dark ? Color.White : Color.Black)
-        this.Key('+', t('app.classroom.teams') + ' +1', false, this.scores.length < 8, () => { this.changeTeams(1); })
+        this.Key('', t('app.classroom.teams') + ' +1', false, this.scores.length < 8,
+          () => { this.changeTeams(1); }, WindowsGlyph.Add)
       }
       this.Key(this.editing ? t('board.common.confirm') : t('dialogs.lottery.options'),
         this.editing ? t('board.common.confirm') : t('dialogs.lottery.options'), this.editing, true, () => {
@@ -157,8 +164,12 @@ export struct ClassroomPanel {
     ForEach(this.keypad, (row: string[]) => {
       Row({ space: 6 }) {
         ForEach(row, (key: string) => {
-          this.Key(key, key === 'C' ? t('floatingBar.clear.label') : key === '⌫' ?
-            t('dialogs.common.delete') : key, false, true, () => { this.press(key); })
+          if (key === 'backspace') {
+            this.Key('', t('dialogs.common.delete'), false, this.expression.length > 0,
+              () => { this.press(key); }, WindowsGlyph.Backspace)
+          } else {
+            this.Key(key, key === 'C' ? t('floatingBar.clear.label') : key, false, true, () => { this.press(key); })
+          }
         }, (key: string) => key)
       }.width('100%').direction(Direction.Ltr)
     }, (row: string[]) => row[0])
