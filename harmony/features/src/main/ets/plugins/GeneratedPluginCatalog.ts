@@ -9,7 +9,8 @@ const catalog: PluginCatalog = new PluginCatalog([
     { id: "inkcanvas.cloud-sync", nameKey: "modules.other.cloudSync.module.name", version: "1.0.1", defaultEnabled: true, provides: ["presentation.cloud.v1"], requirements: [] },
     { id: "inkcanvas.analytic-geometry", nameKey: "app.module.geometry", version: "2.6.4", defaultEnabled: true, provides: ["geometry.construction.v1"], requirements: [] },
     { id: "inkcanvas.visualizer", nameKey: "modules.other.visualizer.module.name", version: "1.2.1", defaultEnabled: true, provides: ["visualizer.capture.v1"], requirements: [] },
-    { id: "inkcanvas.physics-lab", nameKey: "app.presentation.labTitle", version: "1.0.0", defaultEnabled: true, provides: ["physics.chart.v1"], requirements: [{ id: "inkcanvas.inkcast", minimumVersion: "1.1.0", maximumVersionExclusive: "2.0.0", capability: "inkcast.transport.v1", optional: true }, { id: "inkcanvas.cloud-sync", minimumVersion: "1.0.1", maximumVersionExclusive: "2.0.0", capability: "presentation.cloud.v1", optional: true }] }
+    { id: "inkcanvas.physics-lab", nameKey: "app.presentation.labTitle", version: "1.0.0", defaultEnabled: true, provides: ["physics.chart.v1"], requirements: [{ id: "inkcanvas.inkcast", minimumVersion: "1.1.0", maximumVersionExclusive: "2.0.0", capability: "inkcast.transport.v1", optional: true }, { id: "inkcanvas.cloud-sync", minimumVersion: "1.0.1", maximumVersionExclusive: "2.0.0", capability: "presentation.cloud.v1", optional: true }] },
+    { id: "inkcanvas.shape-expansion", nameKey: "app.module.shapeExpansion", version: "1.4.2", defaultEnabled: true, provides: ["selection.transforms.v1"], requirements: [] }
 ]);
 
 export class MobilePlugins {

@@ -7,5 +7,6 @@ internal object MobilePlugins : PluginCatalog(listOf(
     MobilePlugin("inkcanvas.cloud-sync", "modules.other.cloudSync.module.name", "1.0.1", true, listOf("presentation.cloud.v1"), listOf()),
     MobilePlugin("inkcanvas.analytic-geometry", "app.module.geometry", "2.6.4", true, listOf("geometry.construction.v1"), listOf()),
     MobilePlugin("inkcanvas.visualizer", "modules.other.visualizer.module.name", "1.2.1", true, listOf("visualizer.capture.v1"), listOf()),
-    MobilePlugin("inkcanvas.physics-lab", "app.presentation.labTitle", "1.0.0", true, listOf("physics.chart.v1"), listOf(MobileRequirement("inkcanvas.inkcast", "1.1.0", "2.0.0", "inkcast.transport.v1", true), MobileRequirement("inkcanvas.cloud-sync", "1.0.1", "2.0.0", "presentation.cloud.v1", true)))
+    MobilePlugin("inkcanvas.physics-lab", "app.presentation.labTitle", "1.0.0", true, listOf("physics.chart.v1"), listOf(MobileRequirement("inkcanvas.inkcast", "1.1.0", "2.0.0", "inkcast.transport.v1", true), MobileRequirement("inkcanvas.cloud-sync", "1.0.1", "2.0.0", "presentation.cloud.v1", true))),
+    MobilePlugin("inkcanvas.shape-expansion", "app.module.shapeExpansion", "1.4.2", true, listOf("selection.transforms.v1"), listOf())
 ))

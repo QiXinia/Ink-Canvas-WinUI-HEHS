@@ -9,9 +9,22 @@ const load = p => JSON.parse(readFileSync(new URL('../shared/plugins/' + p, impo
 const providerId = 'inkcanvas.inkcast';
 const consumerId = 'inkcanvas.easytier';
 const labId = 'inkcanvas.physics-lab';
+
 const rule = id => ({ id, minimumVersion: '', maximumVersionExclusive: '', capability: '', optional: false });
 const plugin = (id, requirements = []) => ({ id, nameKey: 'app.test', version: '1.0.0', defaultEnabled: true,
   provides: [], requirements });
+
+test('Advanced selection is a local capability that can be disabled independently', () => {
+  const expansion = 'inkcanvas.shape-expansion';
+  const ability = 'selection.transforms.v1';
+  assert.equal(MobilePlugins.get(expansion).defaultEnabled, true);
+  assert.equal(MobilePlugins.available(expansion, ability, [], []), true);
+  assert.equal(MobilePlugins.available(expansion, ability, [expansion], []), false);
+  assert.equal(MobilePlugins.available(expansion, ability, [], [expansion]), false);
+  assert.equal(MobilePlugins.available(expansion, ability, [providerId, consumerId], ['inkcanvas.cloud-sync']), true);
+  assert.equal(MobilePlugins.available('inkcanvas.analytic-geometry', ability, [], []), false);
+  assert.equal(MobilePlugins.available('inkcanvas.analytic-geometry', 'geometry.construction.v1', [expansion], []), true);
+});
 
 test('The Windows manifests match the canonical catalog and both mobile builds', () => {
   for (const [file, content] of outputs())

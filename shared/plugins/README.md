@@ -10,6 +10,7 @@
 | `inkcanvas.easytier` | `inkcast.easytier.v1` | 依赖同传。用户主动选择已存在的虚拟网络，检查隧道和路由 |
 | `inkcanvas.cloud-sync` | `presentation.cloud.v1` | 同账号授权、演示 ID、接收端选择和停止 |
 | `inkcanvas.analytic-geometry` | `geometry.construction.v1` | 本地构造模型、导入验证、白板撤销 |
+| `inkcanvas.shape-expansion` | `selection.transforms.v1` | 旋转与对称的本地预览，应用一次只记一步撤销。关闭插件不影响基础选择、移动和缩放。 |
 | `inkcanvas.visualizer` | `visualizer.capture.v1` | 相机可用性、系统授权、前后台切换 |
 | `inkcanvas.physics-lab` | `physics.chart.v1` | 移动端提供采集。同传和云同步均为可选，电脑通过演示协议接收可见数据 |
 

@@ -4,6 +4,7 @@
   "NameKey": "app.module.shapeExpansion",
   "Version": "1.4.2",
   "ApiVersion": 1,
+  "Provides": ["selection.transforms.v1"],
   "EntryAssembly": "InkCanvas.Modules.ShapeExpansion.dll",
   "EntryType": "InkCanvas.Modules.ShapeExpansion.ShapeExpansionModule",
   "PackageFiles": []

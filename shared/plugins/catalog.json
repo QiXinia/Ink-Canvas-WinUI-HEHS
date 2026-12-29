@@ -136,6 +136,23 @@
       "Provides": [
         "physics.chart.v1"
       ]
+    },
+    {
+      "Id": "inkcanvas.shape-expansion",
+      "NameKey": "app.module.shapeExpansion",
+      "Version": "1.4.2",
+      "ApiVersion": 1,
+      "Platforms": [
+        "windows",
+        "android",
+        "harmony"
+      ],
+      "DefaultEnabled": true,
+      "Dependencies": [],
+      "Requirements": [],
+      "Provides": [
+        "selection.transforms.v1"
+      ]
     }
   ]
 }
