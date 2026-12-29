@@ -13,6 +13,7 @@ import android.net.Uri
 import android.util.Range
 import android.view.View
 import android.view.ViewGroup
+import android.widget.TextView
 import hehs.inkcanvas.qiqi.plugins.PackageSource
 import hehs.inkcanvas.qiqi.plugins.VisualizerPackageRequest
 import hehs.inkcanvas.qiqi.plugins.VisualizerPackages
@@ -158,8 +159,14 @@ class VisualizerTest {
             for ((x, y) in listOf(.41f to .56f, .46f to .55f, .68f to .54f, .72f to .51f)) append(CameraPoint(x, y))
             end()
         }
-        val dimensions = listOf(390 to 840, 1024 to 768, 325 to 370, 830 to 340)
+        val dimensions = listOf(390 to 840, 1024 to 768, 325 to 370, 830 to 340, 360 to 240, 240 to 360, 414 to 896, 360 to 780)
         fun layout(w: Int, h: Int) {
+            // Simulate asymmetric display cutout and gesture insets without changing the fixture DPI.
+            when (w to h) {
+                414 to 896 -> panel.setPadding(17, 33, 35, 46)
+                360 to 780 -> panel.setPadding(6, 28, 6, 36)
+                else -> panel.setPadding(0, 0, 0, 0)
+            }
             panel.orient(size, if (w > h) 0 else 90, false, 0, false)
             panel.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY))
@@ -182,7 +189,32 @@ class VisualizerTest {
             freeze.performClick()
             panel.state(lens, false, false, true, false, 1f, frozen, true, null)
             layout(w, h)
-            assertTrue(requireNotNull(button(panel, name(Contract.ANNOTATE))).isSelected)
+            val annotation = requireNotNull(button(panel, name(Contract.ANNOTATE))) as ViewGroup
+            assertTrue(annotation.isSelected)
+            val caption = annotation.getChildAt(1) as TextView
+            val layout = requireNotNull(caption.layout)
+            if (w >= 320) {
+                assertTrue("annotation hit area at ${w}x$h", annotation.width >= 60)
+                for (line in 0 until layout.lineCount) {
+                    assertEquals("annotation label at ${w}x$h", 0, layout.getEllipsisCount(line))
+                }
+            }
+            val stage = panel.preview.parent as View
+            assertTrue("preview height at ${w}x$h", stage.height >= 96)
+            fun viewport(root: View) = Rect(0, 0, root.width, root.height).apply {
+                panel.offsetDescendantRectToMyCoords(root, this)
+            }
+            val safe = Rect(panel.paddingLeft, panel.paddingTop, w - panel.paddingRight, h - panel.paddingBottom)
+            assertTrue(safe.contains(viewport(stage)))
+            assertTrue(safe.contains(viewport(requireNotNull(button(panel, name(Contract.BACK))))))
+            if (w >= 320 && h >= 325) {
+                for (key in pack.frozen) {
+                    val kind = VisualizerAction.fromControl(key)
+                    val bounds = viewport(requireNotNull(button(panel, name(kind.label))))
+                    assertTrue("$kind at ${w}x$h $bounds", safe.contains(bounds))
+                    assertFalse(Rect.intersects(viewport(stage), bounds))
+                }
+            }
             requireNotNull(button(panel, name(Contract.INSERT))).performClick()
             System.getProperty("ink.evidence")?.let { root ->
                 val screenshot = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)

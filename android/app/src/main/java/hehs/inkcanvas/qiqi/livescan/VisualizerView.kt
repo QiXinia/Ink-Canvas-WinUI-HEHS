@@ -72,6 +72,8 @@ internal class VisualizerView(
         setTextColor(Color.WHITE)
         textSize = 17f
         maxLines = 1
+        setAutoSizeTextTypeUniformWithConfiguration(13, 17, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+        ellipsize = TextUtils.TruncateAt.END
     }
     private val status = TextView(context).apply {
         setTextColor(accent)
@@ -86,7 +88,7 @@ internal class VisualizerView(
         gravity = Gravity.CENTER
     }
     private val screen = LinearLayout(context).apply { orientation = VERTICAL }
-    private val rail = LinearLayout(context).apply { orientation = VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
+    private val rail = LinearLayout(context).apply { orientation = VERTICAL; gravity = Gravity.CENTER }
     private val palette = VisualizerPalette(context, labels, pack).apply { visibility = GONE }
     private val live = pack.live.map(VisualizerAction::fromControl)
     private val frozen = pack.frozen.map(VisualizerAction::fromControl)
@@ -104,7 +106,16 @@ internal class VisualizerView(
         setBackgroundColor(0xff101318.toInt())
         addView(entryActions, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
     }
-    private val railScroll = ScrollView(context).apply { isFillViewport = false }
+    private var railMaxHeight = Int.MAX_VALUE
+    private val railScroll = object : ScrollView(context) {
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            // Preserve a usable preview in a short split. Landscape has its own full-height column.
+            val cap = if (MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.AT_MOST)
+                MeasureSpec.makeMeasureSpec(minOf(railMaxHeight, MeasureSpec.getSize(heightMeasureSpec)), MeasureSpec.AT_MOST)
+            else heightMeasureSpec
+            super.onMeasure(widthMeasureSpec, cap)
+        }
+    }
     private val header = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
     private val controls = VisualizerAction.entries.associateWith(::control)
     private val gallery = control(VisualizerAction.GALLERY, label = false)
@@ -113,7 +124,7 @@ internal class VisualizerView(
     private val overlay = StageOverlay(context)
     private var sideways: Boolean? = null
     private var columns = 0
-    private var railCell = 62
+    private var railWidth = 0
     private var nativeSize: FrameSize? = null
     private var cameraRotation = 0
     private var manualRotation = 0
@@ -208,7 +219,7 @@ internal class VisualizerView(
             maxLines = 2
             setAutoSizeTextTypeUniformWithConfiguration(if (entry) 11 else 9, if (entry) 15 else 12,
                 1, android.util.TypedValue.COMPLEX_UNIT_SP)
-            if (entry) setPaddingRelative(dp(10), 0, 0, 0)
+            if (entry) setPaddingRelative(dp(10), 0, 0, 0) else setPadding(dp(3), 0, dp(3), 0)
             ellipsize = TextUtils.TruncateAt.END
             gravity = Gravity.CENTER
             importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -216,26 +227,45 @@ internal class VisualizerView(
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        val width = MeasureSpec.getSize(widthMeasureSpec) - paddingLeft - paddingRight
-        val height = MeasureSpec.getSize(heightMeasureSpec) - paddingTop - paddingBottom
-        val landscape = width > height && width >= dp(520)
-        val count = if (landscape) (if (height >= dp(488)) 1 else 2)
-            else ((width - dp(12)) / dp(52)).coerceIn(2, 7)
-        val cell = if (landscape) dp(if (count == 1) 86 else 73) else minOf(dp(86), (width - dp(12)) / count)
-        if (sideways != landscape || columns != count || railCell != cell) {
+        val width = (MeasureSpec.getSize(widthMeasureSpec) - paddingLeft - paddingRight).coerceAtLeast(0)
+        val height = (MeasureSpec.getSize(heightMeasureSpec) - paddingTop - paddingBottom).coerceAtLeast(0)
+        railMaxHeight = (height - dp(if (photo != null && annotating) 202 else 152)).coerceAtLeast(dp(78))
+        val landscape = width > height && width >= dp(350)
+        val portraitSpace = (width - rail.paddingLeft - rail.paddingRight).coerceAtLeast(0)
+        val count = when {
+            landscape -> if (height >= dp(488)) 1 else 2
+            portraitSpace < dp(272) -> (portraitSpace / dp(54)).coerceIn(2, 4)
+            else -> (portraitSpace / dp(68)).coerceIn(4, 7)
+        }
+        val innerWidth = when {
+            !landscape -> portraitSpace
+            count == 1 -> dp(96)
+            width < dp(440) -> dp(130)
+            else -> dp(160)
+        }
+        val sideWidth = innerWidth + rail.paddingLeft + rail.paddingRight
+        if (sideways != landscape || columns != count || railWidth != innerWidth) {
             sideways = landscape
             columns = count
-            railCell = cell
+            railWidth = innerWidth
             orientation = if (landscape) HORIZONTAL else VERTICAL
             screen.layoutParams = if (landscape) LayoutParams(0, MATCH_PARENT, 1f) else LayoutParams(MATCH_PARENT, 0, 1f)
-            railScroll.layoutParams = if (landscape) LayoutParams(cell * count + dp(12), MATCH_PARENT)
+            railScroll.isFillViewport = landscape
+            railScroll.layoutParams = if (landscape) LayoutParams(sideWidth, MATCH_PARENT)
                 else LayoutParams(MATCH_PARENT, WRAP_CONTENT)
             rebuildRail()
         }
-        if (photo != null) {
-            less.visibility = if (width >= dp(342)) VISIBLE else GONE
-            more.visibility = less.visibility
-        }
+        // A narrow split or display cutout can consume most of the header beside the side rail.
+        val stageWidth = if (landscape && railScroll.visibility == VISIBLE) width - sideWidth else width
+        val showZoomButtons = photo != null && stageWidth >= dp(390)
+        more.visibility = if (showZoomButtons) VISIBLE else GONE
+        less.visibility = more.visibility
+        zoomReadout.visibility = if ((ready || photo != null) && stageWidth >= dp(280)) VISIBLE else GONE
+        val liveTools = headerTools.count { controls.getValue(it).visibility == VISIBLE }
+        val fixed = dp(48 + 46 * liveTools + (if (gallery.visibility == VISIBLE) 44 else 0) +
+            (if (showZoomButtons) 88 else 0) + (if (zoomReadout.visibility == VISIBLE) 48 else 0))
+        title.visibility = if (stageWidth - fixed >= dp(128) || startScreen || error != null) VISIBLE else GONE
+        status.visibility = if (stageWidth - fixed >= dp(72) || error != null) VISIBLE else GONE
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
     }
 
@@ -267,10 +297,11 @@ internal class VisualizerView(
             for (r in 0 until rows) {
                 val count = (items.size - offset + rows - r - 1) / (rows - r)
                 val line = LinearLayout(context).apply { gravity = Gravity.CENTER }
+                val cell = minOf(dp(116), railWidth / count)
                 repeat(count) {
                     val kind = items[offset++]
                     line.addView(controls.getValue(kind), LayoutParams(
-                        (railCell - dp(4)).coerceAtLeast(dp(44)), dp(62)).apply {
+                        (cell - 2 * dp(2)).coerceAtLeast(dp(44)), dp(62)).apply {
                         setMargins(dp(2), dp(2), dp(2), dp(2))
                     })
                 }
@@ -573,7 +604,13 @@ private class VisualizerIcon(context: Context, private val kind: VisualizerActio
             VisualizerAction.ANNOTATE -> line(4f, 20f, 6f, 14f, 16f, 4f, 20f, 8f, 10f, 18f, 4f, 20f)
             VisualizerAction.UNDO -> { line(9f, 5f, 4f, 10f, 9f, 15f); line(4f, 10f, 14f, 10f, 18f, 12f, 20f, 17f) }
             VisualizerAction.INSERT -> { rect(3f, 4f, 21f, 20f); line(12f, 8f, 12f, 16f); line(8f, 12f, 16f, 12f) }
-            VisualizerAction.SHARE -> { rect(3f, 4f, 21f, 17f); line(12f, 17f, 12f, 21f); line(8f, 21f, 16f, 21f) }
+            VisualizerAction.SHARE -> {
+                rect(2.5f, 3f, 21.5f, 17f)
+                line(12f, 17f, 12f, 21f)
+                line(8f, 21f, 16f, 21f)
+                line(8f, 10.5f, 12f, 6.5f, 16f, 10.5f)
+                line(12f, 7f, 12f, 14f)
+            }
             VisualizerAction.GALLERY -> { rect(3f, 4f, 21f, 20f); line(4f, 17f, 10f, 11f, 14f, 15f, 17f, 12f, 20f, 15f) }
         }
         canvas.restoreToCount(saved)
