@@ -190,23 +190,31 @@ export function phoneNavigation(width: number, height: number, mode: string): Ph
 
 export interface SelectionActions {
   clone: boolean;
-  colors: boolean;
   remove: boolean;
-  widths: boolean;
+  style: boolean;
+  transform: boolean;
+  layers: boolean;
+  close: boolean;
+  cell: number;
 }
 
-export function parentSelectionPage(page: string): string {
+export function parentSelectionPage(page: string, primaryParent: string = ''): string {
   switch (page) {
     case 'scriptCharacters': case 'scriptLines': case 'scriptStyles': return 'smartScript';
-    case 'smartScript': case 'transform': return 'more';
+    case 'colors': return 'style';
+    case 'smartScript': return 'more';
+    case 'style': case 'transform': case 'layers': return primaryParent;
     default: return '';
   }
 }
 
-// Two fixed actions (overflow and deselect) and four vp of padding on each side.
+// Multi-select and More are always available. Move other actions to More before reducing touch targets.
 export function selectionActions(width: number): SelectionActions {
-  const count = Math.floor((width - 8) / MobileSizing.TOOL);
-  return { clone: count >= 3, colors: count >= 4, remove: count >= 5, widths: count >= 7 };
+  const count = Math.floor((width - 8) / 44);
+  const visible = Math.max(2, Math.min(8, count));
+  const cell = Math.max(44, Math.min(MobileSizing.TOOL, Math.floor((width - 8) / visible)));
+  return { close: count >= 3, transform: count >= 4, layers: count >= 5, style: count >= 6,
+    clone: count >= 7, remove: count >= 8, cell: cell };
 }
 
 export interface SelectionSpace {

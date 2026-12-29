@@ -56,6 +56,14 @@ export function placeToolbar(
   const inflatedObstacle = obstacleRect.isEmpty() ? Rect.empty() : obstacleRect.inflate(gap);
   const inflatedSelection = selectionRect.inflate(gap);
   const handles = handleTargets.map((bounds: number[]): Rect => new Rect(bounds[0], bounds[1], bounds[2], bounds[3]));
+  for (const handle of handles) {
+    if (handle.isEmpty()) continue;
+    candidates.push([x, handle.Top - height - gap], [x, handle.Bottom + gap]);
+    if (handle.Bottom >= selectionRect.Top && handle.Top <= selectionRect.Bottom) {
+      const y = selectionRect.centerY() - height / 2;
+      candidates.push([handle.Left - width - gap, y], [handle.Right + gap, y]);
+    }
+  }
   let best = Rect.empty();
   let bestHandleOverlap = Number.MAX_VALUE;
   let bestScore = Number.MAX_VALUE;

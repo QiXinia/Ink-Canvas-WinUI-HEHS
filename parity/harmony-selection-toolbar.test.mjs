@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import { placeToolbar } from '../harmony/core/src/main/ets/selection/LayoutHelpers.ts';
 import { InkPoint } from '../harmony/core/src/main/ets/ink/InkPoint.ts';
 import { InkStroke } from '../harmony/core/src/main/ets/ink/InkStroke.ts';
@@ -20,6 +21,24 @@ test('the touch selection toolbar leaves room for the rotation handle above a re
   const actual = placeToolbar(work, current, [0, 0, 0, 0], 656, 56, 10, handles);
   assert.ok(handles.every(handle => !overlaps(actual, handle)));
   assert.ok(actual[3] <= handles[4][1]);
+  assert.ok(handles[4][1] - actual[3] <= 10, 'chooses the nearest edge above the rotation touch target');
+});
+
+test('layers are a dedicated page whose button availability is reactive, using the four Fluent layer icons', () => {
+  const control = name => readFileSync(new URL(`../harmony/controls/src/main/ets/${name}.ets`, import.meta.url), 'utf8');
+  const bar = control('SelectionBar');
+  const button = control('SelectionLayerButton');
+  assert.match(bar, /canArrange: this\.arrangeAvailable\[layer\]/);
+  assert.match(button, /@Prop canArrange: boolean = false/);
+  assert.match(button, /\.enabled\(this\.canArrange\)\.opacity\(this\.canArrange/);
+  for (const [i, name] of ['PositionToFront', 'PositionForward', 'PositionBackward', 'PositionToBack'].entries()) {
+    assert.match(bar, new RegExp(`this\\.Arrange\\(${i}.*WindowsGlyph\\.${name}`));
+  }
+  const primary = bar.slice(bar.indexOf('  private Toolbar()'));
+  assert.match(primary, /this\.Item\('style', t\('controls.selectionToolbar.style'\)/);
+  assert.match(primary, /this\.Item\('transform', t\('controls.selectionToolbar.transform'\)/);
+  assert.match(primary, /this\.Item\('layers', t\('controls.selectionToolbar.layers'\)/);
+  assert.doesNotMatch(primary, /this\.WidthButtons\(\)/);
 });
 
 test('a narrow horizontal workspace keeps the toolbar inside and avoids finger targets when an opening exists', () => {

@@ -6,6 +6,7 @@ import type { SelectionActions } from './MobileLayout';
 import { themeTokens } from './ThemeTokens';
 import { panelBackground, panelBlurStyle } from './PanelStyle';
 import { packedSwatch, PEN_COLORS_DARK, Swatch } from './PenPaletteCatalog';
+import { SelectionLayerButton } from './SelectionLayerButton';
 
 @Component
 export struct SelectionBar {
@@ -25,6 +26,7 @@ export struct SelectionBar {
   @Link characterSpacing: number;
   @Link lineSpacing: number;
   @Link group: string;
+  @Link primaryParent: string;
   onCommand: (key: string) => void = () => {};
   onArrange: (layer: number) => void = () => {};
   onColor: (packed: number) => void = () => {};
@@ -37,15 +39,19 @@ export struct SelectionBar {
 
   private activate(key: string): void {
     if (key === '') {
-      this.group = parentSelectionPage(this.group);
-    } else if (key === 'colors' || key === 'more' || key === 'smartScript' || key === 'scriptCharacters' ||
+      this.group = parentSelectionPage(this.group, this.primaryParent);
+    } else if (key === 'style' || key === 'layers' || key === 'colors' || key === 'more' || key === 'smartScript' || key === 'scriptCharacters' ||
       key === 'scriptLines' || key === 'scriptStyles' || key === 'transform') {
+      if (key === 'style' || key === 'layers' || key === 'transform') {
+        this.primaryParent = this.group === 'more' ? 'more' : '';
+      }
       this.group = key;
     } else this.onCommand(key);
   }
 
   private resetMenu(): void {
     this.group = '';
+    this.primaryParent = '';
   }
 
   private barWidth(): number {
@@ -54,18 +60,18 @@ export struct SelectionBar {
     return compactScript ? Math.min(this.widthVp, 386) : this.widthVp;
   }
 
-  private actions(): SelectionActions { return selectionActions(this.widthVp - 48); }
+  private actions(): SelectionActions { return selectionActions(this.widthVp); }
 
   @Builder
   private Item(key: string, label: string, glyph: number) {
     Row({ space: 6 }) {
       ToolbarGlyph({ codepoint: glyph, iconSize: 22, color: this.foreground(key),
         regular: this.regular, useIconFont: this.useIconFont })
-      if (this.widthVp >= 590 && ['clone', 'delete', 'colors', 'more'].includes(key)) {
+      if (this.widthVp >= 590 && ['style', 'transform', 'layers', 'delete'].includes(key)) {
         Text(label).fontSize(13).fontColor(this.foreground(key)).maxLines(1)
           .constraintSize({ maxWidth: 54 }).textOverflow({ overflow: TextOverflow.Ellipsis })
       }
-    }.height(48).padding({ left: 10, right: 10 }).constraintSize({ minWidth: 48 }).justifyContent(FlexAlign.Center)
+    }.height(48).padding({ left: 9, right: 9 }).constraintSize({ minWidth: this.actions().cell }).justifyContent(FlexAlign.Center)
       .backgroundColor(key === 'clone' && this.cloneMode ? '#FF0067C0' : Color.Transparent).borderRadius(10)
       .accessibilityText(label).accessibilitySelected(key === 'clone' && this.cloneMode)
       .bindTips(label).focusable(true).onClick(() => this.activate(key))
@@ -88,7 +94,7 @@ export struct SelectionBar {
             .layoutWeight(1).textOverflow({ overflow: TextOverflow.Ellipsis })
         }
       }
-    }.width(this.hasSelection ? 48 : '100%').height(48).padding({ left: 10, right: 10 }).borderRadius(10)
+    }.width(this.hasSelection ? this.actions().cell : '100%').height(48).padding({ left: 9, right: 9 }).borderRadius(10)
       .backgroundColor(this.multiSelect ? '#FF0067C0' : Color.Transparent)
       .id('SelectionBar-multiSelect').accessibilityText(t('controls.selectionPalette.multiSelect'))
       .accessibilitySelected(this.multiSelect).accessibilityDescription(t('controls.selectionPalette.multiSelectHint'))
@@ -112,12 +118,33 @@ export struct SelectionBar {
   }
 
   @Builder
-  private Arrange(layer: number, label: string, available: boolean) {
-    Text(label).fontSize(14).fontColor(themeTokens(this.dark).textPrimary).textAlign(TextAlign.Center)
-      .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
-      .height(48).padding({ left: 10, right: 10 }).constraintSize({ minWidth: 48, maxWidth: 126 })
-      .enabled(available).focusable(available).opacity(available ? 1 : 0.38)
-      .accessibilityText(label).bindTips(label).onClick(() => this.onArrange(layer))
+  private Arrange(layer: number, label: string, icon: number) {
+    SelectionLayerButton({ action: layer, label: label, glyph: icon, dark: this.dark,
+      useIconFont: this.useIconFont, showLabel: this.widthVp >= 590, canArrange: this.arrangeAvailable[layer],
+      onArrange: (action: number) => this.onArrange(action) })
+  }
+
+  @Builder
+  private Layers() {
+    Scroll() {
+      Row() {
+        this.Arrange(0, t('controls.selectionToolbar.bringToFront'), WindowsGlyph.PositionToFront)
+        this.Arrange(1, t('controls.selectionToolbar.moveForward'), WindowsGlyph.PositionForward)
+        this.Arrange(2, t('controls.selectionToolbar.moveBackward'), WindowsGlyph.PositionBackward)
+        this.Arrange(3, t('controls.selectionToolbar.sendToBack'), WindowsGlyph.PositionToBack)
+      }
+    }.scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Auto).layoutWeight(1)
+  }
+
+  @Builder
+  private Style() {
+    Scroll() {
+      Row() {
+        this.ColorsButton()
+        this.WidthButtons()
+        this.Item('restore', t('controls.selectionToolbar.resetThickness'), WindowsGlyph.Restart)
+      }
+    }.scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Auto).layoutWeight(1)
   }
 
   @Builder
@@ -130,7 +157,7 @@ export struct SelectionBar {
               .border({ radius: 13, width: 1, color: themeTokens(this.dark).stroke })
           }.width(48).height(48).justifyContent(FlexAlign.Center).accessibilityText(t(swatch.LabelKey))
             .focusable(true).bindTips(t(swatch.LabelKey))
-            .onClick(() => { this.onColor(packedSwatch(swatch)); this.group = ''; })
+            .onClick(() => this.onColor(packedSwatch(swatch)))
         }, (swatch: Swatch) => swatch.Name)
       }
     }.scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Auto).layoutWeight(1)
@@ -143,7 +170,9 @@ export struct SelectionBar {
         if (this.hasHandwriting) {
           this.SmartScriptButton()
         }
-        this.PanelAction('transform', t('controls.selectionToolbar.transform'))
+        if (this.hasInk && !this.actions().style) this.Item('style', t('controls.selectionToolbar.style'), WindowsGlyph.Color)
+        if (!this.actions().transform) this.Item('transform', t('controls.selectionToolbar.transform'), WindowsGlyph.GestureRotate)
+        if (!this.actions().layers) this.Item('layers', t('controls.selectionToolbar.layers'), WindowsGlyph.MapLayers)
         if (this.canExport) this.PanelAction('selectionPng', t('controls.selectionToolbar.saveAsImage'))
         Button(t('controls.assistant.status.capturing')).height(44).fontSize(14)
           .constraintSize({ minWidth: 92, maxWidth: 146 }).margin({ left: 3, right: 3 })
@@ -151,23 +180,11 @@ export struct SelectionBar {
         if (!this.actions().clone) {
           this.CloneButton()
         }
-        if (this.hasInk && !this.actions().colors) {
-          this.ColorsButton()
-        }
         if (!this.actions().remove) {
           this.DeleteButton()
         }
-        if (this.hasInk) {
-          if (!this.actions().widths) {
-            this.WidthButtons()
-          }
-          this.Item('restore', t('controls.selectionToolbar.resetThickness'), WindowsGlyph.Restart)
-        }
         this.Item('recognize', t('app.ai.recognizeQuestion'), WindowsGlyph.Assistant)
-        this.Arrange(0, t('controls.selectionToolbar.bringToFront'), this.arrangeAvailable[0])
-        this.Arrange(1, t('controls.selectionToolbar.moveForward'), this.arrangeAvailable[1])
-        this.Arrange(2, t('controls.selectionToolbar.moveBackward'), this.arrangeAvailable[2])
-        this.Arrange(3, t('controls.selectionToolbar.sendToBack'), this.arrangeAvailable[3])
+        if (!this.actions().close) this.Item('clear', t('controls.selectionToolbar.cancel'), WindowsGlyph.Close)
       }
     }.scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Auto).layoutWeight(1)
   }
@@ -302,6 +319,10 @@ export struct SelectionBar {
         this.Item('', t('dialogs.common.back'), WindowsGlyph.Back)
         if (this.group === 'colors' && this.hasInk) {
           this.Palette()
+        } else if (this.group === 'style' && this.hasInk) {
+          this.Style()
+        } else if (this.group === 'layers') {
+          this.Layers()
         } else if (this.group === 'transform') {
           this.TransformActions()
         } else if (this.group === 'smartScript' && this.hasHandwriting) {
@@ -315,23 +336,18 @@ export struct SelectionBar {
         }
       } else {
         this.MultiSelectButton()
+        if (this.hasInk && this.actions().style) this.Item('style', t('controls.selectionToolbar.style'), WindowsGlyph.Color)
+        if (this.actions().transform) this.Item('transform', t('controls.selectionToolbar.transform'), WindowsGlyph.GestureRotate)
+        if (this.actions().layers) this.Item('layers', t('controls.selectionToolbar.layers'), WindowsGlyph.MapLayers)
         if (this.actions().clone) {
           this.CloneButton()
-        }
-        if (this.hasInk) {
-          if (this.actions().colors) {
-            this.ColorsButton()
-          }
-          if (this.actions().widths) {
-            this.WidthButtons()
-          }
         }
         if (this.actions().remove) {
           this.DeleteButton()
         }
         this.Item('more', t('modules.library.inspector.more'), WindowsGlyph.Tools)
       }
-      if (this.hasSelection && (!this.group.length || this.actions().clone)) {
+      if (this.hasSelection && !this.group.length && this.actions().close) {
         this.Item('clear', t('controls.selectionToolbar.cancel'), WindowsGlyph.Close)
       }
     }.padding(4).justifyContent(FlexAlign.SpaceEvenly).width(this.barWidth()).height(56)

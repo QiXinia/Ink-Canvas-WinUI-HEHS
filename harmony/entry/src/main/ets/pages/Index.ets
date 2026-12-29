@@ -593,6 +593,7 @@ struct Index {
   @State cloneMode: boolean = false;
   @State selectionMultiMode: boolean = false;
   @State selectionBarPage: string = '';
+  @State selectionBarParent: string = '';
   @State selectionTransformActive: boolean = false;
   @State selectionOrderAvailable: boolean[] = [false, false, false, false];
   @State hasInkSelection: boolean = false;
@@ -1211,7 +1212,10 @@ struct Index {
       this.boardImagesVersion++;
       this.selectionToolbarOpen = this.controller.HasSelection;
       this.selectionMultiMode = this.controller.MultiSelect;
-      if (!this.selectionToolbarOpen) this.selectionBarPage = '';
+      if (!this.selectionToolbarOpen) {
+        this.selectionBarPage = '';
+        this.selectionBarParent = '';
+      }
       this.refreshSelectionSpacing();
       if (this.selectionToolbarOpen) {
         this.cloneMode = this.controller.CloneMode;
@@ -2872,7 +2876,7 @@ struct Index {
           dark: this.dark, enableBlur: this.blurEnabled, useIconFont: this.iconFontReady,
           widthVp: this.selectionToolbarWidth, cloneMode: this.cloneMode, hasInk: this.hasInkSelection,
           multiSelect: this.selectionMultiMode, hasSelection: this.selectionToolbarOpen,
-          group: $selectionBarPage,
+          group: $selectionBarPage, primaryParent: $selectionBarParent,
           hasHandwriting: this.hasHandwritingSelection,
           canExport: this.toolAvailable('shareCanvas') && !this.shareBusy && !this.pdfExportBusy && !this.boardFileBusy,
           historyRevision: this.selectionToolbarHistory,
@@ -4936,7 +4940,7 @@ struct Index {
     if (this.selectionModeOpen) { this.selectionModeOpen = false; return true; }
     if (this.boardNavigatorOpen) { this.boardNavigatorOpen = false; return true; }
     if (this.selectionBarPage !== '') {
-      this.selectionBarPage = parentSelectionPage(this.selectionBarPage);
+      this.selectionBarPage = parentSelectionPage(this.selectionBarPage, this.selectionBarParent);
       return true;
     }
     if (this.controller.SetMultiSelect(false)) return true;

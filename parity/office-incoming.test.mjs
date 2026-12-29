@@ -393,6 +393,17 @@ test('system Back first disarms multi-select and leaves the selection and its hi
     assert.equal(p.controller.MultiSelect, true);
     assert.deepEqual(p.controller.Selection, [selected]);
   }
+  p.selectionBarPage = 'colors';
+  p.selectionBarParent = 'more';
+  for (const parent of ['style', 'more', '']) {
+    assert.ok(p.onBackPress());
+    assert.equal(p.selectionBarPage, parent);
+    assert.equal(p.controller.MultiSelect, true);
+  }
+  p.selectionBarPage = 'layers';
+  p.selectionBarParent = '';
+  assert.ok(p.onBackPress());
+  assert.equal(p.selectionBarPage, '');
   assert.ok(p.onBackPress());
   assert.equal(p.controller.MultiSelect, false);
   assert.deepEqual(p.controller.Selection, [selected]);

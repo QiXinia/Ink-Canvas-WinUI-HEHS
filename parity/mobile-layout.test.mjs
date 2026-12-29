@@ -117,8 +117,8 @@ test('fixed navigation and selection actions avoid rails even after rotation or 
       const space = selectionSpace(w, h, false, folded, search);
       const view = documentViewport(w, h, false, folded, search);
       const menu = selectionActions(space.width);
-      const count = 2 + Number(menu.clone) + Number(menu.colors) + Number(menu.remove) + 2 * Number(menu.widths);
-      assert.ok(count * 48 + 8 <= space.width);
+      const count = 2 + [menu.clone, menu.remove, menu.style, menu.transform, menu.layers, menu.close].filter(Boolean).length;
+      assert.ok(menu.cell >= 44 && count * menu.cell + 8 <= space.width);
       for (const rect of [[0, 0, 33, 31], [w - 40, h - 38, w, h], [0, 0, w, h]]) {
         const [l, t, r, b] = placeToolbar(space.work, rect, [0, 0, 0, 0], space.width, space.height, 10);
         assert.ok(l >= 0 && t >= view.top && r <= view.width && b <= view.top + view.height);
@@ -137,10 +137,12 @@ test('temporary keyboard insets preserve an overflow menu and narrow windows use
     assert.ok(layout.tools.length <= layout.capacity);
     assert.deepEqual(layout.tools, ['pen', 'eraser', 'undo'].slice(0, layout.capacity - 1).concat('more'));
   }
-  assert.equal(selectionActions(199).colors, false);
-  assert.equal(selectionActions(200).colors, true);
-  assert.equal(selectionActions(248).remove, true);
-  assert.equal(selectionActions(344).widths, true);
+  assert.equal(selectionActions(183).transform, false);
+  assert.equal(selectionActions(184).transform, true);
+  assert.equal(selectionActions(228).layers, true);
+  assert.equal(selectionActions(308).style, true);
+  assert.equal(selectionActions(344).clone, true);
+  assert.equal(selectionActions(360).remove, true);
 });
 
 test('narrow boards prioritize drawing, while search and text retain the phone capture slot', () => {
