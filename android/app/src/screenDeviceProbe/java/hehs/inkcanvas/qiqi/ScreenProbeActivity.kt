@@ -20,11 +20,14 @@ internal class ScreenProbeActivity : MainActivity() {
     private var frameIndex = 0
     private val frame = Runnable { publish() }
     private var reader: PdfReader? = null
+    private var morph: ScreenMorphProbe? = null
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         if (intent.getBooleanExtra("synthetic-reader", false)) window.decorView.post {
             if (!isFinishing && !isDestroyed) showSyntheticReader()
+        } else if (intent.getBooleanExtra("synthetic-morph", false)) window.decorView.post {
+            if (!isFinishing && !isDestroyed) morph = ScreenMorphProbe(this).also { it.show() }
         }
     }
 
@@ -62,11 +65,13 @@ internal class ScreenProbeActivity : MainActivity() {
 
     override fun onPause() {
         reader?.pause()
+        morph?.pause()
         super.onPause()
     }
 
     override fun onDestroy() {
         reader?.close()
+        morph?.close()
         super.onDestroy()
     }
 
