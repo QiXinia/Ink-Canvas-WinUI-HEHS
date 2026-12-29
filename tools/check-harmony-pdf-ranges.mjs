@@ -27,11 +27,16 @@ for (const doc of documents.values()) {
   doc.read = 0;
   doc.requests = 0;
 }
+const restricted = new Map([
+  ['31a253b4-15c5-4d33-9380-9205808c20b4', 'encrypted-annotate.pdf'],
+  ['44a7248c-746d-44b5-8296-b196e170109a', 'encrypted-read-only.pdf'],
+].map(([id, name]) => [id, readFileSync(join(fixtures, name))]));
 const unreadableId = '115b33bb-9acc-4b98-932c-861cf2c8a222';
 const test = `
 import { getDocument, GlobalWorkerOptions } from './pdfjs/pdf.min.mjs';
 import { loadPdfRanges } from './range-source.js';
 const documents = ${JSON.stringify([...documents].map(([id, d]) => [id, d.bytes, d.pages, d.title]))};
+const restricted = ${JSON.stringify([...restricted].map(([id, bytes]) => [id, bytes.length]))};
 const options = {
   standardFontDataUrl: new URL('pdfjs/standard_fonts/', location.href).href,
   useWorkerFetch: false,
@@ -70,6 +75,8 @@ async function testBoardImport(id, length, pages, title) {
   if (opened.status !== 'opened' || opened.count !== pages || opened.sizes) throw new Error('Invalid board page count');
   const limit = 24 * 1024 * 1024;
   try {
+    await requestBoard('page', index, true);
+    await requestBoard('readInk', null, true);
     await requestBoard('boardPage', { index: 0, turns: 0, limit }, true);
     await requestBoard('boardPage', { index, turns: 4, limit }, true);
     await requestBoard('boardPage', { index, turns: 0, limit: limit + 1 }, true);
@@ -89,6 +96,14 @@ async function testBoardImport(id, length, pages, title) {
             (await pdf.getAttachments()) != null) throw new Error('Wrong vector contents for ' + title);
       } finally { await single.destroy(); }
     }
+    for (const [lockedId, lockedSize] of restricted) {
+      const replacement = await requestBoard('openBoardRange', { id: lockedId, length: lockedSize, indices: [0] });
+      if (replacement.status !== 'password') throw new Error('Protected board source was not refused');
+      await requestBoard('boardPage', { index, turns: 0, limit }, true);
+      await requestBoard('boardPage', { index: 0, turns: 0, limit }, true);
+    }
+    await requestBoard('openBoardRange', { id, length, indices: [] }, true);
+    await requestBoard('openBoardRange', { id, length, indices: [-1] }, true);
   } finally { await requestBoard('close'); }
   await requestBoard('boardPage', { index, turns: 0, limit }, true);
 }
@@ -130,7 +145,7 @@ try {
   } finally {
     await broken.destroy();
   }
-  await fetch('/result', { method: 'POST', body: 'PASS PDF ranges, rendering, selected vector pages, rotation and truncated reads' });
+  await fetch('/result', { method: 'POST', body: 'PASS PDF ranges, rendering, selected vector pages, rotation, protected replacement isolation and truncated reads' });
 } catch (error) {
   await fetch('/result', { method: 'POST', body: 'FAIL ' + (error.stack || String(error)) });
 }
@@ -148,7 +163,7 @@ const server = createServer(async (request, response) => {
     return;
   }
   if (path === '/') {
-    const entry = new URL('../android/app/src/main/assets/pdf-fallback/board.html', import.meta.url);
+    const entry = join(assets, 'board.html');
     const html = readFileSync(entry, 'utf8').replace('</head>', '<script type="module" src="test.js"></script></head>');
     return response.writeHead(200, { 'Content-Type': 'text/html' }).end(html);
   }
@@ -163,6 +178,10 @@ const server = createServer(async (request, response) => {
     const doc = documents.get(range[1]);
     const begin = Number(range[2]);
     const length = Number(range[3]);
+    const locked = restricted.get(range[1]);
+    if (locked && length > 0 && length <= 512 * 1024 && begin + length <= locked.length) {
+      return response.writeHead(200, { 'Content-Type': 'application/octet-stream' }).end(locked.subarray(begin, begin + length));
+    }
     if (!doc || length <= 0 || length > 512 * 1024 || begin + length > doc.bytes) return response.writeHead(416).end();
     doc.read += length;
     doc.requests++;

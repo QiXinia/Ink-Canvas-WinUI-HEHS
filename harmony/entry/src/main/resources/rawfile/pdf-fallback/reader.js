@@ -200,6 +200,13 @@ window.pdfReader = {
         return await open(serial, id, arg.password, () => loadPdfRanges(options(arg.password), arg.id, arg.length), arg);
       }
       if (command === 'openBoardRange') {
+        // A rejected replacement must never leave a previous document exportable under the same handle.
+        const old = documents.get(id);
+        if (old?.boardPages) {
+          documents.delete(id);
+          await old.pdf.loadingTask.destroy().catch(() => {});
+          if (serial !== request) throw new Error('Board open canceled');
+        }
         if (!globalThis.pdfEditableInk || !Array.isArray(arg.indices) || !arg.indices.length ||
             arg.indices.length > MAX_PDF_PAGES || arg.indices.some(i => !Number.isSafeInteger(i) || i < 0)) {
           throw new Error('Invalid board selection');
