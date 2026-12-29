@@ -767,5 +767,9 @@
   "app.inkCast.pageConnect": "连接翻页器",
   "app.inkCast.pageEnded": "翻页连接已结束",
   "app.files.recoveryCopyMessage": "文件未能保存。原文件的副本已保留，可另存到新位置。",
-  "app.files.recoveryCopyAction": "另存原文件副本"
+  "app.files.recoveryCopyAction": "另存原文件副本",
+  "app.screenInk.explain": "轻点悬浮笔开始书写，切回触控可操作其他应用。批注不会截取屏幕，退出时清除笔迹。",
+  "app.screenInk.permission": "允许显示在其他应用上层",
+  "app.screenInk.touch": "切回触控",
+  "app.screenInk.failed": "无法启动屏幕批注，请检查悬浮窗权限。"
 }

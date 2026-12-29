@@ -767,5 +767,9 @@
   "app.inkCast.pageConnect": "Anslut fjärrkontroll",
   "app.inkCast.pageEnded": "Fjärrkontrollen är frånkopplad",
   "app.files.recoveryCopyMessage": "Det gick inte att spara filen. En kopia av originalet finns kvar och kan sparas på en annan plats.",
-  "app.files.recoveryCopyAction": "Spara en kopia av originalet som"
+  "app.files.recoveryCopyAction": "Spara en kopia av originalet som",
+  "app.screenInk.explain": "Tryck på den flytande pennan för att skriva. Återgå till pekläge för att använda andra appar. Skärmen spelas inte in. Pennstrecken raderas när du avslutar.",
+  "app.screenInk.permission": "Tillåt visning ovanpå andra appar",
+  "app.screenInk.touch": "Återgå till pekläge",
+  "app.screenInk.failed": "Det gick inte att starta skärmanteckningar. Kontrollera behörigheten att visa ovanpå andra appar."
 }

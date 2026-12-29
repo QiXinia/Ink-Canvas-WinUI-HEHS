@@ -650,6 +650,10 @@ public static class LocKeys
     public const string App_Scan_TapFocus = "app.scan.tapFocus";
     public const string App_Scan_Title = "app.scan.title";
     public const string App_Scan_Torch = "app.scan.torch";
+    public const string App_ScreenInk_Explain = "app.screenInk.explain";
+    public const string App_ScreenInk_Failed = "app.screenInk.failed";
+    public const string App_ScreenInk_Permission = "app.screenInk.permission";
+    public const string App_ScreenInk_Touch = "app.screenInk.touch";
     public const string App_ScreenTracking_Disabled = "app.screenTracking.disabled";
     public const string App_ScreenTracking_NotRunning = "app.screenTracking.notRunning";
     public const string App_Selection_BringToFront = "app.selection.bringToFront";

@@ -767,5 +767,9 @@
   "app.inkCast.pageConnect": "Hubungkan kendali",
   "app.inkCast.pageEnded": "Kendali terputus",
   "app.files.recoveryCopyMessage": "File gagal disimpan. Salinan file asli masih tersedia dan dapat disimpan di lokasi lain.",
-  "app.files.recoveryCopyAction": "Simpan salinan file asli sebagai"
+  "app.files.recoveryCopyAction": "Simpan salinan file asli sebagai",
+  "app.screenInk.explain": "Ketuk pena mengambang untuk menulis. Kembali ke mode sentuh untuk memakai aplikasi lain. Layar tidak direkam. Goresan dihapus saat keluar.",
+  "app.screenInk.permission": "Izinkan tampil di atas aplikasi lain",
+  "app.screenInk.touch": "Kembali ke sentuhan",
+  "app.screenInk.failed": "Anotasi layar tidak dapat dimulai. Periksa izin untuk tampil di atas aplikasi lain."
 }

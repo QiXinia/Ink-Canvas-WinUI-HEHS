@@ -767,5 +767,9 @@
   "app.inkCast.pageConnect": "Connecter la télécommande",
   "app.inkCast.pageEnded": "Télécommande déconnectée",
   "app.files.recoveryCopyMessage": "Impossible d’enregistrer le fichier. Une copie de l’original a été conservée et peut être enregistrée ailleurs.",
-  "app.files.recoveryCopyAction": "Enregistrer une copie de l’original sous"
+  "app.files.recoveryCopyAction": "Enregistrer une copie de l’original sous",
+  "app.screenInk.explain": "Touchez le stylet flottant pour écrire. Revenez au mode tactile pour utiliser les autres applis. L’écran n’est pas capturé. Les traits sont effacés à la fermeture.",
+  "app.screenInk.permission": "Autoriser la superposition sur les autres applis",
+  "app.screenInk.touch": "Revenir au mode tactile",
+  "app.screenInk.failed": "Impossible de lancer l’annotation à l’écran. Vérifiez l’autorisation de superposition."
 }

@@ -767,5 +767,9 @@
   "app.inkCast.pageConnect": "Collega telecomando",
   "app.inkCast.pageEnded": "Telecomando disconnesso",
   "app.files.recoveryCopyMessage": "Impossibile salvare il file. È stata conservata una copia dell’originale che puoi salvare altrove.",
-  "app.files.recoveryCopyAction": "Salva copia dell’originale con nome"
+  "app.files.recoveryCopyAction": "Salva copia dell’originale con nome",
+  "app.screenInk.explain": "Tocca la penna mobile per scrivere. Torna alla modalità tocco per usare altre app. Lo schermo non viene acquisito e i tratti vengono eliminati alla chiusura.",
+  "app.screenInk.permission": "Consenti la visualizzazione sopra altre app",
+  "app.screenInk.touch": "Torna al tocco",
+  "app.screenInk.failed": "Impossibile avviare le annotazioni sullo schermo. Verifica il permesso di visualizzazione sopra altre app."
 }

@@ -767,5 +767,9 @@
   "app.inkCast.pageConnect": "Afstandsbediening verbinden",
   "app.inkCast.pageEnded": "Verbinding verbroken",
   "app.files.recoveryCopyMessage": "Het bestand kon niet worden opgeslagen. Er is een kopie van het origineel bewaard die je ergens anders kunt opslaan.",
-  "app.files.recoveryCopyAction": "Kopie van origineel opslaan als"
+  "app.files.recoveryCopyAction": "Kopie van origineel opslaan als",
+  "app.screenInk.explain": "Tik op de zwevende pen om te schrijven. Schakel terug naar aanraking om andere apps te gebruiken. Het scherm wordt niet vastgelegd. Bij afsluiten wordt de inkt gewist.",
+  "app.screenInk.permission": "Weergave boven andere apps toestaan",
+  "app.screenInk.touch": "Terug naar aanraking",
+  "app.screenInk.failed": "Kan schermannotatie niet starten. Controleer de toestemming voor weergave boven andere apps."
 }

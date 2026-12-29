@@ -767,5 +767,9 @@
   "app.inkCast.pageConnect": "리모컨 연결",
   "app.inkCast.pageEnded": "리모컨 연결이 종료되었습니다",
   "app.files.recoveryCopyMessage": "파일을 저장하지 못했습니다. 보관된 원본 사본을 다른 위치에 저장할 수 있습니다.",
-  "app.files.recoveryCopyAction": "원본 사본을 다른 이름으로 저장"
+  "app.files.recoveryCopyAction": "원본 사본을 다른 이름으로 저장",
+  "app.screenInk.explain": "플로팅 펜을 눌러 필기하세요. 다른 앱을 사용하려면 터치 모드로 돌아가세요. 화면은 캡처되지 않으며 종료하면 필기가 지워집니다.",
+  "app.screenInk.permission": "다른 앱 위에 표시 허용",
+  "app.screenInk.touch": "터치 모드로 돌아가기",
+  "app.screenInk.failed": "화면 필기를 시작할 수 없습니다. 다른 앱 위에 표시 권한을 확인하세요."
 }

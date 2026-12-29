@@ -767,5 +767,9 @@
   "app.inkCast.pageConnect": "Conectar control",
   "app.inkCast.pageEnded": "Control desconectado",
   "app.files.recoveryCopyMessage": "No se pudo guardar el archivo. Se conservó una copia del original que puedes guardar en otra ubicación.",
-  "app.files.recoveryCopyAction": "Guardar copia del original como"
+  "app.files.recoveryCopyAction": "Guardar copia del original como",
+  "app.screenInk.explain": "Toca el lápiz flotante para escribir. Vuelve al modo táctil para usar otras apps. No se captura la pantalla y los trazos se borran al salir.",
+  "app.screenInk.permission": "Permitir mostrar sobre otras apps",
+  "app.screenInk.touch": "Volver al modo táctil",
+  "app.screenInk.failed": "No se pudo iniciar la anotación en pantalla. Revisa el permiso para mostrar sobre otras apps."
 }

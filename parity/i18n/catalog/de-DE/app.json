@@ -767,5 +767,9 @@
   "app.inkCast.pageConnect": "Fernbedienung verbinden",
   "app.inkCast.pageEnded": "Verbindung getrennt",
   "app.files.recoveryCopyMessage": "Die Datei konnte nicht gespeichert werden. Eine Kopie des Originals ist erhalten und kann an einem anderen Ort gespeichert werden.",
-  "app.files.recoveryCopyAction": "Kopie des Originals speichern unter"
+  "app.files.recoveryCopyAction": "Kopie des Originals speichern unter",
+  "app.screenInk.explain": "Zum Schreiben auf den schwebenden Stift tippen. Zur Touchbedienung wechseln, um andere Apps zu nutzen. Der Bildschirm wird nicht aufgenommen. Beim Beenden werden die Striche gelöscht.",
+  "app.screenInk.permission": "Über anderen Apps einblenden erlauben",
+  "app.screenInk.touch": "Zur Touchbedienung",
+  "app.screenInk.failed": "Bildschirmanmerkungen konnten nicht gestartet werden. Bitte die Berechtigung zum Einblenden über anderen Apps prüfen."
 }

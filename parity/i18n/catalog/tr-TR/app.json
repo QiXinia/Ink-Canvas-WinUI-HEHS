@@ -767,5 +767,9 @@
   "app.inkCast.pageConnect": "Kumandayı bağla",
   "app.inkCast.pageEnded": "Kumanda bağlantısı kesildi",
   "app.files.recoveryCopyMessage": "Dosya kaydedilemedi. Özgün dosyanın bir kopyası saklandı. Bu kopyayı başka bir konuma kaydedebilirsiniz.",
-  "app.files.recoveryCopyAction": "Özgün dosyanın kopyasını farklı kaydet"
+  "app.files.recoveryCopyAction": "Özgün dosyanın kopyasını farklı kaydet",
+  "app.screenInk.explain": "Yazmak için yüzen kaleme dokunun. Diğer uygulamaları kullanmak için dokunma moduna dönün. Ekran kaydedilmez ve çıkışta çizgiler silinir.",
+  "app.screenInk.permission": "Diğer uygulamaların üzerinde gösterime izin ver",
+  "app.screenInk.touch": "Dokunma moduna dön",
+  "app.screenInk.failed": "Ekranda not alma başlatılamadı. Diğer uygulamaların üzerinde gösterme iznini kontrol edin."
 }

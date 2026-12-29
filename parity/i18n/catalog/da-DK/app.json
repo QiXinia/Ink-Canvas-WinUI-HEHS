@@ -767,5 +767,9 @@
   "app.inkCast.pageConnect": "Tilslut fjernbetjening",
   "app.inkCast.pageEnded": "Fjernbetjeningen er afbrudt",
   "app.files.recoveryCopyMessage": "Filen kunne ikke gemmes. Du kan gemme den bevarede kopi af originalen et andet sted.",
-  "app.files.recoveryCopyAction": "Gem kopi af originalen som"
+  "app.files.recoveryCopyAction": "Gem kopi af originalen som",
+  "app.screenInk.explain": "Tryk på den flydende pen for at skrive. Skift til berøring for at bruge andre apps. Skærmen optages ikke, og stregerne slettes ved afslutning.",
+  "app.screenInk.permission": "Tillad visning oven på andre apps",
+  "app.screenInk.touch": "Tilbage til berøring",
+  "app.screenInk.failed": "Kan ikke starte skærmnoter. Kontrollér tilladelsen til visning oven på andre apps."
 }

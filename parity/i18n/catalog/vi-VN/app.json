@@ -767,5 +767,9 @@
   "app.inkCast.pageConnect": "Kết nối điều khiển",
   "app.inkCast.pageEnded": "Đã ngắt kết nối điều khiển",
   "app.files.recoveryCopyMessage": "Không thể lưu tệp. Bản sao của tệp gốc vẫn được giữ lại và có thể lưu ở vị trí khác.",
-  "app.files.recoveryCopyAction": "Lưu bản sao tệp gốc vào nơi khác"
+  "app.files.recoveryCopyAction": "Lưu bản sao tệp gốc vào nơi khác",
+  "app.screenInk.explain": "Chạm vào bút nổi để viết. Chuyển về chế độ cảm ứng để dùng ứng dụng khác. Màn hình không bị chụp và nét bút sẽ bị xóa khi thoát.",
+  "app.screenInk.permission": "Cho phép hiển thị trên ứng dụng khác",
+  "app.screenInk.touch": "Trở về chế độ cảm ứng",
+  "app.screenInk.failed": "Không thể bắt đầu chú thích màn hình. Hãy kiểm tra quyền hiển thị trên ứng dụng khác."
 }

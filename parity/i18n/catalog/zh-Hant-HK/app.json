@@ -767,5 +767,9 @@
   "app.inkCast.pageConnect": "連接翻頁器",
   "app.inkCast.pageEnded": "翻頁連線已結束",
   "app.files.recoveryCopyMessage": "未能儲存檔案。已保留原檔案的副本，可另存到其他位置。",
-  "app.files.recoveryCopyAction": "另存原檔案副本"
+  "app.files.recoveryCopyAction": "另存原檔案副本",
+  "app.screenInk.explain": "輕點浮動筆開始書寫，切回觸控即可操作其他應用程式。批註不會擷取螢幕，結束時清除筆跡。",
+  "app.screenInk.permission": "允許顯示在其他應用程式上層",
+  "app.screenInk.touch": "切回觸控",
+  "app.screenInk.failed": "無法啟動螢幕批註，請檢查浮動視窗權限。"
 }

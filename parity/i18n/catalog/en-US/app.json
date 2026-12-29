@@ -767,5 +767,9 @@
   "app.inkCast.pageConnect": "Connect remote",
   "app.inkCast.pageEnded": "Remote disconnected",
   "app.files.recoveryCopyMessage": "Couldn’t save the file. A copy of the original is available to save elsewhere.",
-  "app.files.recoveryCopyAction": "Save a copy of the original as"
+  "app.files.recoveryCopyAction": "Save a copy of the original as",
+  "app.screenInk.explain": "Tap the floating pen to write. Switch back to touch to use other apps. The screen is never captured. Closing the pen clears your ink.",
+  "app.screenInk.permission": "Allow display over other apps",
+  "app.screenInk.touch": "Switch to touch",
+  "app.screenInk.failed": "Could not start screen annotation. Check the permission to display over other apps."
 }

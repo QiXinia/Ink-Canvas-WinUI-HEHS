@@ -767,5 +767,9 @@
   "app.inkCast.pageConnect": "เชื่อมต่อรีโมต",
   "app.inkCast.pageEnded": "ตัดการเชื่อมต่อรีโมตแล้ว",
   "app.files.recoveryCopyMessage": "บันทึกไฟล์ไม่สำเร็จ ระบบเก็บสำเนาต้นฉบับไว้ คุณสามารถบันทึกสำเนานี้ในตำแหน่งอื่นได้",
-  "app.files.recoveryCopyAction": "บันทึกสำเนาต้นฉบับเป็น"
+  "app.files.recoveryCopyAction": "บันทึกสำเนาต้นฉบับเป็น",
+  "app.screenInk.explain": "แตะปากกาลอยเพื่อเขียน กลับสู่โหมดสัมผัสเพื่อใช้แอปอื่น ไม่มีการจับภาพหน้าจอ และลายเส้นจะถูกลบเมื่อออก",
+  "app.screenInk.permission": "อนุญาตให้แสดงทับแอปอื่น",
+  "app.screenInk.touch": "กลับสู่โหมดสัมผัส",
+  "app.screenInk.failed": "เริ่มเขียนบนหน้าจอไม่ได้ โปรดตรวจสอบสิทธิ์แสดงทับแอปอื่น"
 }

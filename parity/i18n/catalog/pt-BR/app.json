@@ -767,5 +767,9 @@
   "app.inkCast.pageConnect": "Conectar controle",
   "app.inkCast.pageEnded": "Controle desconectado",
   "app.files.recoveryCopyMessage": "Não foi possível salvar o arquivo. Uma cópia do original foi preservada e pode ser salva em outro local.",
-  "app.files.recoveryCopyAction": "Salvar cópia do original como"
+  "app.files.recoveryCopyAction": "Salvar cópia do original como",
+  "app.screenInk.explain": "Toque na caneta flutuante para escrever. Volte ao modo de toque para usar outros apps. A tela não é capturada e os traços são apagados ao sair.",
+  "app.screenInk.permission": "Permitir exibição sobre outros apps",
+  "app.screenInk.touch": "Voltar ao modo de toque",
+  "app.screenInk.failed": "Não foi possível iniciar a anotação na tela. Verifique a permissão para exibir sobre outros apps."
 }

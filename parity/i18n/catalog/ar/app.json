@@ -767,5 +767,9 @@
   "app.inkCast.pageConnect": "توصيل جهاز التحكم",
   "app.inkCast.pageEnded": "انتهى اتصال جهاز التحكم",
   "app.files.recoveryCopyMessage": "تعذّر حفظ الملف. احتُفظ بنسخة من الملف الأصلي ويمكنك حفظها في مكان آخر.",
-  "app.files.recoveryCopyAction": "حفظ نسخة من الملف الأصلي باسم"
+  "app.files.recoveryCopyAction": "حفظ نسخة من الملف الأصلي باسم",
+  "app.screenInk.explain": "انقر على القلم العائم للكتابة. عُد إلى اللمس لاستخدام التطبيقات الأخرى. لا تُلتقط الشاشة وتُمحى الكتابة عند الخروج.",
+  "app.screenInk.permission": "السماح بالظهور فوق التطبيقات الأخرى",
+  "app.screenInk.touch": "العودة إلى اللمس",
+  "app.screenInk.failed": "تعذر تشغيل التعليقات على الشاشة. تحقّق من إذن الظهور فوق التطبيقات الأخرى."
 }
