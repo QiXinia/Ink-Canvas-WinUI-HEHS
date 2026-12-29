@@ -4852,6 +4852,7 @@ public static class LocKeys
     public const string Settings_Writing_HighlighterWidth_Title = "settings.writing.highlighterWidth.title";
     public const string Settings_Writing_InkStyle_Title = "settings.writing.inkStyle.title";
     public const string Settings_Writing_InkWashAngle_Title = "settings.writing.inkWashAngle.title";
+    public const string Settings_Writing_InkWashColor_Title = "settings.writing.inkWashColor.title";
     public const string Settings_Writing_InkWashDryness_Title = "settings.writing.inkWashDryness.title";
     public const string Settings_Writing_InkWashFlatness_Title = "settings.writing.inkWashFlatness.title";
     public const string Settings_Writing_InkWashPreview_Title = "settings.writing.inkWashPreview.title";

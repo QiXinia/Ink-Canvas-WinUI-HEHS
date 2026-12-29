@@ -103,6 +103,7 @@
   "settings.writing.section.inkWash": "Tuschpensel",
   "settings.writing.inkWashPreview.title": "Förhandsgranskning av tuschpensel",
   "settings.writing.inkWashWidth.title": "Tuschstreckets bredd (px)",
+  "settings.writing.inkWashColor.title": "Tuschpenselns färg",
   "settings.writing.inkWashDryness.title": "Torr pensel – luckor (%)",
   "settings.writing.inkWashAngle.title": "Sidopennspetsvinkel för tusch (°)",
   "settings.writing.inkWashFlatness.title": "Sidovinkel för platt pennspets i tusch (%)",

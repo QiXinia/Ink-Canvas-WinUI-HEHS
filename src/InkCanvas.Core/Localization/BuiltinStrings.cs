@@ -4856,6 +4856,7 @@ public static class BuiltinStrings
             ["settings.writing.highlighterWidth.title"] = "Highlighter width",
             ["settings.writing.inkStyle.title"] = "Ink style",
             ["settings.writing.inkWashAngle.title"] = "Ink-wash side-tip angle (°)",
+            ["settings.writing.inkWashColor.title"] = "Ink-wash brush color",
             ["settings.writing.inkWashDryness.title"] = "Ink-wash dry brush gaps (%)",
             ["settings.writing.inkWashFlatness.title"] = "Ink-wash flat-tip side angle (%)",
             ["settings.writing.inkWashPreview.title"] = "Ink-wash brush preview",

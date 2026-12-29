@@ -103,6 +103,7 @@
   "settings.writing.section.inkWash": "水墨笔刷",
   "settings.writing.inkWashPreview.title": "水墨笔刷预览",
   "settings.writing.inkWashWidth.title": "水墨笔锋粗细（px）",
+  "settings.writing.inkWashColor.title": "水墨笔刷颜色",
   "settings.writing.inkWashDryness.title": "水墨枯笔飞白（%）",
   "settings.writing.inkWashAngle.title": "水墨侧锋倾角（°）",
   "settings.writing.inkWashFlatness.title": "水墨扁笔侧锋度（%）",

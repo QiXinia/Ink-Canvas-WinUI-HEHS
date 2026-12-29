@@ -4845,6 +4845,7 @@
   "settings.writing.highlighterWidth.title": "Độ rộng bút dạ quang",
   "settings.writing.inkStyle.title": "Kiểu mực",
   "settings.writing.inkWashAngle.title": "Góc ngòi bên cọ mực nước (°)",
+  "settings.writing.inkWashColor.title": "Màu cọ mực nước",
   "settings.writing.inkWashDryness.title": "Khe hở cọ khô mực nước (%)",
   "settings.writing.inkWashFlatness.title": "Góc cạnh ngòi dẹt mực nước (%)",
   "settings.writing.inkWashPreview.title": "Xem trước cọ mực nước",

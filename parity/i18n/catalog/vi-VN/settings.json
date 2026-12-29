@@ -103,6 +103,7 @@
   "settings.writing.section.inkWash": "Cọ mực nước",
   "settings.writing.inkWashPreview.title": "Xem trước cọ mực nước",
   "settings.writing.inkWashWidth.title": "Độ rộng nét cọ mực nước (px)",
+  "settings.writing.inkWashColor.title": "Màu cọ mực nước",
   "settings.writing.inkWashDryness.title": "Khe hở cọ khô mực nước (%)",
   "settings.writing.inkWashAngle.title": "Góc ngòi bên cọ mực nước (°)",
   "settings.writing.inkWashFlatness.title": "Góc cạnh ngòi dẹt mực nước (%)",

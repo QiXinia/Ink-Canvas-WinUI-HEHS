@@ -4845,6 +4845,7 @@
   "settings.writing.highlighterWidth.title": "형광펜 너비",
   "settings.writing.inkStyle.title": "잉크 스타일",
   "settings.writing.inkWashAngle.title": "수묵 측면 촉 기울기(°)",
+  "settings.writing.inkWashColor.title": "수묵 브러시 색상",
   "settings.writing.inkWashDryness.title": "수묵 건필 여백(%)",
   "settings.writing.inkWashFlatness.title": "수묵 평붓 측면 각도(%)",
   "settings.writing.inkWashPreview.title": "수묵 브러시 미리 보기",

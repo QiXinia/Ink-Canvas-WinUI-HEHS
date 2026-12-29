@@ -103,6 +103,7 @@
   "settings.writing.section.inkWash": "Tuschpinsel",
   "settings.writing.inkWashPreview.title": "Tuschpinsel-Vorschau",
   "settings.writing.inkWashWidth.title": "Strichbreite des Tuschpinsels (px)",
+  "settings.writing.inkWashColor.title": "Farbe des Tuschpinsels",
   "settings.writing.inkWashDryness.title": "Lücken des trockenen Tuschpinsels (%)",
   "settings.writing.inkWashAngle.title": "Seitenneigungswinkel des Tuschpinsels (°)",
   "settings.writing.inkWashFlatness.title": "Seitenwinkel der flachen Tuschpinselspitze (%)",

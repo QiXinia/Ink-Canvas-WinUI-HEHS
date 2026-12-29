@@ -4845,6 +4845,7 @@
   "settings.writing.highlighterWidth.title": "हाइलाइटर चौड़ाई",
   "settings.writing.inkStyle.title": "स्याही शैली",
   "settings.writing.inkWashAngle.title": "इंक-वॉश साइड-टिप कोण (°)",
+  "settings.writing.inkWashColor.title": "इंक-वॉश ब्रश का रंग",
   "settings.writing.inkWashDryness.title": "इंक-वॉश सूखा ब्रश अंतराल (%)",
   "settings.writing.inkWashFlatness.title": "इंक-वॉश फ्लैट-टिप साइड कोण (%)",
   "settings.writing.inkWashPreview.title": "इंक-वॉश ब्रश पूर्वावलोकन",

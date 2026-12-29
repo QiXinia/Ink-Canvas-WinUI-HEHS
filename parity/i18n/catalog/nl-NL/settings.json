@@ -103,6 +103,7 @@
   "settings.writing.section.inkWash": "Waterinktkwast",
   "settings.writing.inkWashPreview.title": "Waterinktkwastvoorbeeld",
   "settings.writing.inkWashWidth.title": "Breedte waterinktstreek (px)",
+  "settings.writing.inkWashColor.title": "Kleur van waterinktpenseel",
   "settings.writing.inkWashDryness.title": "Gaten droge kwast bij waterinkt (%)",
   "settings.writing.inkWashAngle.title": "Zijpunt-hoek waterinkt (°)",
   "settings.writing.inkWashFlatness.title": "Zijhoek platte punt waterinkt (%)",

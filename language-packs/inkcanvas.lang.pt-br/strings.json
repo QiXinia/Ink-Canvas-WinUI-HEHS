@@ -4845,6 +4845,7 @@
   "settings.writing.highlighterWidth.title": "Largura do marca-texto",
   "settings.writing.inkStyle.title": "Estilo da tinta",
   "settings.writing.inkWashAngle.title": "Ângulo da ponta lateral da tinta aguada (°)",
+  "settings.writing.inkWashColor.title": "Cor do pincel de tinta aguada",
   "settings.writing.inkWashDryness.title": "Lacunas de pincel seco da tinta aguada (%)",
   "settings.writing.inkWashFlatness.title": "Ângulo lateral da ponta chata da tinta aguada (%)",
   "settings.writing.inkWashPreview.title": "Pré-visualização do pincel de tinta aguada",

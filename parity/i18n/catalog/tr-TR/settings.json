@@ -103,6 +103,7 @@
   "settings.writing.section.inkWash": "Mürekkep yıkama fırçası",
   "settings.writing.inkWashPreview.title": "Mürekkep yıkama fırçası önizlemesi",
   "settings.writing.inkWashWidth.title": "Mürekkep yıkama çizgi genişliği (px)",
+  "settings.writing.inkWashColor.title": "Mürekkep yıkama fırçası rengi",
   "settings.writing.inkWashDryness.title": "Mürekkep yıkama kuru fırça boşlukları (%)",
   "settings.writing.inkWashAngle.title": "Mürekkep yıkama yan uç açısı (°)",
   "settings.writing.inkWashFlatness.title": "Mürekkep yıkama düz uç yan açısı (%)",

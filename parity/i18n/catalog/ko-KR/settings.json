@@ -103,6 +103,7 @@
   "settings.writing.section.inkWash": "수묵 브러시",
   "settings.writing.inkWashPreview.title": "수묵 브러시 미리 보기",
   "settings.writing.inkWashWidth.title": "수묵 획 너비(px)",
+  "settings.writing.inkWashColor.title": "수묵 브러시 색상",
   "settings.writing.inkWashDryness.title": "수묵 건필 여백(%)",
   "settings.writing.inkWashAngle.title": "수묵 측면 촉 기울기(°)",
   "settings.writing.inkWashFlatness.title": "수묵 평붓 측면 각도(%)",

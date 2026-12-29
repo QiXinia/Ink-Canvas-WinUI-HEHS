@@ -4845,6 +4845,7 @@
   "settings.writing.highlighterWidth.title": "Fosforlu kalem genişliği",
   "settings.writing.inkStyle.title": "Mürekkep stili",
   "settings.writing.inkWashAngle.title": "Mürekkep yıkama yan uç açısı (°)",
+  "settings.writing.inkWashColor.title": "Mürekkep yıkama fırçası rengi",
   "settings.writing.inkWashDryness.title": "Mürekkep yıkama kuru fırça boşlukları (%)",
   "settings.writing.inkWashFlatness.title": "Mürekkep yıkama düz uç yan açısı (%)",
   "settings.writing.inkWashPreview.title": "Mürekkep yıkama fırçası önizlemesi",

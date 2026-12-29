@@ -4845,6 +4845,7 @@
   "settings.writing.highlighterWidth.title": "ความกว้างปากกาเน้นข้อความ",
   "settings.writing.inkStyle.title": "สไตล์หมึก",
   "settings.writing.inkWashAngle.title": "มุมปลายข้างหมึกน้ำ (°)",
+  "settings.writing.inkWashColor.title": "สีแปรงหมึกน้ำ",
   "settings.writing.inkWashDryness.title": "ช่องว่างพู่กันแห้งหมึกน้ำ (%)",
   "settings.writing.inkWashFlatness.title": "มุมข้างปลายแบนหมึกน้ำ (%)",
   "settings.writing.inkWashPreview.title": "ตัวอย่างพู่กันหมึกน้ำ",

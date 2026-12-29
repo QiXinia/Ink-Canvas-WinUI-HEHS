@@ -103,6 +103,7 @@
   "settings.writing.section.inkWash": "इंक-वॉश ब्रश",
   "settings.writing.inkWashPreview.title": "इंक-वॉश ब्रश पूर्वावलोकन",
   "settings.writing.inkWashWidth.title": "इंक-वॉश स्ट्रोक चौड़ाई (px)",
+  "settings.writing.inkWashColor.title": "इंक-वॉश ब्रश का रंग",
   "settings.writing.inkWashDryness.title": "इंक-वॉश सूखा ब्रश अंतराल (%)",
   "settings.writing.inkWashAngle.title": "इंक-वॉश साइड-टिप कोण (°)",
   "settings.writing.inkWashFlatness.title": "इंक-वॉश फ्लैट-टिप साइड कोण (%)",

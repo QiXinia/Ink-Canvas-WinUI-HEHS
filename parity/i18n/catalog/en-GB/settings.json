@@ -103,6 +103,7 @@
   "settings.writing.section.inkWash": "Ink-wash brush",
   "settings.writing.inkWashPreview.title": "Ink-wash brush preview",
   "settings.writing.inkWashWidth.title": "Ink-wash stroke width (px)",
+  "settings.writing.inkWashColor.title": "Ink-wash brush colour",
   "settings.writing.inkWashDryness.title": "Ink-wash dry brush gaps (%)",
   "settings.writing.inkWashAngle.title": "Ink-wash side-tip angle (°)",
   "settings.writing.inkWashFlatness.title": "Ink-wash flat-tip side angle (%)",

@@ -4845,6 +4845,7 @@
   "settings.writing.highlighterWidth.title": "Breedte markeerstift",
   "settings.writing.inkStyle.title": "Inktstijl",
   "settings.writing.inkWashAngle.title": "Zijpunt-hoek waterinkt (°)",
+  "settings.writing.inkWashColor.title": "Kleur van waterinktpenseel",
   "settings.writing.inkWashDryness.title": "Gaten droge kwast bij waterinkt (%)",
   "settings.writing.inkWashFlatness.title": "Zijhoek platte punt waterinkt (%)",
   "settings.writing.inkWashPreview.title": "Waterinktkwastvoorbeeld",

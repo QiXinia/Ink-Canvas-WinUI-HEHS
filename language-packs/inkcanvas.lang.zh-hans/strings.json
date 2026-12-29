@@ -4845,6 +4845,7 @@
   "settings.writing.highlighterWidth.title": "荧光笔粗细",
   "settings.writing.inkStyle.title": "笔迹风格",
   "settings.writing.inkWashAngle.title": "水墨侧锋倾角（°）",
+  "settings.writing.inkWashColor.title": "水墨笔刷颜色",
   "settings.writing.inkWashDryness.title": "水墨枯笔飞白（%）",
   "settings.writing.inkWashFlatness.title": "水墨扁笔侧锋度（%）",
   "settings.writing.inkWashPreview.title": "水墨笔刷预览",

@@ -103,6 +103,7 @@
   "settings.writing.section.inkWash": "Pincel de tinta aguada",
   "settings.writing.inkWashPreview.title": "Vista previa del pincel de tinta aguada",
   "settings.writing.inkWashWidth.title": "Anchura del trazo de tinta aguada (px)",
+  "settings.writing.inkWashColor.title": "Color del pincel de tinta aguada",
   "settings.writing.inkWashDryness.title": "Huecos del pincel seco de tinta aguada (%)",
   "settings.writing.inkWashAngle.title": "Ángulo de la punta lateral de tinta aguada (°)",
   "settings.writing.inkWashFlatness.title": "Ángulo lateral de la punta plana de tinta aguada (%)",

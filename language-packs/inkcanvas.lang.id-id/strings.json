@@ -4845,6 +4845,7 @@
   "settings.writing.highlighterWidth.title": "Lebar penyorot",
   "settings.writing.inkStyle.title": "Gaya tinta",
   "settings.writing.inkWashAngle.title": "Sudut ujung samping tinta air (°)",
+  "settings.writing.inkWashColor.title": "Warna kuas tinta air",
   "settings.writing.inkWashDryness.title": "Celah kuas kering tinta air (%)",
   "settings.writing.inkWashFlatness.title": "Sudut samping ujung pipih tinta air (%)",
   "settings.writing.inkWashPreview.title": "Pratinjau kuas tinta air",

@@ -103,6 +103,7 @@
   "settings.writing.section.inkWash": "พู่กันหมึกน้ำ",
   "settings.writing.inkWashPreview.title": "ตัวอย่างพู่กันหมึกน้ำ",
   "settings.writing.inkWashWidth.title": "ความกว้างเส้นหมึกน้ำ (px)",
+  "settings.writing.inkWashColor.title": "สีแปรงหมึกน้ำ",
   "settings.writing.inkWashDryness.title": "ช่องว่างพู่กันแห้งหมึกน้ำ (%)",
   "settings.writing.inkWashAngle.title": "มุมปลายข้างหมึกน้ำ (°)",
   "settings.writing.inkWashFlatness.title": "มุมข้างปลายแบนหมึกน้ำ (%)",

@@ -4845,6 +4845,7 @@
   "settings.writing.highlighterWidth.title": "蛍光ペンの幅",
   "settings.writing.inkStyle.title": "インク スタイル",
   "settings.writing.inkWashAngle.title": "水墨の側鋒角度（°）",
+  "settings.writing.inkWashColor.title": "水墨ブラシの色",
   "settings.writing.inkWashDryness.title": "水墨かすれの隙間（%）",
   "settings.writing.inkWashFlatness.title": "水墨の平鋒側面角度（%）",
   "settings.writing.inkWashPreview.title": "水墨ブラシ プレビュー",

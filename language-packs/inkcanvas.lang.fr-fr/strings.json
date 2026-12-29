@@ -4845,6 +4845,7 @@
   "settings.writing.highlighterWidth.title": "Largeur du surligneur",
   "settings.writing.inkStyle.title": "Style d'encre",
   "settings.writing.inkWashAngle.title": "Angle de pointe latérale de l'encre aquarelle (°)",
+  "settings.writing.inkWashColor.title": "Couleur du pinceau à encre aquarelle",
   "settings.writing.inkWashDryness.title": "Interstices de brosse sèche de l'encre aquarelle (%)",
   "settings.writing.inkWashFlatness.title": "Angle latéral de pointe plate de l'encre aquarelle (%)",
   "settings.writing.inkWashPreview.title": "Aperçu du pinceau à encre aquarelle",

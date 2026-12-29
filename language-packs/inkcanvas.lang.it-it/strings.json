@@ -4845,6 +4845,7 @@
   "settings.writing.highlighterWidth.title": "Larghezza evidenziatore",
   "settings.writing.inkStyle.title": "Stile inchiostro",
   "settings.writing.inkWashAngle.title": "Angolo punta laterale inchiostro acquoso (°)",
+  "settings.writing.inkWashColor.title": "Colore del pennello a inchiostro acquoso",
   "settings.writing.inkWashDryness.title": "Interruzioni pennello asciutto inchiostro acquoso (%)",
   "settings.writing.inkWashFlatness.title": "Angolo laterale punta piatta inchiostro acquoso (%)",
   "settings.writing.inkWashPreview.title": "Anteprima pennello inchiostro acquoso",

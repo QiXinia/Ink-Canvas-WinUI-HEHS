@@ -4845,6 +4845,7 @@
   "settings.writing.highlighterWidth.title": "Ширина маркера",
   "settings.writing.inkStyle.title": "Стиль чернил",
   "settings.writing.inkWashAngle.title": "Угол бокового наконечника туши (°)",
+  "settings.writing.inkWashColor.title": "Цвет кисти для туши",
   "settings.writing.inkWashDryness.title": "Просветы сухой кисти туши (%)",
   "settings.writing.inkWashFlatness.title": "Боковой угол плоского наконечника туши (%)",
   "settings.writing.inkWashPreview.title": "Предпросмотр кисти туши",

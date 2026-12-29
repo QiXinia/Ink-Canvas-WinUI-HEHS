@@ -4845,6 +4845,7 @@
   "settings.writing.highlighterWidth.title": "Highlighter-bredde",
   "settings.writing.inkStyle.title": "Blækstil",
   "settings.writing.inkWashAngle.title": "Blækvask-penselens sidepidsvinkel (°)",
+  "settings.writing.inkWashColor.title": "Farve på tuschpensel",
   "settings.writing.inkWashDryness.title": "Mellemrum ved tør blækvask-pensel (%)",
   "settings.writing.inkWashFlatness.title": "Blækvask-penselens sidevinkel ved flad spids (%)",
   "settings.writing.inkWashPreview.title": "Forhåndsvisning af blækvask-pensel",

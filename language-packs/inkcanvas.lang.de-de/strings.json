@@ -4845,6 +4845,7 @@
   "settings.writing.highlighterWidth.title": "Breite des Textmarkers",
   "settings.writing.inkStyle.title": "Tintenstil",
   "settings.writing.inkWashAngle.title": "Seitenneigungswinkel des Tuschpinsels (°)",
+  "settings.writing.inkWashColor.title": "Farbe des Tuschpinsels",
   "settings.writing.inkWashDryness.title": "Lücken des trockenen Tuschpinsels (%)",
   "settings.writing.inkWashFlatness.title": "Seitenwinkel der flachen Tuschpinselspitze (%)",
   "settings.writing.inkWashPreview.title": "Tuschpinsel-Vorschau",

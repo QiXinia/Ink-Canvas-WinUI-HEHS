@@ -103,6 +103,7 @@
   "settings.writing.section.inkWash": "فرشاة الحبر المائي",
   "settings.writing.inkWashPreview.title": "معاينة فرشاة الحبر المائي",
   "settings.writing.inkWashWidth.title": "عرض خط الحبر المائي (px)",
+  "settings.writing.inkWashColor.title": "لون فرشاة الحبر المائي",
   "settings.writing.inkWashDryness.title": "فجوات الفرشاة الجافة للحبر المائي (%)",
   "settings.writing.inkWashAngle.title": "زاوية الطرف الجانبي للحبر المائي (°)",
   "settings.writing.inkWashFlatness.title": "زاوية الجانب للطرف المسطح للحبر المائي (%)",

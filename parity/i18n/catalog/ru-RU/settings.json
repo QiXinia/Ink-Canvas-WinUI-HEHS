@@ -103,6 +103,7 @@
   "settings.writing.section.inkWash": "Кисть туши",
   "settings.writing.inkWashPreview.title": "Предпросмотр кисти туши",
   "settings.writing.inkWashWidth.title": "Ширина штриха туши (пикс.)",
+  "settings.writing.inkWashColor.title": "Цвет кисти для туши",
   "settings.writing.inkWashDryness.title": "Просветы сухой кисти туши (%)",
   "settings.writing.inkWashAngle.title": "Угол бокового наконечника туши (°)",
   "settings.writing.inkWashFlatness.title": "Боковой угол плоского наконечника туши (%)",

@@ -4845,6 +4845,7 @@
   "settings.writing.highlighterWidth.title": "Överstrykningspennans bredd",
   "settings.writing.inkStyle.title": "Bläckstil",
   "settings.writing.inkWashAngle.title": "Sidopennspetsvinkel för tusch (°)",
+  "settings.writing.inkWashColor.title": "Tuschpenselns färg",
   "settings.writing.inkWashDryness.title": "Torr pensel – luckor (%)",
   "settings.writing.inkWashFlatness.title": "Sidovinkel för platt pennspets i tusch (%)",
   "settings.writing.inkWashPreview.title": "Förhandsgranskning av tuschpensel",

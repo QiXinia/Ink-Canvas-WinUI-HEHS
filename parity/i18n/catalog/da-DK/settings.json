@@ -103,6 +103,7 @@
   "settings.writing.section.inkWash": "Blækvask-pensel",
   "settings.writing.inkWashPreview.title": "Forhåndsvisning af blækvask-pensel",
   "settings.writing.inkWashWidth.title": "Stregbredde for blækvask (px)",
+  "settings.writing.inkWashColor.title": "Farve på tuschpensel",
   "settings.writing.inkWashDryness.title": "Mellemrum ved tør blækvask-pensel (%)",
   "settings.writing.inkWashAngle.title": "Blækvask-penselens sidepidsvinkel (°)",
   "settings.writing.inkWashFlatness.title": "Blækvask-penselens sidevinkel ved flad spids (%)",
