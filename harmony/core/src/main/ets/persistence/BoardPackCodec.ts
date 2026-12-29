@@ -24,6 +24,7 @@ export interface BoardStrokeSummary {
 
 export interface BoardAssetSummary {
   Metadata?: string;
+  IsPageBackground?: boolean;
   Id: string;
   Name: string;
   Data: string;
@@ -42,6 +43,8 @@ export interface BoardAssetSummary {
 
 export interface BoardPageSummary {
   Id?: string;
+  SlideId?: string;
+  SlideSize?: number[];
   FitContentOnOpen?: boolean;
   InkLayerCount?: number;
   Background?: string;
@@ -269,8 +272,40 @@ function parseAsset(raw: object, isVideo: boolean): BoardAssetSummary | null {
   return summary;
 }
 
+export function boardSlideId(raw: Object | undefined): string | undefined {
+  const id = str(raw, '').trim().toLowerCase();
+  return /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id) && id !== '00000000-0000-0000-0000-000000000000'
+    ? id : undefined;
+}
+
+export function boardSlideSize(raw: Object | undefined): number[] | undefined {
+  const size = readFiniteArray(raw, 2);
+  if (size === undefined) return undefined;
+  return size[0] >= 1 && size[0] <= 100000 && size[1] >= 1 && size[1] <= 100000 ? size : undefined;
+}
+
+function identityTransform(raw: Object | null | undefined): boolean {
+  if (raw === undefined || raw === null) return true;
+  const transform = readFiniteArray(raw, 6);
+  return transform !== undefined && transform[0] === 1 && transform[1] === 0 && transform[2] === 0 &&
+    transform[3] === 1 && transform[4] === 0 && transform[5] === 0;
+}
+
+export function boardImageFitsSlide(image: BoardAssetSummary, size: number[] | undefined): boolean {
+  return size !== undefined && /^(image\/(png|jpeg|bmp|gif|webp))$/i.test(image.ContentType) &&
+    image.Left === 0 && image.Top === 0 && image.Width === size[0] && image.Height === size[1] &&
+    image.LayerOrder === 0 && (image.Opacity ?? 1) === 1 && identityTransform(image.Transform);
+}
+
 function parsePage(raw: object): BoardPageSummary {
   const dict = asDict(raw);
+  const viewport = readFiniteArray(dict['Viewport'], 2);
+  const legacyId = boardSlideId(dict['AndroidEnbId']);
+  const savedSize = dict['SlideSize'];
+  const slideSize = savedSize !== undefined ? boardSlideSize(savedSize) :
+    legacyId === undefined ? undefined : boardSlideSize(viewport);
+  const invalidSize = (savedSize !== undefined || legacyId !== undefined) && slideSize === undefined;
+  const slideId = invalidSize ? undefined : boardSlideId(dict['SlideId']) ?? legacyId;
   const strokes: BoardStrokeSummary[] = [];
   const rawStrokes = dict['Strokes'];
   if (Array.isArray(rawStrokes)) {
@@ -284,12 +319,21 @@ function parsePage(raw: object): BoardPageSummary {
   }
   const images: BoardAssetSummary[] = [];
   const rawImages = dict['Images'];
+  let hasBackground = false;
   if (Array.isArray(rawImages)) {
     const list = rawImages as Object[];
     for (let i = 0; i < list.length; i++) {
       const image = parseAsset(list[i], false);
       if (image !== null) {
-        images.push(image);
+        const fields = asDict(list[i]);
+        const marked = fields['IsPageBackground'] === true || (fields['IsPageBackground'] === undefined &&
+          legacyId !== undefined && fields['AndroidBackground'] === true);
+        if (!hasBackground && marked && boardImageFitsSlide(image, slideSize) && identityTransform(fields['Transform']) &&
+          fields['Left'] === 0 && fields['Top'] === 0 && (fields['Opacity'] === undefined || fields['Opacity'] === 1)) {
+          image.IsPageBackground = true;
+          hasBackground = true;
+          images.unshift(image);
+        } else images.push(image);
       }
     }
   }
@@ -305,6 +349,8 @@ function parsePage(raw: object): BoardPageSummary {
     }
   }
   const page: BoardPageSummary = { Strokes: strokes, Images: images, Media: media };
+  if (slideId !== undefined) page.SlideId = slideId;
+  if (slideSize !== undefined) page.SlideSize = slideSize;
   const pageId = str(dict['Id'], '');
   if (/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(pageId)) page.Id = pageId.toLowerCase();
   const layers = Math.trunc(num(dict['InkLayerCount'], 1));
@@ -318,7 +364,6 @@ function parsePage(raw: object): BoardPageSummary {
   const view = readFiniteArray(dict['ViewTransform'], 6);
   if (view !== undefined && Math.abs(view[0] * view[3] - view[1] * view[2]) > 1e-6) page.ViewTransform = view;
   if (dict['FitContentOnOpen'] === true && page.ViewTransform === undefined) page.FitContentOnOpen = true;
-  const viewport = readFiniteArray(dict['Viewport'], 2);
   if (viewport !== undefined) page.Viewport = viewport;
   if (Array.isArray(dict['TextObjects'])) page.TextObjects = dict['TextObjects'] as Object[];
   if (Array.isArray(dict['FormulaObjects'])) page.FormulaObjects = dict['FormulaObjects'] as Object[];

@@ -51,6 +51,18 @@ test('Harmony retains interactive video and the images assigned behind it in the
   assert.deepEqual(plan.raster, [{ asset: chart, before: 1 }]);
 });
 
+test('Harmony keeps a marked slide background below interactive media and ink even when it is absent from selection', () => {
+  const ordinary = media('full-page-picture', 1);
+  const video = media('video', 5, 'video/mp4');
+  const paper = { ...media('page-background', 0), IsPageBackground: true };
+  const note = ink('note', 2);
+  const ordered = sortDrawingObjects([new DrawingObject(note, null), item(video), item(ordinary)]);
+  const plan = planBoardPaint(ordered, [ordinary, paper], [video]);
+  assert.deepEqual(plan.native, [paper, ordinary, video]);
+  assert.deepEqual(plan.strokes, [note]);
+  assert.deepEqual(plan.raster, []);
+});
+
 function canvas() {
   const calls = [];
   const context = new Proxy({ fillStyle: '', globalAlpha: 1,

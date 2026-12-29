@@ -1,4 +1,5 @@
 import type { BoardAssetSummary, BoardPackSummary, BoardPageSummary, BoardStrokeSummary } from '@inkcanvas/core';
+import { boardImageFitsSlide, boardSlideSize } from '@inkcanvas/core';
 import { enbShapePaths } from './EnbShapes';
 
 export const ENB_ARCHIVE_BYTES: number = 128 * 1024 * 1024;
@@ -11,6 +12,8 @@ const MAX_PAGES = 99;
 const MAX_ELEMENTS = 100_000;
 const MAX_POINTS_PER_STROKE = 250_000;
 const MAX_POINTS = 1_000_000;
+const DEFAULT_SLIDE_WIDTH = 1920;
+const DEFAULT_SLIDE_HEIGHT = 1080;
 const IDENTITY: number[] = [1, 0, 0, 1, 0, 0];
 const XML_HEADER = '<?xml version="1.0" encoding="utf-8" standalone="no"?>';
 
@@ -53,6 +56,11 @@ function numeric(text: string): number {
 function positive(data: Map<string, string>, name: string, fallback: number): number {
   const value = numeric(data.get(name) ?? '');
   return value > 0 && value <= 1e8 ? value : fallback;
+}
+
+function slideDimension(data: Map<string, string>, name: string, fallback: number): number {
+  const value = numeric(data.get(name) ?? '');
+  return value >= 1 && value <= 100000 ? value : fallback;
 }
 
 function guid(raw: string): string {
@@ -253,13 +261,18 @@ export function readEnb(entries: Map<string, Uint8Array>, io: EnbIo): BoardPackS
     const root = parsePackage(slides.get(index) as Uint8Array, 'Slide', io);
     const data = dataMap(root);
     const id = guid(data.get('Id') ?? '') || guid(fallback[pages.length] ?? '');
-    const page: BoardPageSummary = { Id: id && !usedIds.has(id) ? id : io.uuid(), FitContentOnOpen: true, Background: 'White',
+    const slideId = id && !usedIds.has(id) ? id : io.uuid();
+    const slideSize = [slideDimension(data, 'Width', DEFAULT_SLIDE_WIDTH), slideDimension(data, 'Height', DEFAULT_SLIDE_HEIGHT)];
+    const page: BoardPageSummary = { Id: slideId, SlideId: slideId, SlideSize: slideSize, FitContentOnOpen: true, Background: 'White',
       Strokes: [], Images: [], Media: [] };
-    usedIds.add(page.Id as string);
+    usedIds.add(slideId);
     const backgroundPath = data.get('Res_BackgroundImage') ?? '';
     if (data.get('BackgroundType')?.toLowerCase() === 'imagebrush' && backgroundPath.trim().length > 0) {
-      const image = pictures.read(backgroundPath, positive(data, 'Width', 1920), positive(data, 'Height', 1080), null, 0);
-      if (image !== undefined) page.Images.push(image);
+      const image = pictures.read(backgroundPath, slideSize[0], slideSize[1], null, 0);
+      if (image !== undefined) {
+        image.IsPageBackground = true;
+        page.Images.push(image);
+      }
     } else {
       page.Background = background(color(data.get('BackgroundValue') ?? ''));
     }
@@ -328,8 +341,8 @@ function exportPicture(asset: BoardAssetSummary, name: string): string {
   const ty = asset.Left * matrix[1] + asset.Top * matrix[3] + matrix[5];
   return xmlPackage('Picture', field('Res_SourcePath', name) +
     field('Transform', [matrix[0], matrix[1], matrix[2], matrix[3], tx, ty].join(',')) +
-    field('BitmapWidth', String(Math.max(1, Math.round(asset.Width)))) +
-    field('BitmapHeight', String(Math.max(1, Math.round(asset.Height)))) +
+    field('BitmapWidth', String(Math.max(1, asset.Width))) +
+    field('BitmapHeight', String(Math.max(1, asset.Height))) +
     field('BitmapBright', '0') + field('BitmapContrast', '0'));
 }
 
@@ -348,16 +361,22 @@ interface EnbItem {
   image?: BoardAssetSummary;
 }
 
+function enbBackground(page: BoardPageSummary, size: number[] | undefined): BoardAssetSummary | undefined {
+  return page.Images.find((image: BoardAssetSummary): boolean =>
+    image.IsPageBackground === true && boardImageFitsSlide(image, size));
+}
+
 export function enbHasUnsupportedContent(pack: BoardPackSummary): boolean {
   return pack.Pages.some((page: BoardPageSummary): boolean => {
     const paper = page.Background ?? pack.Background;
+    const background = enbBackground(page, boardSlideSize(page.SlideSize));
     return (paper !== 'Black' && paper !== 'White' && paper !== 'Green' && paper !== 'Cream') ||
       page.Media.length > 0 || (page.TextObjects?.length ?? 0) > 0 || (page.FormulaObjects?.length ?? 0) > 0 ||
       (page.InkLayerCount ?? 1) > 1 || page.Strokes.some((stroke: BoardStrokeSummary): boolean =>
         stroke.Nib !== 0 || stroke.Taper !== 0 || stroke.ShapeSource !== null || stroke.InkWash !== undefined ||
         stroke.Points.some((point: number[]): boolean => Math.abs(point[3] - stroke.Width) > 0.01)) ||
       page.Images.some((image: BoardAssetSummary): boolean => !imageExtension(image.ContentType) ||
-        (image.Opacity ?? 1) !== 1 || !!image.Metadata);
+        (image.Opacity ?? 1) !== 1 || !!image.Metadata || (image.IsPageBackground === true && image !== background));
   });
 }
 
@@ -381,11 +400,34 @@ export function writeEnb(pack: BoardPackSummary, io: EnbIo): Map<string, Uint8Ar
     if (content.length > ENB_XML_BYTES) throw new Error('ENB XML limit exceeded');
     put(path, content);
   };
+  const resource = (asset: BoardAssetSummary): string => {
+    const ext = imageExtension(asset.ContentType);
+    if (!ext || asset.Data.length === 0 || !(asset.Width > 0 && asset.Height > 0)) return '';
+    if (asset.Data.length > Math.ceil(IMAGE_BYTES / 3) * 4) throw new Error('ENB image size limit exceeded');
+    const key = ext + ':' + asset.Data;
+    let name = images.get(key);
+    if (name === undefined) {
+      const bytes = io.decode(asset.Data);
+      if (!validImage(bytes, asset.ContentType.toLowerCase())) return '';
+      name = 'Image_' + images.size + '.' + ext;
+      images.set(key, name);
+      types.add(ext);
+      put('Resources/' + name, bytes);
+    }
+    budget.requireImage(Math.floor(asset.Data.length * 3 / 4));
+    return name;
+  };
   for (const page of pack.Pages) {
+    const savedSize = boardSlideSize(page.SlideSize);
+    const slideSize = savedSize ?? [DEFAULT_SLIDE_WIDTH, DEFAULT_SLIDE_HEIGHT];
+    const background = enbBackground(page, savedSize);
+    const backgroundName = background === undefined ? '' : resource(background);
     const items: EnbItem[] = [];
     if (page.Strokes.length + page.Images.length > MAX_ELEMENTS) throw new Error('ENB slide element limit exceeded');
     for (const stroke of page.Strokes) items.push({ order: stroke.LayerOrder ?? 0, stroke: stroke });
-    for (const image of page.Images) items.push({ order: image.LayerOrder ?? 0, image: image });
+    for (const image of page.Images) {
+      if (image !== background || !backgroundName) items.push({ order: image.LayerOrder ?? 0, image: image });
+    }
     items.sort((a: EnbItem, b: EnbItem): number => a.order - b.order);
     const children: string[] = [];
     let childrenBytes = 0;
@@ -394,33 +436,21 @@ export function writeEnb(pack: BoardPackSummary, io: EnbIo): Map<string, Uint8Ar
       if (item.stroke !== undefined && item.stroke.Points.length > 0) xml = exportStroke(item.stroke, budget);
       const asset = item.image;
       if (asset !== undefined) {
-        const ext = imageExtension(asset.ContentType);
-        if (!ext || asset.Data.length === 0 || asset.Width <= 0 || asset.Height <= 0) continue;
-        if (asset.Data.length > Math.ceil(IMAGE_BYTES / 3) * 4) throw new Error('ENB image size limit exceeded');
-        const key = ext + ':' + asset.Data;
-        let name = images.get(key);
-        if (name === undefined) {
-          const bytes = io.decode(asset.Data);
-          if (!validImage(bytes, asset.ContentType.toLowerCase())) continue;
-          name = 'Image_' + images.size + '.' + ext;
-          images.set(key, name);
-          types.add(ext);
-          put('Resources/' + name, bytes);
-        }
-        budget.requireImage(Math.floor(asset.Data.length * 3 / 4));
-        xml = exportPicture(asset, name);
+        const name = resource(asset);
+        if (name) xml = exportPicture(asset, name);
       }
       if (xml.length === 0) continue;
       childrenBytes += xml.length; // Generated element markup and values are ASCII.
       if (childrenBytes > ENB_XML_BYTES) throw new Error('ENB XML limit exceeded');
       children.push(xml);
     }
-    const desired = guid(page.Id ?? '');
+    const desired = guid(page.SlideId ?? '') || guid(page.Id ?? '');
     const id = desired && !usedIds.has(desired) ? desired : io.uuid();
     usedIds.add(id);
-    const info = field('Id', id) + field('ElementCount', String(children.length)) + field('Width', '1920') +
-      field('Height', '1080') + field('BackgroundType', 'SolidColorBrush') +
-      field('BackgroundValue', backgroundArgb(page.Background ?? pack.Background));
+    const paper = backgroundName ? field('BackgroundType', 'ImageBrush') + field('Res_BackgroundImage', backgroundName) :
+      field('BackgroundType', 'SolidColorBrush') + field('BackgroundValue', backgroundArgb(page.Background ?? pack.Background));
+    const info = field('Id', id) + field('ElementCount', String(children.length)) + field('Width', String(slideSize[0])) +
+      field('Height', String(slideSize[1])) + paper;
     putXml('Slides/Slide_' + ids.length + '.xml', xmlPackage('Slide', info, children.join('')));
     ids.push(id);
   }

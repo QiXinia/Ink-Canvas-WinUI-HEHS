@@ -6,6 +6,7 @@ import {
   InkColor,
   StrokeAttributes,
   PenNib,
+  boardSlideId,
   parseBoardPack,
   stringifyBoardPack,
   parseIcink,
@@ -32,6 +33,7 @@ export enum BoardBackground {
 
 export interface BoardAsset {
   Metadata?: string;
+  IsPageBackground?: boolean;
   Id: string;
   Name: string;
   Data: string;
@@ -57,6 +59,8 @@ export interface BoardPageInput {
 
 export class BoardPage {
   Id: string | undefined = undefined;
+  SlideId: string | undefined = undefined;
+  SlideSize: number[] | undefined = undefined;
   FitContentOnOpen: boolean = false;
   Paper: string | undefined = undefined;
   GridSpacing: number | undefined = undefined;
@@ -73,7 +77,11 @@ export class BoardPage {
   History: BoardElementHistory = new BoardElementHistory();
 
   get HasContent(): boolean {
-    return this.Document.Count > 0 || this.Images.length > 0 || this.Media.length > 0 ||
+    return this.Images.length > 0 || this.HasClearableContent;
+  }
+
+  get HasClearableContent(): boolean {
+    return this.Document.Count > 0 || this.Images.some((image: BoardAsset): boolean => !image.IsPageBackground) || this.Media.length > 0 ||
       (this.TextObjects?.length ?? 0) > 0 || (this.FormulaObjects?.length ?? 0) > 0;
   }
 
@@ -127,6 +135,7 @@ function assetSummary(asset: BoardAsset): BoardAssetSummary {
   return {
     Id: asset.Id,
     Metadata: asset.Metadata,
+    IsPageBackground: asset.IsPageBackground,
     Name: asset.Name,
     Data: asset.Data,
     ContentType: asset.ContentType,
@@ -147,6 +156,7 @@ function assetFromSummary(summary: BoardAssetSummary): BoardAsset {
   return {
     Id: summary.Id,
     Metadata: summary.Metadata,
+    IsPageBackground: summary.IsPageBackground,
     Name: summary.Name,
     Data: summary.Data,
     ContentType: summary.ContentType,
@@ -276,6 +286,11 @@ export class BoardDocument {
     if (!idPrefix || this.PageCount >= BoardDocument.MAX_PAGES) return false;
     const source = this.Current;
     const page = new BoardPage();
+    const copyId = boardSlideId(idPrefix);
+    if ((source.SlideId !== undefined || source.SlideSize !== undefined) && copyId !== undefined &&
+      !this.Pages.some((item: BoardPage): boolean => item.SlideId === copyId)) page.SlideId = copyId;
+    page.SlideSize = source.SlideSize?.slice();
+    page.FitContentOnOpen = source.FitContentOnOpen;
     page.Paper = source.Paper;
     page.Name = source.Name;
     page.GridSpacing = source.GridSpacing;
@@ -336,9 +351,10 @@ export class BoardDocument {
   // 原子清空当前页（C# ClearCurrentPage），单次撤销恢复墨迹、媒体、文本和公式。
   clearCurrentPage(): boolean {
     const page = this.Current;
-    if (!page.HasContent) return false;
+    if (!page.HasClearableContent) return false;
     const strokes = page.Document.Strokes.slice();
     const images = page.Images.slice();
+    const background = images.find((asset: BoardAsset): boolean => asset.IsPageBackground === true);
     const media = page.Media.slice();
     const text = page.TextObjects;
     const formulas = page.FormulaObjects;
@@ -347,6 +363,7 @@ export class BoardDocument {
       page.TextObjects = undefined;
       page.FormulaObjects = undefined;
       page.Images.length = 0;
+      if (background !== undefined) page.Images.push(background);
       page.Media.length = 0;
     };
     const revert = (): void => {
@@ -386,7 +403,7 @@ export class BoardDocument {
     const images: BoardAsset[] = [];
     for (let i = 0; i < imageIds.length; i++) {
       for (let j = 0; j < source.Images.length; j++) {
-        if (source.Images[j].Id === imageIds[i]) {
+        if (source.Images[j].Id === imageIds[i] && !source.Images[j].IsPageBackground) {
           images.push(this.cloneAsset(source.Images[j], idPrefix + '-img-' + i));
           break;
         }
@@ -450,6 +467,7 @@ export class BoardDocument {
       const dotted = page.Paper === 'Dotted' || (!page.Paper && this.Background === BoardBackground.Dotted);
       pages.push({
         Id: page.Id, Strokes: strokes, Images: images, Media: media,
+        SlideId: page.SlideId, SlideSize: page.SlideSize,
         FitContentOnOpen: page.FitContentOnOpen && page.ViewTransform === undefined ? true : undefined,
         InkLayerCount: page.Document.InkLayerCount > 1 ? page.Document.InkLayerCount : undefined,
         Background: dotted ? 'Grid' : page.Paper, AndroidDotted: dotted ? true : undefined,
@@ -461,7 +479,7 @@ export class BoardDocument {
     }
     return {
       Format: 'inkcanvas-board',
-      Version: pages.some((page: BoardPageSummary): boolean =>
+      Version: pages.some((page: BoardPageSummary): boolean => page.SlideId !== undefined || page.SlideSize !== undefined ||
         (page.FormulaObjects?.length ?? 0) + (page.TextObjects?.length ?? 0) > 0) ? 4 : 1,
       Background: this.Background === BoardBackground.Dotted ? 'Grid' : backgroundName(this.Background),
       GridSpacing: this.GridSpacing,
@@ -481,7 +499,8 @@ export class BoardDocument {
   // A raw stroke list cannot preserve an explicitly selected paper or grid spacing.
   savePageJson(index: number): string {
     const page = this.Pages[index];
-    if (!page.Id && !page.Paper && page.GridSpacing === undefined && this.Background !== BoardBackground.Dotted &&
+    if (!page.Id && page.SlideId === undefined && page.SlideSize === undefined && !page.Paper &&
+      page.GridSpacing === undefined && this.Background !== BoardBackground.Dotted &&
       page.Images.length === 0 && page.Media.length === 0 && page.Document.InkLayerCount === 1 &&
       page.TextObjects === undefined && page.FormulaObjects === undefined) {
       return stringifyIcink(page.Document.Strokes);
@@ -524,6 +543,8 @@ export class BoardDocument {
       const source = pack.Pages[i];
       const page = new BoardPage();
       page.Id = source.Id;
+      page.SlideId = source.SlideId;
+      page.SlideSize = source.SlideSize?.slice();
       page.FitContentOnOpen = source.FitContentOnOpen === true && source.ViewTransform === undefined;
       const strokes: InkStroke[] = [];
       for (let s = 0; s < source.Strokes.length; s++) {
@@ -576,6 +597,7 @@ export function cloneBoardAsset(asset: BoardAsset, newId: string): BoardAsset {
   return {
     Id: newId,
     Metadata: asset.Metadata,
+    IsPageBackground: asset.IsPageBackground,
     Name: asset.Name,
     Data: asset.Data,
     ContentType: asset.ContentType,

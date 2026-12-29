@@ -1096,7 +1096,7 @@ struct Index {
       const result: ISelectionElement[] = [];
       const images = this.board.Current.Images;
       for (let i = 0; i < images.length; i++) {
-        result.push(new BoardSelectionElement(this.board, images[i], false));
+        if (!images[i].IsPageBackground) result.push(new BoardSelectionElement(this.board, images[i], false));
       }
       const media = this.board.Current.Media;
       for (let i = 0; i < media.length; i++) {
@@ -3925,6 +3925,7 @@ struct Index {
         .height(asset.Height)
         .opacity(asset.Opacity === undefined ? 1 : asset.Opacity)
         .transform(this.boardAssetMatrix(asset))
+        .hitTestBehavior(asset.IsPageBackground ? HitTestMode.None : HitTestMode.Default)
     }
   }
 
@@ -6740,7 +6741,7 @@ struct Index {
       items.push({ box: box, label: object.Content || object.Latex, source: '' });
     }
     return boardPreview(name, paper, page.Document.Strokes, items, width, height,
-      page.Viewport ?? [this.windowWidth, this.windowHeight], backgroundName(kind));
+      page.SlideSize ?? page.Viewport ?? [this.windowWidth, this.windowHeight], backgroundName(kind));
   }
 
   private hasBoardGrid(): boolean {
@@ -8027,6 +8028,8 @@ struct Index {
       this.expandNavigatorBounds(bounds,
         transformedBounds(object.Left, object.Top, object.Width, object.Height, object.Transform));
     }
+    const slide = this.board.Current.SlideSize;
+    if (bounds[0] === Infinity && slide !== undefined) this.expandNavigatorBounds(bounds, [0, 0, slide[0], slide[1]]);
     return fitBoardViewport(bounds, this.boardArea());
   }
 
@@ -9052,6 +9055,7 @@ struct Index {
       .concat(order.raster.map(item => item.asset));
     for (let i = images.length - 1; i >= 0; i--) {
       const asset = images[i];
+      if (asset.IsPageBackground) continue;
       if (hitBoardFrame(asset.Left, asset.Top, asset.Width, asset.Height, asset.Transform, this.boardView, x, y)) {
         return asset;
       }
@@ -9061,7 +9065,7 @@ struct Index {
 
   private syncHistoryButtons(): void {
     const history = this.controller.History;
-    const content = this.boardOpen ? this.board.Current.HasContent : this.controller.Document.Count > 0;
+    const content = this.boardOpen ? this.board.Current.HasClearableContent : this.controller.Document.Count > 0;
     if (this.canClear !== content) this.canClear = content;
     const pending = this.controller.HasPendingShape;
     if (this.canUndo !== (pending || history.CanUndo)) this.canUndo = pending || history.CanUndo;

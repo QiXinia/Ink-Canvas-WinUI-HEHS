@@ -51,7 +51,8 @@ export { mayInstallSilently } from '../../harmony/core/src/main/ets/update/Updat
 export { ReleaseInfo, parseLatest, parseNewestStable } from '../../harmony/core/src/main/ets/update/ReleaseFeed';
 export { parseSettings, stringifySettings, settingsRoundtrip } from '../../harmony/core/src/main/ets/persistence/SettingsCodec';
 export { parseIcink, stringifyIcink, icinkRoundtrip } from '../../harmony/core/src/main/ets/persistence/IcinkCodec';
-export { parseBoardPack, stringifyBoardPack, boardRoundtrip } from '../../harmony/core/src/main/ets/persistence/BoardPackCodec';
+export { parseBoardPack, stringifyBoardPack, boardRoundtrip, boardSlideId, boardSlideSize, boardImageFitsSlide }
+  from '../../harmony/core/src/main/ets/persistence/BoardPackCodec';
 export { parsePptManifest, stringifyPptManifest, pptManifestRoundtrip } from '../../harmony/core/src/main/ets/persistence/PptManifestCodec';
 export { ShapeKind, generateSolid, isTwoStepSolid, solidBaseEnd, GridShapeOptions, isGridShape, polygonSides, generate, generateCuboidDepth, generateHyperbolaBranches, generateCuboid, isHyperbola, hasHyperbolaFoci, hasHyperbolaAsymptotes, stroke, snapParallelEnd } from '../../harmony/core/src/main/ets/shapes/ShapeGenerator';
 export { RecognizedShape, recognize, recognizeStrokes } from '../../harmony/core/src/main/ets/recognition/ShapeRecognizer';

@@ -173,7 +173,7 @@ export class BoardArchive {
       }
       manifest['SideBoard'] = retainedSide;
     }
-    if (manifest['SideBoard'] !== undefined || pack.Pages.some(page =>
+    if (manifest['SideBoard'] !== undefined || pack.Pages.some(page => page.SlideId !== undefined || page.SlideSize !== undefined ||
       (page.TextObjects?.length ?? 0) > 0 || (page.FormulaObjects?.length ?? 0) > 0)) manifest['Version'] = 4;
     manifest['Blobs'] = blobs;
     entries.set('board.json', encoder.encodeInto(JSON.stringify(manifest)));

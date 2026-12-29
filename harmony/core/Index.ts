@@ -130,7 +130,8 @@ export type {
 export { parseSettings, stringifySettings, settingsRoundtrip } from './src/main/ets/persistence/SettingsCodec';
 export { parseIcink, stringifyIcink, icinkRoundtrip } from './src/main/ets/persistence/IcinkCodec';
 export type { IcinkStrokeSummary, IcinkPointRow } from './src/main/ets/persistence/IcinkCodec';
-export { parseBoardPack, stringifyBoardPack, boardRoundtrip } from './src/main/ets/persistence/BoardPackCodec';
+export { parseBoardPack, stringifyBoardPack, boardRoundtrip, boardSlideId, boardSlideSize, boardImageFitsSlide }
+  from './src/main/ets/persistence/BoardPackCodec';
 export { BoardArchive } from './src/main/ets/persistence/BoardArchive';
 export { MAX_BOARD_BYTES, readBoardZip, writeBoardZip } from './src/main/ets/persistence/BoardZip';
 export type {

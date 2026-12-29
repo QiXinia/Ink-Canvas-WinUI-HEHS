@@ -15,9 +15,14 @@ export interface BoardPaintOrder {
 }
 
 export function planBoardPaint(objects: DrawingObject[], images: BoardAsset[], media: BoardAsset[]): BoardPaintOrder {
+  const result: BoardPaintOrder = { strokes: [], raster: [], native: [] };
   const byId = new Map<string, BoardAsset>();
   const embedded = new Set<BoardAsset>(media);
   for (const image of images) {
+    if (image.IsPageBackground) {
+      result.native.push(image);
+      continue;
+    }
     byId.set(image.Id, image);
     if (image.ContentType === AI_CARD_CONTENT_TYPE) embedded.add(image);
   }
@@ -30,7 +35,6 @@ export function planBoardPaint(objects: DrawingObject[], images: BoardAsset[], m
     const asset = byId.get(element.id());
     if (asset !== undefined && embedded.has(asset)) nativeBoundary = i;
   }
-  const result: BoardPaintOrder = { strokes: [], raster: [], native: [] };
   for (let i = 0; i < objects.length; i++) {
     const object = objects[i];
     if (object.Stroke !== null) {
