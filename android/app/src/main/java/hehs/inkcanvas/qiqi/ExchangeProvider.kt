@@ -6,11 +6,15 @@ import android.content.Context
 import android.database.Cursor
 import android.database.MatrixCursor
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
 import hehs.inkcanvas.qiqi.board.ENB_MIME
 import java.io.File
 import java.io.FileNotFoundException
+import java.nio.file.Files
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.util.UUID
 
 /** Shares a single generated file via a temporary Intent grant. No storage permission is required. */
@@ -39,9 +43,17 @@ class ExchangeProvider : ContentProvider() {
     }
 
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
-        val item = file(requireNotNull(context), uri)
-        if (!item.isFile) throw FileNotFoundException()
-        if (mode == "r") return ParcelFileDescriptor.open(item, ParcelFileDescriptor.MODE_READ_ONLY)
+        val owner = requireNotNull(context)
+        val item = file(owner, uri)
+        if (!Files.isRegularFile(item.toPath(), NOFOLLOW_LINKS)) throw FileNotFoundException()
+        if (mode == "r") {
+            if (item.extension == "jpg") return ParcelFileDescriptor.open(item, ParcelFileDescriptor.MODE_READ_ONLY)
+            return ExchangeCopies(owner.cacheDir).openCopy(item) { release ->
+                ParcelFileDescriptor.open(item, ParcelFileDescriptor.MODE_READ_ONLY, Handler(Looper.getMainLooper())) {
+                    release()
+                }
+            }
+        }
         if (item.extension != "jpg" || mode !in listOf("rw", "w", "wt", "rwt")) {
             throw FileNotFoundException()
         }
@@ -59,18 +71,13 @@ class ExchangeProvider : ContentProvider() {
 
     companion object {
         private val namePattern = Regex("[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}[.](jpg|png|pdf|icink|enb)")
-        private const val TTL = 24 * 60 * 60 * 1000L
-
         private fun root(context: Context) = File(context.cacheDir, "exchange")
 
         internal fun create(context: Context, extension: String): Uri {
             require(extension in listOf("jpg", "png", "pdf", "icink", "enb"))
             val dir = root(context)
-            check(dir.isDirectory || dir.mkdirs())
-            val expiry = System.currentTimeMillis() - TTL
-            dir.listFiles()?.forEach { old ->
-                if (namePattern.matches(old.name) && old.lastModified() < expiry) old.delete()
-            }
+            if (!dir.isDirectory) dir.mkdirs()
+            check(Files.isDirectory(dir.toPath(), NOFOLLOW_LINKS))
             val item = File(dir, "${UUID.randomUUID()}.$extension")
             check(item.createNewFile())
             return Uri.Builder().scheme("content").authority(context.packageName + ".exchange")

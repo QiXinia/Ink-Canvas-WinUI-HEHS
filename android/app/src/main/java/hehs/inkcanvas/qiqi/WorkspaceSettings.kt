@@ -1,6 +1,5 @@
 package hehs.inkcanvas.qiqi
 
-import android.text.format.Formatter
 import hehs.inkcanvas.qiqi.SettingsPage.*
 
 /** Every listed setting has an Android implementation or opens the relevant native editor. */
@@ -173,20 +172,10 @@ internal fun BoardMenus.settingsRows(state: SettingsState, reopen: () -> Unit) =
     link(ARCHIVE, "settings.archive.backupNow.title", "SaveCopy") { files.library.createSnapshot() }
     link(ARCHIVE, "controls.boardLibrary.historySnapshots", "History") { files.library.open(true) }
     link(ARCHIVE, "modules.infinite.command.saveAs", "Save") { files.export(OutputKind.BOARD) }
+    link(ARCHIVE, "settings.archive.state.title", "History") { archiveStatus(reopen) }
 
     link(STORAGE, "app.module.library", "Library") { files.library.open() }
-    link(STORAGE, "settings.storage.refresh.title", "Folder") {
-        val store = LocalBoardStore(host.filesDir)
-        host.task("app.notice.openLibraryFailed.title", { store.list(false) to store.list(true) }) { (books, history) ->
-            host.sheet(tr("settings.storage.section.application")) {
-                parent(reopen)
-                fun total(list: List<LocalBoard>) = Formatter.formatShortFileSize(host, list.sumOf { it.bytes })
-                text(tr("settings.storage.library.title", books.size, history.size))
-                command(option("controls.boardLibrary.localBoards", "Library") { files.library.open() }, total(books), true)
-                command(option("controls.boardLibrary.historySnapshots", "History") { files.library.open(true) }, total(history), true)
-            }
-        }
-    }
+    link(STORAGE, "settings.storage.refresh.title", "Folder") { storageUsage(reopen) }
 
     row(ABOUT, "settings.about.section.version", "about.version") {
         @Suppress("DEPRECATION")

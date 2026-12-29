@@ -238,7 +238,9 @@ internal class DocumentActions(private val host: MainActivity) {
             val uri = ExchangeProvider.create(host, kind.extension)
             val file = ExchangeProvider.file(host, uri)
             try {
-                val mergedInk = file.outputStream().buffered().use { snapshot.writeDocument(kind, it) }
+                val mergedInk = ExchangeCopies(host.cacheDir).useCopy(file) {
+                    file.outputStream().buffered().use { snapshot.writeDocument(kind, it) }
+                }
                 uri to mergedInk
             } catch (error: Throwable) { file.delete(); throw error }
         }) { (uri, mergedInk) ->
@@ -273,17 +275,10 @@ internal class DocumentActions(private val host: MainActivity) {
         host.saveAs(name, kind.mime) { uri ->
             if (uri == null) return@saveAs
             host.task("dialogs.toast.saveFailed", {
-                // Encode completely before touching a user-selected provider.
-                val temp = File.createTempFile("export-", ".tmp", host.cacheDir)
-                try {
-                    val mergedInk = temp.outputStream().buffered().use { snapshot.writeDocument(kind, it) }
-                    val target = try { resolver.openOutputStream(uri, "wt") }
-                        catch (_: java.io.FileNotFoundException) { resolver.openOutputStream(uri, "w") }
-                    checkNotNull(target).use { out ->
-                        temp.inputStream().use { input -> input.copyTo(out, 64 * 1024) }
-                    }
-                    mergedInk
-                } finally { temp.delete() }
+                if (kind == OutputKind.BOARD) ArchiveStatusStore(host.filesDir).track(snapshot, { (_, bytes) ->
+                    runCatching { host.fileName(uri) }.getOrDefault(name).ifBlank { name } to bytes
+                }) { writeExport(uri, kind, snapshot) }.first
+                else writeExport(uri, kind, snapshot).first
             }) { mergedInk ->
                 if (kind == OutputKind.BOARD) {
                     if (board.revision != snapshot.revision) {
@@ -300,6 +295,20 @@ internal class DocumentActions(private val host: MainActivity) {
                 afterSave?.invoke()
             }
         }
+    }
+
+    private fun writeExport(uri: Uri, kind: OutputKind, snapshot: BoardSnapshot): Pair<Boolean, Long> {
+        // Encode completely before touching a user-selected provider.
+        val temp = File.createTempFile("export-", ".tmp", host.cacheDir)
+        try {
+            val mergedInk = temp.outputStream().buffered().use { snapshot.writeDocument(kind, it) }
+            val target = try { resolver.openOutputStream(uri, "wt") }
+                catch (_: java.io.FileNotFoundException) { resolver.openOutputStream(uri, "w") }
+            val bytes = checkNotNull(target).use { out ->
+                temp.inputStream().use { input -> input.copyTo(out, 64 * 1024) }
+            }
+            return mergedInk to bytes
+        } finally { temp.delete() }
     }
 
     private fun send(kind: OutputKind, uri: Uri) {

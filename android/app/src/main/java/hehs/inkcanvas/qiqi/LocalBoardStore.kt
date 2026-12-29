@@ -16,6 +16,8 @@ internal data class LocalBoard(
 
 /** Private ICINK files follow HarmonyOS board-library and board-history naming conventions. */
 internal class LocalBoardStore(private val files: File, val decode: (InputStream) -> BoardSnapshot = BoardSnapshot::load) {
+    private val status = ArchiveStatusStore(files)
+
     private fun directory(history: Boolean) = File(files, if (history) "board-history" else "board-library")
 
     private fun checkedDirectory(history: Boolean): File {
@@ -38,6 +40,7 @@ internal class LocalBoardStore(private val files: File, val decode: (InputStream
     )
 
     fun list(history: Boolean): List<LocalBoard> {
+        if (!Files.exists(directory(history).toPath(), LinkOption.NOFOLLOW_LINKS)) return emptyList()
         val dir = checkedDirectory(history)
         val items = dir.listFiles() ?: throw IOException("Cannot list documents")
         return items.asSequence().filter { it.name.endsWith(EXTENSION) }
@@ -75,13 +78,18 @@ internal class LocalBoardStore(private val files: File, val decode: (InputStream
     }
 
     fun saveCopy(title: String, snapshot: BoardSnapshot) = synchronized(writes) {
-        save(snapshot, destination(title), history = false)
+        recordSave(snapshot) { save(snapshot, destination(title), history = false) }
     }
 
     fun checkpoint(snapshot: BoardSnapshot) = synchronized(writes) {
-        val id = System.currentTimeMillis().toString() + "-" + UUID.randomUUID().toString().take(8)
-        save(snapshot, File(checkedDirectory(true), id + EXTENSION), history = true)
+        recordSave(snapshot) {
+            val id = System.currentTimeMillis().toString() + "-" + UUID.randomUUID().toString().take(8)
+            save(snapshot, File(checkedDirectory(true), id + EXTENSION), history = true)
+        }
     }
+
+    private fun recordSave(snapshot: BoardSnapshot, write: () -> LocalBoard) =
+        status.track(snapshot, { (name, _, bytes, _) -> name + EXTENSION to bytes }, write)
 
     fun read(item: LocalBoard): BoardSnapshot = checkedFile(item).inputStream().buffered().use {
         decode(it)
