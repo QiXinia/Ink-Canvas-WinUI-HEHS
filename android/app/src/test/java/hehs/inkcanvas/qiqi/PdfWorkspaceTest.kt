@@ -109,14 +109,11 @@ class PdfWorkspaceTest {
 
     @Test fun readerAttachmentsAreGeneratedInSourcePageCoordinates() {
         val source = lessonBoard()
-        val pages = (0 until source.pageCount).associateWith { page ->
-            source.transformedStrokes(page, INK_PAGE_WIDTH, INK_PAGE_WIDTH / source.pageRatio(page))
-        }
+        val pages = (0 until source.pageCount).associateWith { page -> readerStrokes(source, page) }
         val snapshot = PageInkSnapshot(pages)
         val geometry = JSONArray()
         for (index in pages.keys) {
-            val size = rasterSize(source.pageRatio(index), 2048)
-            val paper = rasterSize(size.width.toFloat() / size.height, 792)
+            val paper = BoardPdfGeometry(source.pageOutputFrame(index)).paper
             geometry.put(JSONObject().put("page", index).put("width", paper.width).put("height", paper.height))
         }
         val folder = System.getProperty("ink.evidence")?.let(::File)
@@ -136,7 +133,7 @@ class PdfWorkspaceTest {
                 fun data(key: String) = Base64.getDecoder().decode(row.getString(key))
                 val strokes = PdfInkBinary.decode(PdfPayload(data("data"), data("layers"), data("contours")))
                 assertEquals(pages.getValue(page).map { it.id }, strokes.map { it.id })
-                val displayWidth = geometry.getJSONObject(page).getInt("width") * 4f / 3f
+                val displayWidth = geometry.getJSONObject(page).getDouble("width").toFloat() * 4f / 3f
                 assertEquals(pages.getValue(page).first().samples.first().pos.x / INK_PAGE_WIDTH,
                     strokes.first().samples.first().pos.x / displayWidth, .0001f)
                 assertTrue(row.getJSONArray("alphas").length() > 0)
@@ -149,14 +146,13 @@ class PdfWorkspaceTest {
     @Test fun organizerRekeysInkAndWritesRotatedEditableAppearances() {
         val source = lessonBoard()
         val snapshot = PageInkSnapshot((0 until source.pageCount).associateWith { page ->
-            source.transformedStrokes(page, INK_PAGE_WIDTH, INK_PAGE_WIDTH / source.pageRatio(page))
+            readerStrokes(source, page)
         })
         val arrangement = PdfArrangement(listOf(PdfSlot(1, 1), PdfSlot(0, 3)))
         assertArrayEquals(intArrayOf(1, 1, 1, 0, 3, 1), arrangement.arguments(snapshot))
         val geometry = JSONArray()
         for ((index, slot) in arrangement.pages.withIndex()) {
-            val size = rasterSize(source.pageRatio(slot.source), 2048)
-            val paper = rasterSize(size.width.toFloat() / size.height, 792)
+            val paper = BoardPdfGeometry(source.pageOutputFrame(slot.source)).paper
             geometry.put(JSONObject().put("page", index).put("width", paper.height).put("height", paper.width))
         }
         val transformed = arrangement.organizedInk(snapshot, geometry)
@@ -172,8 +168,8 @@ class PdfWorkspaceTest {
                 assertEquals(index, row.getInt("page"))
                 fun data(key: String) = Base64.getDecoder().decode(row.getString(key))
                 val decoded = PdfInkBinary.decode(PdfPayload(data("data"), data("layers"), data("contours")))
-                val width = geometry.getJSONObject(index).getInt("width") * 4f / 3f
-                val height = geometry.getJSONObject(index).getInt("height") * 4f / 3f
+                val width = geometry.getJSONObject(index).getDouble("width").toFloat() * 4f / 3f
+                val height = geometry.getJSONObject(index).getDouble("height").toFloat() * 4f / 3f
                 val original = snapshot.strokes(slot.source, height)
                 assertEquals(original.map { it.id }, decoded.map { it.id })
                 assertEquals(original.map { it.layer }, decoded.map { it.layer })
@@ -189,6 +185,12 @@ class PdfWorkspaceTest {
                 assertTrue(data("appearance").isNotEmpty())
             }
         } finally { if (folder == null) staged.delete() }
+    }
+
+    private fun readerStrokes(source: BoardSnapshot, page: Int): List<Stroke> {
+        val geometry = BoardPdfGeometry(source.pageOutputFrame(page))
+        val normalize = Affine.scale(INK_PAGE_WIDTH * .75f / geometry.paper.width)
+        return source.transformedStrokes(page, geometry.toInk.then(normalize), excluding = emptySet())
     }
 
     @Test fun crossingGestureKeepsPerPagePressureAndLayersInAnOrganizedPdfCopy() {

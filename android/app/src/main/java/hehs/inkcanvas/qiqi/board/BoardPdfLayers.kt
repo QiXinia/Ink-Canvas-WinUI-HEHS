@@ -2,7 +2,8 @@ package hehs.inkcanvas.qiqi.board
 
 import kotlin.math.floor
 
-internal data class PdfPaintBounds(val bounds: Box, val inkPoints: Int = 0, val occludesInk: Boolean = true)
+internal data class PdfPaintBounds(val bounds: Box, val inkPoints: Int = 0, val occludesInk: Boolean = true,
+                                   val group: String? = null)
 
 private const val GRID_SIZE = 32
 private const val GRID_VISITS = 90_000
@@ -12,6 +13,20 @@ private const val EDITABLE_STROKES = 4_096
 /** PDF annotations sit above the raster. Keep an earlier stroke in the raster when a later item covers it. */
 internal fun rasterizedPdfLayers(
     paint: List<PdfPaintBounds>, page: Box, margin: Float, budget: Int = GRID_VISITS,
+): BooleanArray {
+    val fixedGroups = mutableSetOf<String>()
+    repeat(3) {
+        val mask = classifyPdfLayers(paint, page, margin, budget, fixedGroups)
+        for (index in paint.indices) if (mask[index]) paint[index].group?.let(fixedGroups::add)
+        if (paint.indices.none { index -> !mask[index] && paint[index].group in fixedGroups }) return mask
+        // A contour that now joins the raster also blocks earlier ink. Re-run in paint order.
+    }
+    return classifyPdfLayers(paint, page, margin, budget, fixedGroups, allGroupsFixed = true)
+}
+
+private fun classifyPdfLayers(
+    paint: List<PdfPaintBounds>, page: Box, margin: Float, budget: Int, fixedGroups: Set<String>,
+    allGroupsFixed: Boolean = false,
 ): BooleanArray {
     val rasterInk = BooleanArray(paint.size) { paint[it].inkPoints > 0 }
     if (!page.validPdfBounds() || !margin.isFinite() || margin < 0f) return rasterInk
@@ -26,7 +41,8 @@ internal fun rasterizedPdfLayers(
         val guarded = item.bounds.inflated(margin)
         if (!guarded.validPdfBounds()) break
         val size = item.inkPoints
-        if (size > 0 && editablePoints + size <= EDITABLE_POINTS && editableStrokes < EDITABLE_STROKES &&
+        val groupFixed = item.group != null && (allGroupsFixed || item.group in fixedGroups)
+        if (size > 0 && !groupFixed && editablePoints + size <= EDITABLE_POINTS && editableStrokes < EDITABLE_STROKES &&
             grid.visit(guarded, mark = false)) {
             editablePoints += size
             editableStrokes++

@@ -32,7 +32,13 @@ internal fun pdfNumber(value: Float): String {
 internal fun inkStamp(strokes: List<Stroke>, paper: RasterSize): InkStamp =
     inkStamp(strokes, paper.width.toFloat(), paper.height.toFloat())
 
-internal fun inkStamp(strokes: List<Stroke>, width: Float, height: Float): InkStamp {
+internal fun inkStamp(strokes: List<Stroke>, paper: PdfPointSize): InkStamp =
+    inkStamp(strokes, paper.width, paper.height, paper.heightText)
+
+internal fun inkStamp(strokes: List<Stroke>, width: Float, height: Float): InkStamp =
+    inkStamp(strokes, width, height, pdfNumber(height))
+
+private fun inkStamp(strokes: List<Stroke>, width: Float, height: Float, heightText: String): InkStamp {
     require(width > 0f && height > 0f && width.isFinite() && height.isFinite())
     val packet = PdfInkBinary.encode(strokes)
     val painter = InkPainter()
@@ -40,7 +46,7 @@ internal fun inkStamp(strokes: List<Stroke>, width: Float, height: Float): InkSt
     val alphas = sortedSetOf<Int>()
     DeflaterOutputStream(compressed).writer(Charsets.US_ASCII).buffered(32 * 1024).use { out ->
         // Persisted stroke data uses DIPs with a top-left origin. The page uses 72 points/inch.
-        out.write("q 0.75 0 0 -0.75 0 ${pdfNumber(height)} cm\n")
+        out.write("q 0.75 0 0 -0.75 0 $heightText cm\n")
         for (stroke in strokes) {
             if (Thread.currentThread().isInterrupted) throw InterruptedException()
             val paths = painter.build(stroke)

@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { deflateSync } from 'node:zlib';
 import { Matrix3x2 } from '@inkcanvas/core';
 import { restorePdfInk, transformPdfInk } from '../harmony/entry/src/main/ets/pages/PdfEditableInk.ts';
-import { OfficePdfWriter } from '../harmony/entry/src/main/ets/pages/OfficePdf.ts';
+import { exportPageSize, OfficePdfWriter } from '../harmony/entry/src/main/ets/pages/OfficePdf.ts';
 
 const folder = new URL('../artifacts/android-ui/', import.meta.url);
 const root = '../harmony/entry/src/main/resources/rawfile/courseware/';
@@ -20,6 +20,7 @@ const original = await PDFDocument.load(input);
 const records = await pdfEditableInk.read(input);
 assert.equal(records.length, 2);
 const parts = [];
+const officeSizes = [];
 const writer = new OfficePdfWriter(original.getPageCount(), part => parts.push(part), async data => deflateSync(data));
 const decode = value => Buffer.from(value, 'base64');
 const source = record => restorePdfInk(decode(record.data), decode(record.layers), decode(record.contours));
@@ -27,6 +28,9 @@ for (const [i, page] of original.getPages().entries()) {
   const picture = page.node.Resources().lookup(PDFName.of('XObject')).lookup(PDFName.of('Img'));
   assert.equal(picture.dict.lookup(PDFName.of('Filter')).asString(), '/DCTDecode');
   const dimension = field => picture.dict.lookup(PDFName.of(field)).asNumber();
+  // Boards preserve physical size. Office imports reflow the JPEG to a 792 pt long edge.
+  // Reader coordinates have a 1000 DIP width, independent of either output paper.
+  officeSizes.push(exportPageSize(dimension('Width'), dimension('Height')));
   const scale = 750 / page.getWidth();
   const matrix = new Matrix3x2(scale, 0, 0, scale, 0, 0);
   const strokes = source(records.find(r => r.page === i)).map(stroke => transformPdfInk(stroke, matrix));
@@ -38,7 +42,9 @@ const after = await PDFDocument.load(result);
 const restored = await pdfEditableInk.read(result);
 assert.equal(restored.length, 2);
 for (const [i, page] of after.getPages().entries()) {
-  assert.deepEqual(page.getSize(), original.getPage(i).getSize());
+  assert.deepEqual(page.getSize(), officeSizes[i]);
+  assert.equal(Math.max(page.getWidth(), page.getHeight()), 792);
+  const scale = page.getWidth() / original.getPage(i).getWidth();
   const expected = source(records.find(row => row.page === i));
   const actual = source(restored.find(row => row.page === i));
   assert.equal(actual.length, expected.length);
@@ -46,8 +52,11 @@ for (const [i, page] of after.getPages().entries()) {
     const a = actual[j], b = expected[j];
     for (const field of ['InkLayerIndex', 'Count', 'LayerOrder', 'InkWashSeed', 'FileId']) assert.equal(a[field], b[field]);
     for (const [k, point] of a.Points.entries()) {
-      for (const field of ['X', 'Y', 'Pressure', 'TiltX', 'TiltY', 'Width']) {
-        assert.ok(Math.abs(point[field] - b.Points[k][field]) < 0.001, 'Changed ' + field);
+      for (const field of ['X', 'Y', 'Width']) {
+        assert.ok(Math.abs(point[field] - b.Points[k][field] * scale) < 0.001, 'Changed scaled ' + field);
+      }
+      for (const field of ['Pressure', 'HasPressure', 'TiltX', 'TiltY', 'TimeMs']) {
+        assert.equal(point[field], b.Points[k][field], 'Changed ' + field);
       }
     }
   }

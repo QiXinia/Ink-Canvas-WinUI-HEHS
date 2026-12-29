@@ -1,6 +1,7 @@
 package hehs.inkcanvas.qiqi.board
 
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 
 private val guidPattern = Regex("[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
@@ -20,6 +21,26 @@ internal fun JSONArray.affine(offset: Int = 0): Affine? {
 }
 internal fun Affine.array(target: JSONArray = JSONArray()): JSONArray =
     target.put(a).put(b).put(c).put(d).put(x).put(y)
+
+/** Windows geometry stores its controls in local coordinates and composes the world matrix. */
+internal fun ShapeSource.transformed(by: Affine): ShapeSource {
+    if (provider != "inkcanvas.shape" || by == Affine.IDENTITY || definition.length > 16_000) return this
+    val geometry = try { JSONObject(definition) } catch (_: JSONException) { return this }
+    val kind = geometry.opt("Kind") as? Number ?: return this
+    if (kind.toInt() < 0 || kind.toDouble() != kind.toInt().toDouble()) return this
+    val mode = (geometry.opt("Construction") as? Number)?.toDouble() ?: if (geometry.has("Construction")) return this else 0.0
+    // Construction 4 stores final contours. Its coordinate data is already in the points.
+    if (mode !in 0.0..3.0 || mode != mode.toInt().toDouble()) return this
+    val controls = geometry.optJSONArray("Parameters") ?: return this
+    val minimum = if (mode == 1.0 || mode == 2.0) 6 else 4
+    if (controls.length() < minimum || (0 until controls.length()).any { !controls.number(it, Float.NaN).isFinite() }) return this
+    val matrix = if (geometry.has("Transform")) geometry.optJSONArray("Transform")?.affine() ?: return this
+        else Affine.IDENTITY
+    val composed = matrix.then(by)
+    if (!composed.valid()) return this
+    val updated = geometry.put("Transform", composed.array()).toString()
+    return if (updated.length <= 16_000 && updated.toByteArray(Charsets.UTF_8).size <= 16_384) copy(definition = updated) else this
+}
 
 /** Shared stroke wire format for .icink pages, standalone ink and portable plugin templates. */
 internal object StrokeJson {

@@ -24,16 +24,20 @@ internal class RasterPdfWriter(private val output: OutputStream, private val pag
         obj(2, "<< /Type /Pages /Kids [$kids] /Count $pageCount >>")
     }
 
-    fun addPage(image: RasterSize, jpeg: ByteArray, stamp: InkStamp? = null) {
+    fun addPage(image: RasterSize, jpeg: ByteArray, stamp: InkStamp? = null,
+                paper: PdfPointSize? = null) {
         check(!finished && written < pageCount)
         require(jpeg.isNotEmpty())
         val id = 3 + written * 3
-        val paper = rasterSize(image.width.toFloat() / image.height, 792)
-        val size = "${paper.width} ${paper.height}"
+        val dimensions = paper ?: rasterSize(image.width.toFloat() / image.height, 792)
+            .let { PdfPointSize(it.width.toFloat(), it.height.toFloat()) }
+        val width = dimensions.widthText
+        val height = dimensions.heightText
+        val size = "$width $height"
         val annotation = if (stamp == null) "" else "/Annots [${addStamp(stamp, size)} 0 R] "
         obj(id, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 $size] $annotation" +
             "/Resources << /XObject << /Img ${id + 2} 0 R >> >> /Contents ${id + 1} 0 R >>")
-        val commands = "q ${paper.width} 0 0 ${paper.height} 0 0 cm /Img Do Q\n"
+        val commands = "q $width 0 0 $height 0 0 cm /Img Do Q\n"
         obj(id + 1, "<< /Length ${commands.length} >>\nstream\n${commands}endstream")
         offsets[id + 2] = position
         raw("${id + 2} 0 obj\n<< /Type /XObject /Subtype /Image /Width ${image.width} " +

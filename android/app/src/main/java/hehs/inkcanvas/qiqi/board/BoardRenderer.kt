@@ -32,14 +32,14 @@ internal class BoardRenderer {
     }
 
     fun render(page: BoardPage, fallback: Vec, width: Int, height: Int, includeInk: Boolean,
-               rasterInk: Set<String> = emptySet()): Bitmap {
+               rasterInk: Set<String> = emptySet(), frameToOutput: Affine? = null): Bitmap {
         require(width in 1..8192 && height in 1..8192 && width.toLong() * height <= 16_777_216L) {
             "Requested export dimensions exceed the bitmap limit"
         }
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val target = Box(0f, 0f, width.toFloat(), height.toFloat())
         val frame = page.outputFrame(fallback)
-        val fit = Affine.fit(frame, target)
+        val fit = frameToOutput ?: Affine.fit(frame, target)
         val canvas = Canvas(bitmap)
         canvas.drawColor(color(page.paper))
         canvas.clipRect(frame.transformed(fit).rectF())

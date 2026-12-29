@@ -227,7 +227,7 @@ internal data class Stroke(
             val f = if (tiltLength > .01f) hypot(point.tiltX, point.tiltY) / tiltLength else 1f
             point.copy(pos = by(point.pos), width = point.width * scale, tiltX = tx * f, tiltY = ty * f)
         }
-        return copy(samples = transformed, style = targetStyle, frame = ObjectFrame(
+        return copy(samples = transformed, style = targetStyle, source = source?.transformed(by), frame = ObjectFrame(
             frame?.bounds ?: bounds, (frame?.transform ?: Affine.IDENTITY).then(by)))
     }
 }

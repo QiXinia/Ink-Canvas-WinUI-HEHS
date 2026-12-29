@@ -3,6 +3,7 @@ package hehs.inkcanvas.qiqi.board
 import android.graphics.Bitmap
 import java.io.InputStream
 import java.io.OutputStream
+import kotlin.math.abs
 import kotlin.math.max
 import org.json.JSONArray
 
@@ -16,23 +17,25 @@ class BoardSnapshot internal constructor(
     val pageIndex: Int get() = document.deck.index
     val isSideBoard: Boolean get() = document.inSide
 
+    internal fun pageOutputFrame(index: Int): Box = document.deck.pages[index].outputFrame(fallback)
+
     fun pageRatio(index: Int): Float {
-        val frame = document.deck.pages[index].outputFrame(fallback)
+        val frame = pageOutputFrame(index)
         return frame.width / frame.height
     }
 
     fun exportPageBitmap(index: Int, width: Int, height: Int, includeInk: Boolean = true): Bitmap =
         BoardRenderer().render(document.deck.pages[index], fallback, width, height, includeInk)
 
-    internal fun rasterizedPdfInk(index: Int, width: Int, height: Int): Set<String> {
+    internal fun rasterizedPdfInk(index: Int, toRaster: Affine): Set<String> {
         val page = document.deck.pages[index]
-        val frame = page.outputFrame(fallback)
-        val scale = minOf(width / frame.width, height / frame.height)
+        val frame = pageOutputFrame(index)
+        val scale = minOf(abs(toRaster.a), abs(toRaster.d))
         val items = page.ordered
         val paint = items.map { item ->
             val bounds = item.bounds.transformed(page.outputView)
             when (item) {
-                is Stroke -> PdfPaintBounds(bounds, item.samples.size, occludesInk = item.samples.isNotEmpty())
+                is Stroke -> PdfPaintBounds(bounds, item.samples.size, occludesInk = item.samples.isNotEmpty(), group = item.group)
                 is BoardObject -> PdfPaintBounds(bounds, occludesInk = !item.isPageBackground &&
                     !(item.kind == ObjectKind.IMAGE && item.opacity == 0f))
             }
@@ -43,14 +46,20 @@ class BoardSnapshot internal constructor(
         }
     }
 
-    internal fun exportPdfBackground(index: Int, width: Int, height: Int, rasterInk: Set<String>): Bitmap =
-        BoardRenderer().render(document.deck.pages[index], fallback, width, height, includeInk = false, rasterInk = rasterInk)
+    internal fun exportPdfBackground(index: Int, width: Int, height: Int, rasterInk: Set<String>, toRaster: Affine): Bitmap =
+        BoardRenderer().render(document.deck.pages[index], fallback, width, height, includeInk = false,
+            rasterInk = rasterInk, frameToOutput = toRaster)
 
     /** Use the page's export transform to align PDF annotations with the raster image. */
-    internal fun transformedStrokes(index: Int, width: Float, height: Float, excluding: Set<String> = emptySet()): List<Stroke> {
+    internal fun transformedStrokes(index: Int, width: Float, height: Float): List<Stroke> {
         require(width.isFinite() && height.isFinite() && width > 0 && height > 0)
+        val fit = Affine.fit(pageOutputFrame(index), Box(0f, 0f, width, height))
+        return transformedStrokes(index, fit, emptySet())
+    }
+
+    internal fun transformedStrokes(index: Int, frameTransform: Affine, excluding: Set<String>): List<Stroke> {
         val page = document.deck.pages[index]
-        val transform = page.outputView.then(Affine.fit(page.outputFrame(fallback), Box(0f, 0f, width, height)))
+        val transform = page.outputView.then(frameTransform)
         return page.ordered.mapNotNull { item ->
             (item as? Stroke)?.takeUnless { it.id in excluding }?.transformed(transform)
         }

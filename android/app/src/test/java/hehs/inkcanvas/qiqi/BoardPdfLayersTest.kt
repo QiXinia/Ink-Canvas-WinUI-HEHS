@@ -81,11 +81,11 @@ class BoardPdfLayersTest {
         val snapshot = BoardSnapshot(BoardFile(main = Deck(listOf(page))), 0, page.viewport)
         val bounds = Box(-56f, 0f, 320f, 220f)
         assertEquals(bounds, page.outputFrame(page.viewport))
-        val pixels = rasterSize(bounds.width / bounds.height, 2048)
-        val paper = rasterSize(pixels.width.toFloat() / pixels.height, 792)
+        val geometry = BoardPdfGeometry(bounds)
+        val paper = geometry.paper
         val bytes = ByteArrayOutputStream().also { assertTrue(snapshot.writeDocument(OutputKind.PDF, it)) }.toByteArray()
         val wire = bytes.toString(Charsets.ISO_8859_1)
-        assertTrue(wire.contains("/MediaBox [0 0 ${paper.width} ${paper.height}]"))
+        assertTrue(wire.contains("/MediaBox [0 0 282 165]"))
         val stampData = checkNotNull(Regex("/InkCanvasData (\\d+) 0 R").find(wire)).groupValues[1]
         val layers = checkNotNull(Regex("/InkCanvasLayers (\\d+) 0 R").find(wire)).groupValues[1]
         fun bytesOfObject(number: String): ByteArray {
@@ -95,7 +95,7 @@ class BoardPdfLayersTest {
         }
         val decoded = PdfInkBinary.decode(PdfPayload(InflaterInputStream(bytesOfObject(stampData).inputStream()).readBytes(),
             bytesOfObject(layers)))
-        val transform = Affine.fit(bounds, Box(0f, 0f, paper.width * 4f / 3f, paper.height * 4f / 3f))
+        val transform = geometry.toInk
         val editable = listOf(outside, raised, highlight)
         assertEquals(editable.map(Stroke::id), decoded.map(Stroke::id))
         for ((original, recovered) in editable.zip(decoded)) {
@@ -108,7 +108,7 @@ class BoardPdfLayersTest {
         val dct = checkNotNull(Regex("/Filter /DCTDecode /Length (\\d+) >>\\nstream\\n").find(wire))
         val bitmap = checkNotNull(BitmapFactory.decodeByteArray(bytes, dct.range.last + 1, dct.groupValues[1].toInt()))
         try {
-            val raster = Affine.fit(bounds, Box(0f, 0f, bitmap.width.toFloat(), bitmap.height.toFloat()))
+            val raster = geometry.toRaster
             fun pixel(position: Vec): Int = raster(position).let { bitmap.getPixel(it.x.roundToInt(), it.y.roundToInt()) }
             val visibleFixed = pixel(Vec(15f, 74f))
             assertTrue(Color.blue(visibleFixed) > Color.red(visibleFixed) + 80)
@@ -145,6 +145,19 @@ class BoardPdfLayersTest {
         File(folder, "android-editable-board.pdf").writeBytes(bytes)
         File(folder, "android-editable-board-expected.json").writeText(expected.toString(2))
         File(folder, "android-editable-board-source.icink").outputStream().use(snapshot::save)
+    }
+
+    @Test fun aFixedContourKeepsItsEntireShapeInThePageAndBlocksEarlierInk() {
+        val paint = listOf(
+            PdfPaintBounds(Box(12f, 10f, 22f, 14f), 2),
+            PdfPaintBounds(Box(35f, 42f, 65f, 44f), 2, group = "crossbars"),
+            PdfPaintBounds(Box(8f, 9f, 45f, 15f), 2, group = "crossbars"),
+            PdfPaintBounds(Box(50f, 30f, 75f, 58f)),
+            PdfPaintBounds(Box(80f, 80f, 90f, 87f), 6, group = "polygon"),
+            PdfPaintBounds(Box(81f, 85f, 95f, 94f), 3, group = "polygon"),
+        )
+        assertArrayEquals(booleanArrayOf(true, true, true, false, false, false),
+            rasterizedPdfLayers(paint, Box(0f, 0f, 100f, 100f), 0f))
     }
 
     private fun JSONArray.float(index: Int) = getDouble(index).toFloat()

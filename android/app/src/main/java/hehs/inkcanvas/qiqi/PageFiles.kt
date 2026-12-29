@@ -166,17 +166,17 @@ internal fun BoardSnapshot.writeDocument(kind: OutputKind, output: OutputStream)
             val writer = RasterPdfWriter(output, pageCount)
             for (index in 0 until pageCount) {
                 if (Thread.currentThread().isInterrupted) throw InterruptedException()
-                val size = rasterSize(pageRatio(index), 2048)
-                val paper = rasterSize(size.width.toFloat() / size.height, 792)
-                val rasterInk = rasterizedPdfInk(index, size.width, size.height)
+                val geometry = BoardPdfGeometry(pageOutputFrame(index))
+                val size = geometry.image
+                val rasterInk = rasterizedPdfInk(index, geometry.toRaster)
                 mergedInk = mergedInk || rasterInk.isNotEmpty()
-                val ink = transformedStrokes(index, paper.width * 4f / 3f, paper.height * 4f / 3f, excluding = rasterInk)
-                val stamp = if (ink.isEmpty()) null else inkStamp(ink, paper)
-                val bitmap = exportPdfBackground(index, size.width, size.height, rasterInk)
+                val ink = transformedStrokes(index, geometry.toInk, excluding = rasterInk)
+                val stamp = if (ink.isEmpty()) null else inkStamp(ink, geometry.paper)
+                val bitmap = exportPdfBackground(index, size.width, size.height, rasterInk, geometry.toRaster)
                 try {
                     val bytes = ByteArrayOutputStream()
                     check(bitmap.compress(Bitmap.CompressFormat.JPEG, 94, bytes))
-                    writer.addPage(size, bytes.toByteArray(), stamp)
+                    writer.addPage(size, bytes.toByteArray(), stamp, geometry.paper)
                 } finally { bitmap.recycle() }
             }
             writer.finish()
