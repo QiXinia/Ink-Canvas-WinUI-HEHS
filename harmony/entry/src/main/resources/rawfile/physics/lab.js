@@ -1,6 +1,7 @@
 (function(){
   'use strict'
   const S=window.InkSignals,P=window.InkPlots,E=window.InkExperiments,F=window.InkFiles,$=name=>document.getElementById(name)
+  let awaitingBluetooth=false
   let cameraOption=null,spectrumOption=null,awaitingCamera=false,nativeOptical=false
   const optical=s=>s.sources.some(k=>k==='camera'||k==='spectroscopy')
   const phone=()=>matchMedia('(max-width:760px)').matches
@@ -87,6 +88,7 @@
   }
   function capable(s){return s.sources.every(source=>config.sources.includes(source))&&(!['tone','sonar'].includes(s.id)||has('tone'))}
   function kind(s){
+    if(s.bleMetric)return 'bluetooth'
     const id=s.id==='custom'&&s.sources.length===1?s.sources[0]:s.id
     if(id.endsWith('Clock'))return 'clock'
     if(id.includes('FFT')||id==='spectrum')return 'data'
@@ -132,17 +134,19 @@
     }
     for(const k of ['motion','sound','field','raw']){
       if(group!=='all'&&group!==k)continue
-      const rows=S.specs.map(s=>s.id==='camera'&&cameraOption?cameraOption:s).concat(spectrumOption?[spectrumOption]:[]).filter(s=>s.group===k && [s.id,s.zh,s.en,s.unit,...s.sources].join(' ').toLowerCase().includes(query))
+      const rows=S.specs.map(s=>s.id==='camera'&&cameraOption?cameraOption:s).concat(spectrumOption?[spectrumOption]:[])
+        .filter(s=>s.group===k && [s.id,s.zh,s.en,s.unit,...s.sources,s.bleMetric?environmentSearch+' '+environmentTitle():''].join(' ').toLowerCase().includes(query))
       if(!rows.length)continue
       $('listing').appendChild(element('h3',t(groups[k])))
       for(const s of rows.sort((a,b)=>Number(capable(b))-Number(capable(a)))){
         const b=element('button'),glyph=element('i','','glyph')
         glyph.appendChild(icon(kind(s)));b.appendChild(glyph)
-        b.appendChild(element('span',S.title(s,zh),'title'))
-        b.appendChild(element('span',capable(s)?S.unit(s,0):t('不可用|N/A'),'meta'))
-        b.classList.toggle('active',s===spec && !staticData)
+        const selected=s.bleMetric&&S.environment.includes(spec)?spec:s
+        b.appendChild(element('span',s.bleMetric?environmentTitle():S.title(s,zh),'title'))
+        b.appendChild(element('span',capable(s)?s.bleMetric?'1 Hz':S.unit(s,0):t('不可用|N/A'),'meta'))
+        b.classList.toggle('active',selected===spec && !staticData)
         b.classList.toggle('missing',!capable(s))
-        b.onclick=()=>choose(s,true)
+        b.onclick=()=>choose(selected,true)
         $('listing').appendChild(b)
       }
     }
@@ -240,8 +244,43 @@
       }
     })
   }
+  const environmentTitle=()=>t('蓝牙环境传感器|Bluetooth environment')
+  const environmentSearch=S.environment.map(s=>[s.zh,s.en,s.bleMetric,s.unit].join(' ')).join(' ')
+  function pickEnvironment(s){
+    if(s===spec||waiting||collecting||staticData||analyzed||spec.plan)return
+    if(!data.x.length){choose(s,true);return}
+    const current=spec
+    const p=dialog(t('切换测量项目？|Switch measurement?'))
+    p.appendChild(element('p',t('切换会清空当前曲线。需要保留时，请先导出数据或插入白板。|This clears the current graph. Export it or insert it into the board to keep a copy.')))
+    const change=action('reset',t('切换到|Switch to ')+S.title(S.lookup(s.bleMetric),zh),()=>{
+      closeDialog()
+      if(!collecting&&!waiting&&!staticData&&!analyzed&&current===spec)choose(s,true)
+    })
+    change.className='primary';p.appendChild(change)
+    p.appendChild(action('',t('取消|Cancel'),closeDialog))
+  }
+  function environmentButtons(row){
+    row.hidden=false
+    row.setAttribute('aria-label',t('蓝牙测量项目|Bluetooth measurement'))
+    if(!row.children.length)for(const sensor of S.environment){
+      const b=action('', '',()=>pickEnvironment(sensor))
+      row.appendChild(b)
+    }
+    S.environment.forEach((sensor,index)=>{
+      const button=row.children[index],metric=S.lookup(sensor.bleMetric)
+      const label=zh?metric.zh:metric.id==='humidity'?'Humidity':metric.en
+      button.firstChild.textContent=label
+      button.setAttribute('aria-label',S.title(metric,zh)+' · '+sensor.unit)
+      button.setAttribute('aria-pressed',String(spec===sensor))
+      button.disabled=waiting||collecting
+    })
+  }
   function graphOptions(){
     const row=$('graphs'),plan=!staticData&&spec.plan
+    const environmental=!staticData&&!analyzed&&S.environment.includes(spec)
+    row.classList.toggle('environment',environmental)
+    if(environmental){environmentButtons(row);return}
+    row.setAttribute('aria-label',t(row.dataset.label))
     row.hidden=!plan||plan.graphs.length<2
     if(row.hidden){empty(row);return}
     if(!row.children.length)plan.graphs.forEach((g,index)=>{
@@ -351,9 +390,13 @@
     if(spec.formula)p.appendChild(element('p',spec.formula))
     const id=spec.id,audio=spec.sources.includes('audio'),plan=spec.plan
     const customInputs=[]
+    if(spec.bleMetric&&!analyzed){
+      p.appendChild(element('p',environmentTitle()+' · '+S.title(S.lookup(spec.bleMetric),zh)+' · 1 Hz'))
+      p.appendChild(element('p',t('每次开始时选择已配对的设备。暂停或离开实验后自动断开。|Choose a paired device each time you start. Pausing or leaving the experiment disconnects it.')))
+    }
     if(plan) {
       const names=spec.sources.map(source=>source==='spectroscopy'?t('相机光谱|Camera spectrum'):source==='camera'?t('相机|Camera'):S.title(S.lookup(source==='audio'?'scope':source),zh))
-      if(names.length)p.appendChild(element('p',t('数据源|Sources')+' · '+names.join(' / ')+' · '+opts.rate+' Hz'))
+      if(!spec.bleMetric&&names.length)p.appendChild(element('p',t('数据源|Sources')+' · '+names.join(' / ')+' · '+opts.rate+' Hz'))
       if(spec.sources.includes('spectroscopy'))p.appendChild(element('p',t('使用取景框中央各列的线性颜色均值。对焦和曝光由设备控制，文件中的镜头设置不生效。缺少曝光信息时显示相对强度。|Uses mean linear colours by column in the centre. The device controls focus and exposure. Lens settings from the file are ignored. Without exposure data, intensities are relative.')))
       if(spec.sources.includes('camera'))p.appendChild(element('p',t('自动曝光，每秒最多 10 次。只读取画面中心区域的色彩和亮度数值。相对亮度不能用作照度计读数。|Auto exposure, up to 10 samples/s. Only colour and brightness readings from the centre area are returned. Luma is not an illuminance measurement.')))
       if(plan.preview)p.appendChild(element('p',plan.preview==='audio'?
@@ -392,9 +435,11 @@
         customInputs.push([input,control,i,control.toggle?input.checked:input.value])
       })
       if(plan.live&&!analyzed){
-        field('延迟开始 (s)|Delay (s)','delay',0,120,0.1)
+        if(!spec.bleMetric)field('延迟开始 (s)|Delay (s)','delay',0,120,0.1)
         field('定时停止 (s) · 0 关闭|Stop after (s) · 0 off','seconds',0,3600,0.1)
       }
+    }else if(spec.bleMetric&&!analyzed){
+      field('定时停止 (s) · 0 关闭|Stop after (s) · 0 off','seconds',0,3600,1)
     }else if(id!=='tone'&&!analyzed){
       field('采样率 (Hz)|Sample rate (Hz)','rate',1,48000,1,(audio?[8000,16000,44100,48000]:[1,5,10,20,50,100,200]).map(v=>[v,v]))
       field('延迟开始 (s)|Delay (s)','delay',0,120,1);field('定时停止 (s) · 0 关闭|Stop after (s) · 0 off','seconds',0,3600,1)
@@ -680,7 +725,7 @@
         cell.appendChild(element('span'));cell.appendChild(number);parent.appendChild(cell)
       }
       showText(cell.firstElementChild,label)
-      showText(cell.lastElementChild.firstElementChild,typeof value==='string'?value:fmt(value,5))
+      showText(cell.lastElementChild.firstElementChild,typeof value==='string'?value:fmt(value,unit==='hPa'?7:5))
       showText(cell.lastElementChild.lastElementChild,unit||'')
     })
   }
@@ -724,13 +769,15 @@
     const ready=!!(d&&d.x.length)
     $('blank').hidden=ready
     const idle=!ready&&!staticData&&!collecting&&!waiting
-    const localFile=idle&&!capable(spec)&&has('import')&&!!F.recordingType(spec)
-    $('example').hidden=!idle||optical(spec)
+    const localFile=idle&&(!capable(spec)||!!spec.bleMetric)&&has('import')&&!!F.recordingType(spec)
+    $('example').hidden=!idle||optical(spec)||!!spec.bleMetric
     $('open-recording').hidden=!localFile
     $('hint').textContent=data?.needsCalibration&&engine.rawPositions?t('请用两条已知谱线校准波长|Calibrate wavelengths with two known lines'):
       analyzed&&!ready?t('当前图表缺少可用数据，请检查采样时长和参数。|No result for this graph. Check recording length and settings.'):
       !ready&&data?.needsExposure&&engine.hadInput?
       t('缺少曝光信息，请切换到相对亮度|Exposure details are unavailable. Select Luma.'):
+      idle&&capable(spec)&&spec.bleMetric?
+      t('点“开始”选择已配对的蓝牙设备|Tap Start to choose a paired Bluetooth device'):
       idle&&capable(spec)&&spec.sources.includes('spectroscopy')?
       t('让竖直的谱线穿过取景框中央。点“开始”后确认取样。|Centre the vertical spectrum lines. Tap Start and confirm to sample.'):
       idle&&optical(spec)&&capable(spec)?
@@ -763,7 +810,8 @@
         const pos=cursor===null?d.x.length-1:S.nearest(d.x,cursor)
         for(const c of d.channels){
           const value=c.values[pos]
-          metrics.push([c.name,value,c.unit])
+          const name=spec.bleMetric&&!spec.plan&&!staticData?S.title(S.lookup(spec.bleMetric),zh):c.name
+          metrics.push([name,value,c.unit])
           const button=series.children[c.index]
           if(button)showText(button.lastElementChild,fmt(value,5))
         }
@@ -791,7 +839,7 @@
     const noDevice=spec.plan&&!spec.sources.length
     const fixed=!staticData&&noDevice&&!spec.plan.live,reset=fixed&&spec.plan.controls.length>0
     const received=spec.plan?engine.hadInput:data.x.length>0
-    const preparing=collecting&&!noDevice&&!received&&spec.id!=='tone'
+    const preparing=collecting&&!noDevice&&(!received||awaitingBluetooth)&&spec.id!=='tone'
     $('state').classList.toggle('live',collecting&&!preparing)
     const state=analyzed?t('文件分析|From file'):sample?t('示例数据|Sample data'):staticData?t('已载入|Loaded'):preparing?t('等待读数|Waiting for samples'):
       collecting?(noDevice?t('计算中|Calculating'):t('采集中|Recording')):waiting?t('等待开始|Waiting'):
@@ -799,7 +847,8 @@
       spec.plan&&!engine.hadInput&&data.x.length?t('已载入|Loaded'):data.x.length && spec.id!=='tone'?t('已暂停|Paused'):capable(spec)?t('准备就绪|Ready'):t('硬件不可用|Source unavailable')
     const sampleCount=data.heatmap?('  ·  '+data.heatmap.width+' × '+data.heatmap.rows.length):null
     const preview=!staticData&&spec.plan?.preview
-    const status=preview?(preview==='audio'?t('静音预览|Silent preview'):t('无闪光预览|No flash'))+' · '+state:state
+    const status=spec.bleMetric&&!staticData&&!analyzed&&!data.x.length?
+      state+' · '+S.title(S.lookup(spec.bleMetric),zh)+' · 1 Hz':preview?(preview==='audio'?t('静音预览|Silent preview'):t('无闪光预览|No flash'))+' · '+state:state
     $('state').textContent=status+(sampleCount??(data.x.length?'  ·  '+(data.total||data.x.length)+t(' 个采样点| samples'):''))+
       (data.rate>0?'  ·  '+fmt(data.rate)+' Hz':'')+(sharing?t('  ·  演示中|  ·  Presenting'):'')
     $('settings').disabled=collecting||waiting||staticData||!!(fixed&&!reset&&!spec.formula&&!spec.plan.notes.length&&!spec.plan.preview)
@@ -933,7 +982,7 @@
   }
   function stop(all=false,fromHost=false){
     if(processing)closeDialog()
-    awaitingCamera=false;nativeOptical=false
+    awaitingCamera=false;nativeOptical=false;awaitingBluetooth=false
     const active=collecting||waiting
     clearTimeout(alarm)
     if(collecting) {
@@ -946,7 +995,7 @@
       if(b&&b.length)baseTime=Math.max(baseTime,b.at(-1)[0]+1/(engine.rate||opts.rate))
     }
     collecting=false;waiting=false
-    if(all)stopShare()
+    if(all||spec?.bleMetric)stopShare()
     if(active&&!all)render()
   }
   function clearData(){
@@ -956,7 +1005,7 @@
     if(analyzed){openData(imported,false,true);return}
     if(staticData){clearData();return}
     if(collecting||waiting){stop();return}
-    if(!capable(spec)||spec.plan&&!spec.plan.live)return
+    if(!capable(spec)||spec.plan&&!spec.plan.live||spec.bleMetric&&document.hidden)return
     // Permission to present one dataset does not include a new capture.
     stopShare()
     const begin=()=>{
@@ -969,17 +1018,25 @@
       }else{
         awaitingCamera=optical(spec)
         nativeOptical=awaitingCamera&&has('nativeOpticalActivity')
-        if(spec.sources.length)post({type:'start',run,sources:spec.sources,rate:opts.rate})
-        if(opts.seconds>0)alarm=setTimeout(()=>stop(),opts.seconds*1000)
+        awaitingBluetooth=!!spec.bleMetric
+        if(awaitingBluetooth)post({type:'start',run,sources:['bluetooth'],rate:1,bleMetric:spec.bleMetric})
+        else{
+          if(spec.sources.length)post({type:'start',run,sources:spec.sources,rate:opts.rate})
+          if(opts.seconds>0)alarm=setTimeout(()=>stop(),opts.seconds*1000)
+        }
       }
       render()
     }
-    if(opts.delay){waiting=true;alarm=setTimeout(begin,opts.delay*1000);render()}
+    if(opts.delay&&!spec.bleMetric){waiting=true;alarm=setTimeout(begin,opts.delay*1000);render()}
     else begin()
   }
   let emitted=0
   function accept(e){
     if(!collecting||e.run!==run)return
+    if(spec.bleMetric){
+      if(document.hidden){stop(true);render();return}
+      if(e.type!=='samples'||e.source!=='bluetooth'||e.bleMetric!==spec.bleMetric)return
+    }else if(e.source==='bluetooth'||e.bleMetric!==undefined)return
     if(e.type==='spectrum'&&spec.sources.includes('spectroscopy')){
       if(document.hidden&&!nativeOptical){stop(true);render();return}
       const current=engine.exposureNormalized
@@ -991,10 +1048,15 @@
     }
     if(e.type==='samples' && Array.isArray(e.rows) && e.rows.length<=512){
       if(e.source==='camera'&&document.hidden&&!nativeOptical){stop(true);render();return}
-      const rows=e.rows.map(r=>Array.isArray(r)&&r.length<=8&&Number.isFinite(r[0])?[r[0]+baseTime,...r.slice(1)]:null)
-      if(engine.ingest(e.source,rows,e.details)){awaitingCamera=false;dirty=true;lastActivity=performance.now()}
+      const rows=e.rows.map(r=>Array.isArray(r)&&r.length<=8&&Number.isFinite(r[0])&&r[0]>=0?[r[0]+baseTime,...r.slice(1)]:null)
+      if(engine.ingest(e.source,rows,e.details)){
+        // Device selection and the system permission sheet take no time
+        // away from timed Bluetooth experiments.
+        if(awaitingBluetooth&&opts.seconds>0)alarm=setTimeout(()=>stop(),opts.seconds*1000)
+        awaitingCamera=false;awaitingBluetooth=false;dirty=true;lastActivity=performance.now()
+      }
     }
-    if(e.type==='audio'&&engine.audio(e.t+baseTime,e.rate,e.samples)){
+    if(e.type==='audio'&&spec.sources.includes('audio')&&engine.audio(e.t+baseTime,e.rate,e.samples)){
       dirty=true;lastActivity=performance.now()
       if(spec.id==='sonar' && emitted!==run){
         emitted=run
@@ -1108,7 +1170,7 @@
       else if(e.frame && S.valid(e.frame,256))openData(e.frame)
     }else if(e.type==='samples'||e.type==='audio'||e.type==='spectrum')accept(e)
     else if(e.type==='pause'){stop(true);render()}
-    else if(e.type==='stopped'&&['camera','spectroscopy'].includes(e.source)&&collecting&&e.run===run&&spec.sources.includes(e.source)){
+    else if(e.type==='stopped'&&['camera','spectroscopy','bluetooth'].includes(e.source)&&collecting&&e.run===run&&spec.sources.includes(e.source)){
       stop(true,true);render()
     }
     else if(e.type==='error'){

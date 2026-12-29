@@ -57,8 +57,30 @@
 - `light` lx，`proximity` cm，`pressure` hPa，`temperature` °C，`humidity` %，`steps` 累计步数。
 - `location` 纬度、经度、高度 m、速度 m/s、精度 m。仅在用户发起定位实验后申请前台权限。
 - `camera` 为单源采集，行格式是 `[t,luma,red,green,blue,hue,saturation,value]`。时间用秒，色相取 [0,360) 度，其他列在 [0,1]。从取景中心宽、高各 20% 的区域抽取至多 256 个像素。色相取环形平均，亮度按红、绿、蓝的均值加权，相应系数为 0.2126、0.7152、0.0722。
-- `audio` 使用专用事件。可扩展 `bluetooth`（1–6 路数值，用户选择和授权设备）和 `depth`（m）。硬件不支持时可以导入有效数据，不启动不可用来源。
+- `audio` 使用专用事件。`bluetooth` 仅接收用户选择的环境测量。`depth` 使用米。硬件不支持时可以导入有效数据，不启动不可用来源。
 - 输出 PNG 由页面渲染。移动应用负责在后台停用采集和按权限分享。实验数据传输只含用户选中的可见曲线，默认不自动连接。
+
+### 蓝牙环境传感器
+
+宿主仅在可以向用户请求使用蓝牙时将 `bluetooth` 列在 `configure.sources`。一次只读一个已配对设备的一项环境测量，固定 1 Hz。
+
+```json
+{"type":"start","run":2,"sources":["bluetooth"],"rate":1,"bleMetric":"temperature"}
+{"type":"samples","run":2,"source":"bluetooth","bleMetric":"temperature","rows":[[0.08,22.5],[1.09,22.49]]}
+{"type":"stopped","source":"bluetooth","run":2}
+```
+
+- 仅点「开始」或「继续」时允许弹出原生授权及已配对设备选择器。选择前不连接，不主动扫描、配对、自动重连、写配置或订阅通知。每次都重新选择，名称和设备标识只留在宿主中。实验定义不参与选择。
+- 源、速率、正整数 run 和测量项目必须匹配。每行仅有相对秒和一个物理量。页面拒收过期 run、错误项目、非单调时间或每批超过 512 行的数据。拒绝授权、取消、超时、断线、暂停和离开实验时释放请求、定时器和 GATT 连接，晚到的回调不能复活会话。
+- 宿主只读环境感知服务 `0x181A` 下的指定特征。下表按[蓝牙分配编号](https://www.bluetooth.com/specifications/assigned-numbers/)和 [GATT 规范补充](https://www.bluetooth.com/specifications/gss/)换算，字节序均为小端。长度不符的值整条丢弃。跨端解码用例见 [ble-environment.json](ble-environment.json)，`null` 表示丢弃。
+
+| bleMetric | 特征 | 整数格式 | 发送至页面的值 |
+| --- | --- | --- | --- |
+| `temperature` | `0x2A6E` | int16 | 除以 100 得 °C，范围 −273.15 至 327.67，舍弃未知值 `0x8000` |
+| `humidity` | `0x2A6F` | uint16 | 除以 100 得 %，范围 0 至 100，舍弃未知值 `0xFFFF` |
+| `pressure` | `0x2A6D` | uint32 | 除以 1000 得 hPa，本项目额外舍弃全 1 读数 |
+
+[phyphox 蓝牙输入](https://phyphox.org/docs/file-format/bluetooth-low-energy/)只接收单一 `input/bluetooth`。要求 `mode="poll"`、`rate="1"` 和完整 128 位环境感知服务 UUID。一个 `output` 声明同一项特征的完整 UUID 和对应转换（`int16LittleEndian`、`uInt16LittleEndian` 或 `uInt32LittleEndian`），可再带一个同特征的 `extra="time"` 输出。页面在本地恢复整数后交给分析模块，避免定义中的缩放重复生效。不能指定地址、正则、写入、额外服务或连接参数。实验导入、回放、白板回编和接收图表均不得启动采集。
 
 ### 可选的测量详情
 

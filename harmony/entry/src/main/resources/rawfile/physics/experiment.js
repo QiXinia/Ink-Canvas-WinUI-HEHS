@@ -33,8 +33,9 @@
   ])
   const timeScale=new Map([['s',1],['ms',1e-3],['µs',1e-6],['μs',1e-6],['us',1e-6]])
   function recordingType(s) {
-    if(s.sources.length!==1 || !inputScales.has(s.sources[0]) || s.id==='sonar')return null
-    const source=s.sources[0]
+    if(s.sources.length!==1||s.id==='sonar')return null
+    const source=s.sources[0]==='bluetooth'?S.environment.find(item=>item.bleMetric===s.bleMetric)?.bleMetric:s.sources[0]
+    if(!inputScales.has(source))return null
     if(s.plan?.sensors.some(sensor=>sensor.columns.some(c=>c.detail)))return null
     return source
   }
@@ -76,6 +77,10 @@
       prev=x
       for(let k=0;k<indices.length;k++){
         const v=d.channels[indices[k]].values[index]*factors[k]
+        if(s.sources[0]==='bluetooth'){
+          if(!S.validEnvironmentReading(source,v))invalid()
+          continue
+        }
         if(!S.finite(v)||((source==='pressure'||source==='depth')&&v<=0)||
           ((source==='proximity'||source==='light')&&v<0)||(source==='audio'&&Math.abs(v)>1)||
           (source==='humidity'&&(v<0||v>100)))invalid()
@@ -86,7 +91,7 @@
       if(source==='audio')return engine.audio(start/rate,rate,d.channels[0].values.slice(start,end))
       const rows=[]
       for(let i=start;i<end;i++)rows.push([(d.x[i]-first)*scale,...indices.map((j,k)=>d.channels[j].values[i]*factors[k])])
-      return engine.ingest(source,rows)
+      return engine.ingest(s.sources[0],rows)
     }}
   }
 

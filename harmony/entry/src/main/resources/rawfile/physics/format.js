@@ -200,12 +200,41 @@
     }
   }
   function sensorUnit(source,column) {
+    if (source==='bluetooth') return ''
     if (source==='camera') return column.component==='hue'?'°':column.component==='shutterSpeed'?'s':column.component==='luminance'?'a.u.':''
     if (source==='location') return ({lat:'°',lon:'°',dir:'°',z:'m',zwgs84:'m',v:'m/s',accuracy:'m',zAccuracy:'m'})[column.component] || ''
     if (column.detail) return ''
     return S.unit(S.lookup(source) || {unit:''},Math.max(0,column.index-1))
   }
+  // ESS is the only supported GATT service. A definition describes a
+  // scalar conversion, never a device, a connection policy or a write.
+  const gatt = id => '0000'+id+'-0000-1000-8000-00805f9b34fb'
+  const characteristics = new Map([
+    [gatt('2a6e'),{metric:'temperature',conversion:'int16LittleEndian',scale:100}],
+    [gatt('2a6f'),{metric:'humidity',conversion:'uInt16LittleEndian',scale:100}],
+    [gatt('2a6d'),{metric:'pressure',conversion:'uInt32LittleEndian',scale:1000}]
+  ])
+  function parseBluetooth(node,ref) {
+    const attrs=(el,allowed)=>Array.from(el.attributes).every(a=>allowed.includes(a.name))
+    const outputs=children(node)
+    if(!attrs(node,['mode','rate','uuid'])||attr(node,'mode')!=='poll'||num(node,'rate',0)!==1||
+      attr(node,'uuid').toLowerCase()!==gatt('181a')||!outputs.length||outputs.length>2)unsupported()
+    const reading=characteristics.get(attr(outputs[0],'char').toLowerCase())
+    if(!reading)unsupported()
+    const columns=outputs.map(el=>{
+      if(el.localName!=='output'||characteristics.get(attr(el,'char').toLowerCase())!==reading)unsupported()
+      const id=ref(name(el))
+      if(attrs(el,['char','extra'])&&attr(el,'extra')==='time')return {id,component:'t',index:0}
+      if(!attrs(el,['char','conversion'])||attr(el,'conversion')!==reading.conversion)unsupported()
+      // The native bridge reports physical units. XML conversion modules
+      // operate on the signed or unsigned *integer* from the characteristic.
+      return {id,component:'raw',index:1,rawScale:reading.scale}
+    })
+    if(columns.filter(col=>col.index===1).length!==1||new Set(columns.map(col=>col.id)).size!==columns.length)unsupported()
+    return {source:'bluetooth',bleMetric:reading.metric,columns,rate:1,stride:1,strategy:'request'}
+  }
   function parseSensor(node,ref) {
+    if(node.localName==='bluetooth')return parseBluetooth(node,ref)
     const audio = node.localName === 'audio', location = node.localName === 'location'
     const camera=node.localName==='camera',depth=node.localName==='depth'
     if(depth){
@@ -478,8 +507,8 @@
     const walk = (node,depth) => {
       if (depth > 24 || node.attributes.length > 64) budget()
       if (node.namespaceURI !== root.namespaceURI || node.prefix ||
-        ['script','network','bluetooth','audiooutput','iframe'].includes(node.localName.toLowerCase())) unsupported()
-      if(['camera','depth'].includes(node.localName.toLowerCase())&&
+        ['script','network','audiooutput','iframe'].includes(node.localName.toLowerCase())) unsupported()
+      if(['camera','depth','bluetooth'].includes(node.localName.toLowerCase())&&
         (node.parentElement?.localName!=='input'||node.parentElement.parentElement!==root))unsupported()
       if(node.localName.toLowerCase()==='depth-gui'&&(!children(single(root,'input'),'depth').length||
         !node.closest('views')||node.closest('views').parentElement!==root))unsupported()
@@ -535,6 +564,7 @@
     const preview=outputPreview(single(root,'output'),ref)
     if(preview&&!definition)unsupported()
     if (sensors.length > 12) budget()
+    if(sensors.some(s=>s.source==='bluetooth')&&(sensors.length!==1||single(root,'output')))unsupported()
     if(sensors.some(s=>['depth','camera','spectroscopy'].includes(s.source))&&(sensors.length!==1||sensors[0].columns.length===0))unsupported()
     if (!definition && sensors.length === 1 && !sensors[0].columns.length && !analysis && !single(root,'views')) {
       const source = sensors[0].source
@@ -616,10 +646,11 @@
     const first = plan.graphs[0], title = rawTitle || first.name
     const rate = sources[0] === 'spectroscopy' ? 5 : sources[0] === 'depth' ? 30 : sources[0] === 'camera' ? 10 : sources[0] === 'audio' ? sensors[0].rate : Math.max(1,...sensors.map(s=>Math.ceil(s.rate || 200)))
     const timed = bool(analysis,'timedRun')
-    const hints = {rate,delay:timed ? num(analysis,'timedRunStartDelay',0,0,120) : 0,
+    const bleMetric = sensors[0]?.bleMetric
+    const hints = {rate,delay:timed && !bleMetric ? num(analysis,'timedRunStartDelay',0,0,120) : 0,
       seconds:timed ? num(analysis,'timedRunStopDelay',0,0,3600) : 0}
     return {spec:{id:'custom',group:'raw',sources,zh:title,en:title,labels:'',unit:first.series[0].unit,
-      formula:local.header('description',420),plan,hints},xml}
+      formula:local.header('description',420),plan,hints,...(bleMetric?{bleMetric}:{})},xml}
   }
 
   function mappedValue(maps,value) {
@@ -801,6 +832,7 @@
         for (const col of def.columns) {
           const v = col.detail ? measurementDetail(source,col.component,detail) :
             col.absolute ? Math.hypot(value[1],value[2],value[3]) :
+            col.rawScale ? Math.round(value[col.index]*col.rawScale) :
             col.index === -1 ? this.rate : value[col.index]
           this.columns.get(col.id).ring.push(v)
         }

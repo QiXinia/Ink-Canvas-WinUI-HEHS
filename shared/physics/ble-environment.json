@@ -1,0 +1,59 @@
+{
+  "version": 1,
+  "service": "181a",
+  "rate": 1,
+  "metrics": [
+    {
+      "id": "temperature",
+      "characteristic": "2a6e",
+      "unit": "°C",
+      "samples": [
+        { "hex": "ca08", "value": 22.5 },
+        { "hex": "0000", "value": 0 },
+        { "hex": "2afc", "value": -9.82 },
+        { "hex": "ffff", "value": -0.01 },
+        { "hex": "4d95", "value": -273.15 },
+        { "hex": "4c95", "value": null },
+        { "hex": "ff7f", "value": 327.67 },
+        { "hex": "0080", "value": null },
+        { "hex": "", "value": null },
+        { "hex": "ff", "value": null },
+        { "hex": "000000", "value": null }
+      ]
+    },
+    {
+      "id": "humidity",
+      "characteristic": "2a6f",
+      "unit": "%",
+      "samples": [
+        { "hex": "0000", "value": 0 },
+        { "hex": "4711", "value": 44.23 },
+        { "hex": "0100", "value": 0.01 },
+        { "hex": "0f27", "value": 99.99 },
+        { "hex": "1027", "value": 100 },
+        { "hex": "1127", "value": null },
+        { "hex": "ffff", "value": null },
+        { "hex": "", "value": null },
+        { "hex": "ff", "value": null },
+        { "hex": "000000", "value": null }
+      ]
+    },
+    {
+      "id": "pressure",
+      "characteristic": "2a6d",
+      "unit": "hPa",
+      "samples": [
+        { "hex": "00000000", "value": 0 },
+        { "hex": "01000000", "value": 0.001 },
+        { "hex": "02760f00", "value": 1013.25 },
+        { "hex": "8ff60e00", "value": 980.623 },
+        { "hex": "00000080", "value": 2147483.648 },
+        { "hex": "feffffff", "value": 4294967.294 },
+        { "hex": "ffffffff", "value": null },
+        { "hex": "", "value": null },
+        { "hex": "ffffff", "value": null },
+        { "hex": "0000000000", "value": null }
+      ]
+    }
+  ]
+}

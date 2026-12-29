@@ -352,6 +352,8 @@ try {
   console.log('PASS local timers exclude or include pauses without reading wall time on import')
   const {checkLabViews}=await import('./check-lab-views.mjs')
   await checkLabViews(js,screenshot,resize,command)
+  const {checkLabBluetooth}=await import('./check-lab-bluetooth.mjs')
+  await checkLabBluetooth(js,screenshot,resize)
   if(process.env.INKCANVAS_PHYPHOX_FIXTURES){
     const {checkLocalExperiments}=await import('./check-local-experiments.mjs')
     await checkLocalExperiments(js,process.env.INKCANVAS_PHYPHOX_FIXTURES)

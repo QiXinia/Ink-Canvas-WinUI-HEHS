@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<phyphox version="1.17" locale="zh">
+  <title>蓝牙温度记录</title>
+  <category>Ink Canvas</category>
+  <description>使用已配对的环境传感器，每秒测量一次温度。也可以打开摄氏温度记录，离线分析。</description>
+  <data-containers>
+    <container size="3600">time</container>
+    <container size="3600">raw</container>
+    <container size="3600">temperature</container>
+  </data-containers>
+  <input>
+    <bluetooth uuid="0000181a-0000-1000-8000-00805f9b34fb" mode="poll" rate="1">
+      <output char="00002a6e-0000-1000-8000-00805f9b34fb" conversion="int16LittleEndian">raw</output>
+      <output char="00002a6e-0000-1000-8000-00805f9b34fb" extra="time">time</output>
+    </bluetooth>
+  </input>
+  <analysis>
+    <multiply>
+      <input keep="true">raw</input>
+      <input type="value">0.01</input>
+      <output>temperature</output>
+    </multiply>
+  </analysis>
+  <views>
+    <view label="温度">
+      <value label="温度" unit="°C" precision="2"><input>temperature</input></value>
+      <graph labelX="时间" unitX="s" labelY="温度" unitY="°C">
+        <input axis="x">time</input>
+        <input axis="y">temperature</input>
+      </graph>
+    </view>
+  </views>
+  <export>
+    <set name="Environment">
+      <data name="Time [s]">time</data>
+      <data name="Temperature [°C]">temperature</data>
+    </set>
+  </export>
+</phyphox>

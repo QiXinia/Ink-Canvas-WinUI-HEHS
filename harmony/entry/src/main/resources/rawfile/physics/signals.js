@@ -50,10 +50,24 @@
     ['location','卫星定位','GPS location',['°','°','m','m/s','m'],'Lat Lon h v ±'],
     ['rotation','旋转矢量','Rotation vector','','X Y Z W'],
     ['orientation','设备方向','Orientation','°','Azimuth Pitch Roll'],
-    ['camera','相机测量','Camera measurements','','Y'], ['depth','深度','Depth','m','d'],
-    ['bluetooth','蓝牙传感器','Bluetooth sensor','','A']
+    ['camera','相机测量','Camera measurements','','Y'], ['depth','深度','Depth','m','d']
   ]) add('raw', id, zh, en, id, unit, labels)
-  const lookup = id => specs.find(it => it.id === id)
+
+  // One picker for the three read-only Environmental Sensing characteristics.
+  // Each choice owns a distinct engine and a single physical unit.
+  const environment = [
+    ['bluetooth','temperature','蓝牙温度','Bluetooth temperature','°C','T',-273.15,327.67],
+    ['bluetoothHumidity','humidity','蓝牙相对湿度','Bluetooth relative humidity','%','RH',0,100],
+    ['bluetoothPressure','pressure','蓝牙气压','Bluetooth pressure','hPa','p',0,4294967.294]
+  ].map(([id,bleMetric,zh,en,unit,labels,min,max])=>({
+    id,bleMetric,zh,en,unit,labels,min,max,group:'raw',sources:['bluetooth'],hints:{rate:1}
+  }))
+  specs.push(environment[0])
+  const lookup = id => specs.find(it => it.id === id) || environment.find(it=>it.id===id)
+  function validEnvironmentReading(metric,value) {
+    const sensor=environment.find(s=>s.bleMetric===metric)
+    return !!sensor && finite(value) && value>=sensor.min && value<=sensor.max
+  }
   const defaults = { mass: 0.1, radius: 0.05, length: 0.5, baseFrequency: 1000, soundSpeed: 343,
     duration: 1, amplitude: 0.08, endFrequency: 1000, threshold: 0.12, debounce: 0.12,
     axis: -1, reference: 50, magneticOffset: 0, pressure: 1013.25, filter: 1, fft: 2048 }
@@ -273,6 +287,7 @@
         const row=rows[index]
         if (!Array.isArray(row) || row.length !== size+1 || !row.every(finite) || row[0]<0 ||
             (buffer.length && row[0]<=buffer.at(-1)[0])) { this.dropped++; continue }
+        if(source==='bluetooth'&&!validEnvironmentReading(this.spec.bleMetric,row[1])){this.dropped++;continue}
         if(source==='camera'&&(row[5]<0||row[5]>=360||
             row.some((v,i)=>i!==0&&i!==5&&(v<0||v>1)))){this.dropped++;continue}
         if((source==='pressure'||source==='depth') && row[1]<=0) { this.dropped++; continue }
@@ -281,7 +296,7 @@
         const copy=row.slice()
         // Native optical measurements already average one patch. Never
         // smooth hue linearly through red or detach values from exposure.
-        if (!audio && source!=='camera' && buffer.length && this.opts.filter<1) {
+        if (!audio && source!=='camera' && source!=='bluetooth' && buffer.length && this.opts.filter<1) {
           const alpha=clamp(this.opts.filter,0.01,1)
           for(let i=1;i<copy.length;i++) copy[i]=buffer.at(-1)[i]*(1-alpha)+copy[i]*alpha
         }
@@ -517,5 +532,6 @@
       }))}
   }
   return { Engine, Ring, specs, lookup, defaults, fields, title, unit, series, safe, finite, clamp,
+    environment, validEnvironmentReading,
     stats, fft, spectrum, correlation, period, chirp, echo, ticks, scales, nearest, indices, valid, frame, dataset }
 })

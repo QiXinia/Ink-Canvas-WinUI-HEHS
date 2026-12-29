@@ -97,6 +97,13 @@ article{border:1px solid var(--rule);background:var(--surface);border-radius:14p
 #fit.on-map{top:auto;bottom:45px;opacity:.94}
 #graphs button{min-height:36px;background:var(--base);max-width:80%;display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 #graphs button[aria-pressed=true]{background:var(--soft);color:var(--accent);font-weight:600}
+#graphs.environment button{min-height:var(--hit)}
+#graphs.environment button:disabled{opacity:.65}
+#graphs.environment button[aria-pressed=true]{opacity:1}
+@media(max-width:520px){
+  #graphs.environment{padding-inline:12px;gap:4px}
+  #graphs.environment button{flex:1 0 auto;padding-inline:6px;font-size:13px}
+}
 #listing .imported{background:var(--soft);border:1px solid var(--accent)}
 .stat-row{display:flex;align-items:center;padding-right:9px}
 #stats{flex:1;min-width:0;padding:6px 19px 10px;gap:22px}
