@@ -129,4 +129,8 @@ export class StrokeMorphs {
   }
 
   get(target: InkStroke): InkStroke | undefined { return this.entries.get(target)?.preview; }
+
+  forEachPose(visit: (target: InkStroke, pose: InkStroke) => void): void {
+    this.entries.forEach((morph: StrokeMorphAnimation, target: InkStroke): void => visit(target, morph.preview));
+  }
 }

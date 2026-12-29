@@ -148,6 +148,7 @@ function washCommand(stroke: InkStroke, preview: Matrix3x2 | null): DrawCommand 
   if (!washFits(arcs)) return null;
   const parts: InkWashChunk[] = [];
   const contours: number[][] = [];
+  const bounds: number[] = [Infinity, Infinity, -Infinity, -Infinity];
   for (let first = 0; first < stroke.Count - 1; first += WASH_CHUNK) {
     const chunk = buildWashChunk(stroke, stroke.Points, arcs, first, Math.min(stroke.Count - 1, first + WASH_CHUNK));
     if (preview !== null) {
@@ -167,11 +168,33 @@ function washCommand(stroke: InkStroke, preview: Matrix3x2 | null): DrawCommand 
       }
     }
     parts.push(chunk);
+    bounds[0] = Math.min(bounds[0], chunk.bounds[0]);
+    bounds[1] = Math.min(bounds[1], chunk.bounds[1]);
+    bounds[2] = Math.max(bounds[2], chunk.bounds[2]);
+    bounds[3] = Math.max(bounds[3], chunk.bounds[3]);
     for (const layer of chunk.layers) {
       for (const contour of layer) contours.push(contour);
     }
   }
-  return { Contours: contours, Color: stroke.Attributes.effectiveColor().packedArgb(), Wash: parts };
+  return { Contours: contours, Color: stroke.Attributes.effectiveColor().packedArgb(), Wash: parts, Bounds: bounds };
+}
+
+function pointEnvelope(points: InkPoint[]): number[] | undefined {
+  if (points.length === 0) return undefined;
+  let left = Infinity;
+  let top = Infinity;
+  let right = -Infinity;
+  let bottom = -Infinity;
+  let radius = 0.25;
+  for (const point of points) {
+    left = Math.min(left, point.X);
+    top = Math.min(top, point.Y);
+    right = Math.max(right, point.X);
+    bottom = Math.max(bottom, point.Y);
+    radius = Math.max(radius, point.Width * 0.5);
+  }
+  // Each segment stays inside its endpoint caps. The ellipse nib compresses one axis before rotation.
+  return [left - radius, top - radius, right + radius, bottom + radius];
 }
 
 export function sceneCommandForStroke(stroke: InkStroke, smooth: boolean = false,
@@ -188,7 +211,7 @@ export function sceneCommandForStroke(stroke: InkStroke, smooth: boolean = false
     });
   }
   if (smooth && !stroke.IsRecognizedShape && stroke.ShapeSource === null) points = smoothRenderPoints(points);
-  return { Contours: strokeContours(stroke, points), Color: stroke.Attributes.effectiveColor().packedArgb() };
+  return { Contours: strokeContours(stroke, points), Color: stroke.Attributes.effectiveColor().packedArgb(), Bounds: pointEnvelope(points) };
 }
 
 export class LiveStrokeCommands {

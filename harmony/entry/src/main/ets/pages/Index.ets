@@ -349,6 +349,7 @@ interface BoardPaintCache {
   revision: number;
   order: BoardPaintOrder;
   frame: BoardPaintFrame | null;
+  morphSlots: Map<InkStroke, number> | null;
   smooth: boolean;
 }
 
@@ -7172,7 +7173,7 @@ struct Index {
       existing.layers === this.controller.LayerVersion && existing.revision === revision) return existing;
     const next: BoardPaintCache = {
       document: document, version: document.Version, layers: this.controller.LayerVersion, revision: revision,
-      order: planBoardPaint(this.controller.DrawingObjects, page.Images, page.Media), frame: null, smooth: false
+      order: planBoardPaint(this.controller.DrawingObjects, page.Images, page.Media), frame: null, morphSlots: null, smooth: false
     };
     this.boardPaintCache = next;
     return next;
@@ -7181,8 +7182,7 @@ struct Index {
   private boardPaintFrame(visible: InkStroke[] | null, preview: boolean): BoardPaintFrame {
     const cache = this.boardPaintOrder();
     const animate = this.controller.DotAnimations.length > 0;
-    const morph = this.controller.SmartScriptMorphs;
-    const reusable = visible === null && !preview && !animate && !morph.active;
+    const reusable = visible === null && !preview && !animate;
     if (reusable && cache.frame !== null && cache.smooth === this.inkSmoothEnabled) return cache.frame;
     const frame: BoardPaintFrame = { ink: [], raster: [] };
     this.committedCommands.updateDocument(cache.document);
@@ -7194,10 +7194,8 @@ struct Index {
       const stroke = visible === null ? original : playback.get(original.Id);
       if (stroke === undefined || (animate && visible === null && this.controller.IsAnimatingDot(stroke))) continue;
       const transform = preview && this.controller.IsPreviewStroke(stroke) ? this.controller.SelectionPreviewTransform : null;
-      const pose = visible === null && !preview ? morph.get(stroke) : undefined;
-      if (pose !== undefined) this.smartScriptPosePainted = true;
-      frame.ink.push(visible === null && pose === undefined ? this.committedCommands.get(stroke, this.inkSmoothEnabled, transform) :
-        sceneCommandForStroke(pose ?? stroke, this.inkSmoothEnabled, transform));
+      frame.ink.push(visible === null ? this.committedCommands.get(stroke, this.inkSmoothEnabled, transform) :
+        sceneCommandForStroke(stroke, this.inkSmoothEnabled, transform));
     }
     before.push(frame.ink.length);
     for (const item of cache.order.raster) {
@@ -7213,6 +7211,35 @@ struct Index {
       cache.smooth = this.inkSmoothEnabled;
     }
     return frame;
+  }
+
+  private boardMorphPoses(frame: BoardPaintFrame, view: number[]): Map<number, DrawCommand> | null {
+    const morph = this.controller.SmartScriptMorphs;
+    if (!morph.active || this.renderer === null) return null;
+    const cache = this.boardPaintOrder();
+    if (cache.frame !== frame) {
+      this.stopSmartScriptPaint(false);
+      return null;
+    }
+    let slots = cache.morphSlots;
+    if (slots === null) {
+      slots = new Map<InkStroke, number>();
+      for (let i = 0; i < cache.order.strokes.length; i++) slots.set(cache.order.strokes[i], i);
+      cache.morphSlots = slots;
+    }
+    const indexes = slots;
+    const poses = new Map<number, DrawCommand>();
+    morph.forEachPose((target: InkStroke, pose: InkStroke): void => {
+      const index = indexes.get(target);
+      if (index !== undefined) poses.set(index, sceneCommandForStroke(pose, this.inkSmoothEnabled));
+    });
+    if (!this.renderer.prepareLocalMorph(frame.ink, frame.raster, view, poses)) {
+      this.noteSmartScriptFrame(SmartScriptMorphEvent.Budget);
+      this.stopSmartScriptPaint(false);
+      return null;
+    }
+    this.smartScriptPosePainted = true;
+    return poses;
   }
 
   private smartScriptPaintTime(): number {
@@ -7245,8 +7272,8 @@ struct Index {
   private smartScriptPaintAllowed(): boolean {
     return this.renderer !== null && this.boardOpen && !this.scanBackground && !this.isMotionReduced() && !this.replayOpen &&
       !this.controller.IsViewManipulating && this.controller.Playback === null && this.controller.PreviewStrokes === null &&
-      this.controller.Document === this.board.Current.Document && this.controller.Document.Count <= 256 &&
-      this.board.Current.Images.length + this.board.Current.Media.length <= 2;
+      this.controller.DotAnimations.length === 0 && this.pdfReading === null &&
+      this.controller.Document === this.board.Current.Document;
   }
 
   private smartScriptViewport(): number[] {
@@ -7259,19 +7286,9 @@ struct Index {
         if (!this.boardOpen) this.noteSmartScriptFrame(SmartScriptMorphEvent.OutsideBoard);
         else if (this.systemReduceMotion) this.noteSmartScriptFrame(SmartScriptMorphEvent.SystemMotion);
         else if (this.reduceMotion) this.noteSmartScriptFrame(SmartScriptMorphEvent.AppMotion);
-        else if (this.controller.Document.Count > 256 || this.board.Current.Images.length + this.board.Current.Media.length > 2) {
-          this.noteSmartScriptFrame(SmartScriptMorphEvent.Budget);
-        } else this.noteSmartScriptFrame(SmartScriptMorphEvent.Unavailable);
+        else this.noteSmartScriptFrame(SmartScriptMorphEvent.Unavailable);
       }
       return null;
-    }
-    let points = 0;
-    for (const stroke of this.controller.Document.Strokes) {
-      points += stroke.Count;
-      if (points > 8000) {
-        this.noteSmartScriptFrame(SmartScriptMorphEvent.Budget);
-        return null;
-      }
     }
     const view = this.smartScriptViewport();
     if (this.smartScriptPaintDocument !== this.controller.Document ||
@@ -9086,12 +9103,15 @@ struct Index {
         this.settings.canvas.hideStrokeWhenSelecting);
     const playback = this.replayOpen ? this.controller.Playback : null;
     const previewActive = this.controller.PreviewStrokes !== null;
+    const view = matrixToArray(this.controller.ViewTransform);
     let committed: DrawCommand[] = [];
     let raster: CanvasRasterLayer[] = [];
+    let poses: Map<number, DrawCommand> | null = null;
     if (this.boardOpen) {
       const frame = this.boardPaintFrame(playback?.VisibleStrokes ?? null, previewActive);
       committed = frame.ink;
       raster = frame.raster;
+      poses = this.boardMorphPoses(frame, view);
     } else if (!hiddenInk) {
       if (playback === null && !previewActive && this.controller.DotAnimations.length === 0) {
         committed = this.committedCommands.forDocument(document, this.inkSmoothEnabled, this.controller.LayerVersion);
@@ -9150,22 +9170,24 @@ struct Index {
       if (nearby.length > 0) committed = nearby.concat(committed);
     }
     const scene = buildSceneFromCommands(
-      committed, null, selection, matrixToArray(this.controller.ViewTransform),
+      committed, null, selection, view,
       previewCommands, marquee
     );
     scene.LiveInk = this.liveCommands.get(this.controller.ActiveStroke, this.inkSmoothEnabled);
     scene.Laser = this.controller.LaserTrail;
     const renderStart = this.renderHudOpen ? Date.now() : 0;
-    this.renderer.render(scene, Invalidation.full(), raster, morphFrame);
+    this.renderer.render(scene, Invalidation.full(), raster, poses);
     if (this.smartScriptFrameDiagnostics !== null) {
       const end = this.controller.SmartScriptMorphs.active ? null :
         hadMorph && this.smartScriptPaintDocument !== null ? SmartScriptMorphEvent.Finished : SmartScriptMorphEvent.Interrupted;
       this.smartScriptFrameDiagnostics.paint(this.smartScriptPaintTime(), this.smartScriptPosePainted, differentMorph, end);
     }
     if (this.renderHudOpen) this.sampleRenderHud(renderStart, document.Count, committed.length);
-    this.drawLassoOverlay();
-    this.drawDotAnimations();
-    this.ensureDotTimer();
+    if (!morphFrame || poses === null) {
+      this.drawLassoOverlay();
+      this.drawDotAnimations();
+      this.ensureDotTimer();
+    }
     this.scheduleSmartScriptPaint();
   }
 

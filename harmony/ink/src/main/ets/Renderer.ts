@@ -6,6 +6,7 @@ export interface DrawCommand {
   Wash?: InkWashChunk[];
   Contours: number[][];
   Color: number;
+  Bounds?: number[];
 }
 
 export interface LiveInkChunk {

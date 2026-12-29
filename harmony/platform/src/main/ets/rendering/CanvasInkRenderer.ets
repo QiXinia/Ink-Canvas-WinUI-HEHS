@@ -2,12 +2,20 @@
 // 已提交墨迹保留在底层 Canvas，活动层只重画变化笔段及其相交内容。
 import { WASH_OPACITY } from '@inkcanvas/core';
 import type { InkWashChunk } from '@inkcanvas/core';
-import type { DrawCommand, Invalidation, InkRenderer, InkScene, LaserPoint, LiveInkFrame } from '@inkcanvas/ink';
+import type { DrawCommand, HandlePoint, Invalidation, InkRenderer, InkScene, LaserPoint, LiveInkFrame } from '@inkcanvas/ink';
 import type { image } from '@kit.ImageKit';
 
 const MATRIX_EPSILON: number = 1e-6;
 const WORLD_BOX_PADDING_VP: number = 1;
 const SCREEN_BOX_PADDING_VP: number = 1.5;
+const MORPH_AREA_LIMIT_VP2 = 180000;
+const MORPH_VIEW_FRACTION = 0.22;
+const MORPH_SCAN_COMMAND_LIMIT = 12000;
+const MORPH_SCAN_VERTEX_LIMIT = 400000;
+const MORPH_SCAN_RASTER_LIMIT = 512;
+const MORPH_DRAW_COMMAND_LIMIT = 192;
+const MORPH_DRAW_VERTEX_LIMIT = 16000;
+const MORPH_DRAW_RASTER_LIMIT = 6;
 
 export interface CanvasRasterLayer {
   Before: number;
@@ -18,6 +26,16 @@ export interface CanvasRasterLayer {
   Height: number;
   Alpha: number;
   Transform: number[] | null;
+}
+
+interface LocalMorphPlan {
+  commands: DrawCommand[];
+  raster: CanvasRasterLayer[];
+  view: number[];
+  dirty: number[];
+  inkSlots: number[];
+  imageSlots: number[];
+  baseVertices: number;
 }
 
 export class CanvasInkRenderer implements InkRenderer {
@@ -31,10 +49,14 @@ export class CanvasInkRenderer implements InkRenderer {
   private cachedClip: number[] | null = null;
   private cachedCommands: DrawCommand[] = [];
   private cachedRaster: CanvasRasterLayer[] = [];
+  private plannedMorph: LocalMorphPlan | null = null;
+  private paintedMorph: LocalMorphPlan | null = null;
+  private morphBoundsView: number[] | null = null;
   private commandScreenBounds = new WeakMap<DrawCommand, number[] | null>();
   private previousLive: LiveInkFrame | null = null;
   private previousOverlay: number[] | null = null;
   private previousSelection: boolean = false;
+  private previousSelectionBounds: number[] | null = null;
   private previousMarquee: number[] | null = null;
 
   // Pen Kit 报点预测临时段：世界坐标扁平点列 [x0,y0,x1,y1,...]。
@@ -85,13 +107,17 @@ export class CanvasInkRenderer implements InkRenderer {
     this.cachedClip = null;
     this.cachedCommands = [];
     this.cachedRaster = [];
+    this.plannedMorph = null;
+    this.paintedMorph = null;
+    this.morphBoundsView = null;
     this.previousLive = null;
     this.previousOverlay = null;
     this.previousSelection = false;
+    this.previousSelectionBounds = null;
     this.previousMarquee = null;
   }
 
-  render(scene: InkScene, invalidation: Invalidation, raster: CanvasRasterLayer[] = [], morphFrame: boolean = false): void {
+  render(scene: InkScene, invalidation: Invalidation, raster: CanvasRasterLayer[] = [], poses: Map<number, DrawCommand> | null = null): void {
     void invalidation;
     if (this.widthVp <= 0 || this.heightVp <= 0) return;
 
@@ -100,32 +126,198 @@ export class CanvasInkRenderer implements InkRenderer {
     const clipChanged = this.cachedClip !== clip && (this.cachedClip === null || clip === null ||
       this.cachedClip.some((value: number, index: number) => value !== clip[index]));
     const viewChanged = this.cachedView === null || !CanvasInkRenderer.viewsEqual(this.cachedView, view) || clipChanged;
-    if (viewChanged) this.commandScreenBounds = new WeakMap<DrawCommand, number[] | null>();
     const staticLayers = !viewChanged && this.rasterMatches(raster);
-    const start = staticLayers ? this.appendStart(scene.Committed) : -1;
-    const partial = morphFrame && staticLayers && start === -1 && scene.Committed.length === this.cachedCommands.length;
-    const dirty = partial ? this.changedCommittedBounds(scene.Committed, view) : null;
-    if ((!partial || dirty !== null) && (start < scene.Committed.length || start === -1)) {
-      const context = this.committedLayer;
-      if (start === -1) {
-        context.setTransform(1, 0, 0, 1, 0, 0);
-        if (dirty === null) context.clearRect(0, 0, this.widthVp, this.heightVp);
-        else context.clearRect(dirty[0], dirty[1], dirty[2] - dirty[0], dirty[3] - dirty[1]);
+    const planned = this.plannedMorph;
+    const paint = poses !== null && clip === null && planned !== null && this.sameMorph(planned, scene.Committed, raster, view) ? planned : null;
+    const previous = this.paintedMorph;
+    if (staticLayers && paint !== null && (paint === previous || this.canSwitchMorphLocally(paint, previous))) {
+      this.drawLocalMorph(paint, poses);
+    } else if (staticLayers && paint === null && previous !== null && this.sameMorph(previous, scene.Committed, raster, view)) {
+      this.drawLocalMorph(previous, null);
+    } else {
+      const start = staticLayers && previous === null && paint === null ? this.appendStart(scene.Committed) : -1;
+      if (start < scene.Committed.length || start === -1) {
+        const commands = paint === null || poses === null ? scene.Committed : scene.Committed.slice();
+        if (paint !== null && poses !== null) poses.forEach((pose: DrawCommand, slot: number): void => { commands[slot] = pose; });
+        this.drawCommitted(view, clip, commands, raster, start);
       }
-      context.save();
-      context.setTransform(1, 0, 0, 1, 0, 0);
-      if (dirty !== null) this.clipBounds(context, dirty);
-      if (clip !== null) this.clipBounds(context, clip);
-      context.setTransform(view[0], view[1], view[2], view[3], view[4], view[5]);
-      if (start < 0 && (raster.length > 0 || dirty !== null)) this.drawMixed(context, scene.Committed, raster, view, dirty);
-      else CanvasInkRenderer.drawCommands(context, scene.Committed, Math.max(0, start));
-      context.restore();
     }
+    this.paintedMorph = paint;
+    if (paint === null) this.plannedMorph = null;
     if (viewChanged) this.cachedView = view.slice();
     this.cachedClip = clip;
     this.cachedCommands = scene.Committed;
     this.cachedRaster = raster;
     this.renderActiveLayer(scene, viewChanged);
+  }
+
+  private canSwitchMorphLocally(plan: LocalMorphPlan, previous: LocalMorphPlan | null): boolean {
+    if (previous !== null && !CanvasInkRenderer.contains(plan.dirty, previous.dirty)) return false;
+    let changed = 0;
+    const before = this.cachedCommands;
+    const after = plan.commands;
+    for (let i = 0; i < Math.max(before.length, after.length); i++) {
+      if (before[i] === after[i]) continue;
+      if (++changed > 64) return false;
+      const oldBounds = before[i] === undefined ? null : this.commandBounds(before[i], plan.view);
+      const newBounds = after[i] === undefined ? null : this.commandBounds(after[i], plan.view);
+      if ((oldBounds !== null && !CanvasInkRenderer.contains(plan.dirty, oldBounds)) ||
+        (newBounds !== null && !CanvasInkRenderer.contains(plan.dirty, newBounds))) return false;
+    }
+    return true;
+  }
+
+  private drawCommitted(view: number[], clip: number[] | null, commands: DrawCommand[], raster: CanvasRasterLayer[], start: number): void {
+    const context = this.committedLayer;
+    if (start === -1) {
+      context.setTransform(1, 0, 0, 1, 0, 0);
+      context.clearRect(0, 0, this.widthVp, this.heightVp);
+    }
+    context.save();
+    context.setTransform(1, 0, 0, 1, 0, 0);
+    if (clip !== null) this.clipBounds(context, clip);
+    context.setTransform(view[0], view[1], view[2], view[3], view[4], view[5]);
+    if (start < 0 && raster.length > 0) this.drawMixed(context, commands, raster);
+    else CanvasInkRenderer.drawCommands(context, commands, Math.max(0, start));
+    context.restore();
+  }
+
+  prepareLocalMorph(commands: DrawCommand[], raster: CanvasRasterLayer[], view: number[], poses: Map<number, DrawCommand>): boolean {
+    if (poses.size === 0 || commands.length > MORPH_SCAN_COMMAND_LIMIT || raster.length > MORPH_SCAN_RASTER_LIMIT ||
+      this.widthVp <= 0 || this.heightVp <= 0) return false;
+    if (this.morphBoundsView === null || !CanvasInkRenderer.viewsEqual(this.morphBoundsView, view)) {
+      this.morphBoundsView = view.slice();
+      this.commandScreenBounds = new WeakMap<DrawCommand, number[] | null>();
+    }
+    let bounds: number[] | null = null;
+    let extraVertices = 0;
+    for (const slot of poses.keys()) {
+      if (!Number.isInteger(slot) || slot < 0 || slot >= commands.length) return false;
+      const pose = poses.get(slot);
+      if (pose === undefined) return false;
+      bounds = CanvasInkRenderer.unionScreenBox(bounds, this.commandBounds(pose, view));
+      bounds = CanvasInkRenderer.unionScreenBox(bounds, this.commandBounds(commands[slot], view));
+      if (this.commandBounds(pose, view) !== null || this.commandBounds(commands[slot], view) !== null) {
+        extraVertices += Math.max(0, CanvasInkRenderer.vertexCount(pose) - CanvasInkRenderer.vertexCount(commands[slot]));
+      }
+    }
+    if (bounds === null) return false;
+    const existing = this.plannedMorph;
+    if (existing !== null && this.sameMorph(existing, commands, raster, view)) {
+      if (!CanvasInkRenderer.contains(existing.dirty, bounds) || existing.baseVertices + extraVertices > MORPH_DRAW_VERTEX_LIMIT) return false;
+      for (const slot of poses.keys()) {
+        const pose = poses.get(slot);
+        if (pose !== undefined && this.commandBounds(pose, view) !== null && !existing.inkSlots.includes(slot)) return false;
+      }
+      return true;
+    }
+    const dirty = [Math.max(0, Math.floor(bounds[0]) - 2), Math.max(0, Math.floor(bounds[1]) - 2),
+      Math.min(this.widthVp, Math.ceil(bounds[2]) + 2), Math.min(this.heightVp, Math.ceil(bounds[3]) + 2)];
+    if ((dirty[2] - dirty[0]) * (dirty[3] - dirty[1]) >
+      Math.min(MORPH_AREA_LIMIT_VP2, this.widthVp * this.heightVp * MORPH_VIEW_FRACTION)) return false;
+
+    const inkSlots: number[] = [];
+    const imageSlots: number[] = [];
+    let scanned = 0;
+    let vertices = 0;
+    for (let i = 0; i < commands.length; i++) {
+      const command = commands[i];
+      if (!this.commandScreenBounds.has(command) && !CanvasInkRenderer.hasCommandBounds(command)) {
+        scanned += CanvasInkRenderer.vertexCount(command);
+        if (scanned > MORPH_SCAN_VERTEX_LIMIT) return false;
+      }
+      const pose = poses.get(i);
+      const coverage = CanvasInkRenderer.unionScreenBox(this.commandBounds(command, view),
+        pose === undefined ? null : this.commandBounds(pose, view));
+      if (!CanvasInkRenderer.overlaps(coverage, dirty)) continue;
+      inkSlots.push(i);
+      vertices += CanvasInkRenderer.vertexCount(command);
+      if (inkSlots.length > MORPH_DRAW_COMMAND_LIMIT || vertices + extraVertices > MORPH_DRAW_VERTEX_LIMIT) return false;
+    }
+    for (let i = 0; i < raster.length; i++) {
+      const layer = raster[i];
+      if (!Number.isFinite(layer.Left + layer.Top + layer.Width + layer.Height + layer.Alpha) ||
+        layer.Width <= 0 || layer.Height <= 0 || (layer.Transform !== null &&
+          (layer.Transform.length !== 6 || !layer.Transform.every((value: number): boolean => Number.isFinite(value))))) return false;
+      const screen = this.rasterBounds(layer, view);
+      if (!CanvasInkRenderer.overlaps(screen, dirty)) continue;
+      imageSlots.push(i);
+      if (imageSlots.length > MORPH_DRAW_RASTER_LIMIT) return false;
+    }
+    this.plannedMorph = { commands, raster, view: view.slice(), dirty, inkSlots, imageSlots, baseVertices: vertices };
+    return true;
+  }
+
+  private sameMorph(plan: LocalMorphPlan, commands: DrawCommand[], raster: CanvasRasterLayer[], view: number[]): boolean {
+    return plan.commands === commands && plan.raster === raster && CanvasInkRenderer.viewsEqual(plan.view, view);
+  }
+
+  private static vertexCount(command: DrawCommand): number {
+    let count = 0;
+    for (const vertices of command.Contours) count += vertices.length / 2;
+    for (const chunk of command.Wash ?? []) {
+      for (const cutout of chunk.cutouts) count += cutout.length / 2;
+    }
+    return count;
+  }
+
+  private static hasCommandBounds(command: DrawCommand): boolean {
+    return command.Bounds !== undefined && command.Bounds.length === 4 &&
+      command.Bounds.every((value: number): boolean => Number.isFinite(value));
+  }
+
+  private static overlaps(a: number[] | null, b: number[]): boolean {
+    return a !== null && a[0] <= b[2] && a[1] <= b[3] && a[2] >= b[0] && a[3] >= b[1];
+  }
+
+  private static contains(outer: number[], inner: number[]): boolean {
+    return inner[0] >= outer[0] && inner[1] >= outer[1] && inner[2] <= outer[2] && inner[3] <= outer[3];
+  }
+
+  private rasterBounds(layer: CanvasRasterLayer, view: number[]): number[] | null {
+    const left = layer.Left;
+    const top = layer.Top;
+    const right = left + layer.Width;
+    const bottom = top + layer.Height;
+    const matrix = layer.Transform;
+    if (matrix === null) return this.worldToScreenBox([left, top, right, bottom], view);
+    const pointsX = [left, right, left, right];
+    const pointsY = [top, top, bottom, bottom];
+    const world: number[] = [Infinity, Infinity, -Infinity, -Infinity];
+    for (let i = 0; i < 4; i++) {
+      const x = matrix[0] * pointsX[i] + matrix[2] * pointsY[i] + matrix[4];
+      const y = matrix[1] * pointsX[i] + matrix[3] * pointsY[i] + matrix[5];
+      world[0] = Math.min(world[0], x);
+      world[1] = Math.min(world[1], y);
+      world[2] = Math.max(world[2], x);
+      world[3] = Math.max(world[3], y);
+    }
+    return this.worldToScreenBox(world, view);
+  }
+
+  private drawLocalMorph(plan: LocalMorphPlan, poses: Map<number, DrawCommand> | null): void {
+    const context = this.committedLayer;
+    const dirty = plan.dirty;
+    const view = plan.view;
+    context.setTransform(1, 0, 0, 1, 0, 0);
+    context.clearRect(dirty[0], dirty[1], dirty[2] - dirty[0], dirty[3] - dirty[1]);
+    context.save();
+    this.clipBounds(context, dirty);
+    context.setTransform(view[0], view[1], view[2], view[3], view[4], view[5]);
+    let cursor = 0;
+    for (const slot of plan.imageSlots) {
+      const image = plan.raster[slot];
+      while (cursor < plan.inkSlots.length && plan.inkSlots[cursor] < image.Before) {
+        const ink = plan.inkSlots[cursor++];
+        CanvasInkRenderer.drawCommand(context, poses?.get(ink) ?? plan.commands[ink]);
+      }
+      this.drawRaster(context, image);
+    }
+    while (cursor < plan.inkSlots.length) {
+      const ink = plan.inkSlots[cursor++];
+      CanvasInkRenderer.drawCommand(context, poses?.get(ink) ?? plan.commands[ink]);
+    }
+    context.restore();
   }
 
   private commandBounds(command: DrawCommand, view: number[]): number[] | null {
@@ -135,16 +327,6 @@ export class CanvasInkRenderer implements InkRenderer {
     const screen = world === null ? null : this.worldToScreenBox(world, view);
     this.commandScreenBounds.set(command, screen);
     return screen;
-  }
-
-  private changedCommittedBounds(commands: DrawCommand[], view: number[]): number[] | null {
-    let dirty: number[] | null = null;
-    for (let i = 0; i < commands.length; i++) {
-      if (commands[i] === this.cachedCommands[i]) continue;
-      dirty = CanvasInkRenderer.unionScreenBox(dirty, this.commandBounds(this.cachedCommands[i], view));
-      dirty = CanvasInkRenderer.unionScreenBox(dirty, this.commandBounds(commands[i], view));
-    }
-    return dirty === null ? null : [Math.floor(dirty[0]), Math.floor(dirty[1]), Math.ceil(dirty[2]), Math.ceil(dirty[3])];
   }
 
   private rasterMatches(raster: CanvasRasterLayer[]): boolean {
@@ -160,32 +342,23 @@ export class CanvasInkRenderer implements InkRenderer {
     });
   }
 
-  private drawMixed(context: CanvasRenderingContext2D, commands: DrawCommand[], raster: CanvasRasterLayer[],
-    view: number[], dirty: number[] | null): void {
-    const draw = (start: number, end: number): void => {
-      if (dirty === null) {
-        CanvasInkRenderer.drawCommands(context, commands, start, end);
-        return;
-      }
-      for (let i = start; i < end; i++) {
-        const bounds = this.commandBounds(commands[i], view);
-        if (bounds !== null && bounds[0] <= dirty[2] && bounds[1] <= dirty[3] && bounds[2] >= dirty[0] && bounds[3] >= dirty[1]) {
-          CanvasInkRenderer.drawCommands(context, commands, i, i + 1);
-        }
-      }
-    };
+  private drawMixed(context: CanvasRenderingContext2D, commands: DrawCommand[], raster: CanvasRasterLayer[]): void {
     let start = 0;
     for (const layer of raster) {
-      draw(start, layer.Before);
-      const m = layer.Transform;
-      context.save();
-      if (m !== null) context.transform(m[0], m[1], m[2], m[3], m[4], m[5]);
-      context.globalAlpha = layer.Alpha;
-      context.drawImage(layer.Pixels, layer.Left, layer.Top, layer.Width, layer.Height);
-      context.restore();
+      CanvasInkRenderer.drawCommands(context, commands, start, layer.Before);
+      this.drawRaster(context, layer);
       start = layer.Before;
     }
-    draw(start, commands.length);
+    CanvasInkRenderer.drawCommands(context, commands, start);
+  }
+
+  private drawRaster(context: CanvasRenderingContext2D, layer: CanvasRasterLayer): void {
+    const matrix = layer.Transform;
+    context.save();
+    if (matrix !== null) context.transform(matrix[0], matrix[1], matrix[2], matrix[3], matrix[4], matrix[5]);
+    context.globalAlpha = layer.Alpha;
+    context.drawImage(layer.Pixels, layer.Left, layer.Top, layer.Width, layer.Height);
+    context.restore();
   }
 
   private appendStart(commands: DrawCommand[]): number {
@@ -217,6 +390,7 @@ export class CanvasInkRenderer implements InkRenderer {
     if (scene.Active === null && scene.LiveInk === null) this.clearPrediction();
     const view = scene.View;
     const selection = scene.Selection !== null;
+    const selectionBounds = scene.Selection?.ScreenSpace === true ? this.screenSelectionBounds(scene.Selection.Handles) : null;
     const marquee = CanvasInkRenderer.padScreenBox(scene.Marquee, this.widthVp, this.heightVp);
     let overlay = CanvasInkRenderer.unionScreenBox(this.predictionAabb(),
       CanvasInkRenderer.commandsBox(scene.Preview, WORLD_BOX_PADDING_VP));
@@ -230,16 +404,20 @@ export class CanvasInkRenderer implements InkRenderer {
     if (scene.Active !== null) {
       overlay = CanvasInkRenderer.unionScreenBox(overlay, CanvasInkRenderer.commandBox(scene.Active, WORLD_BOX_PADDING_VP));
     }
-    const full = viewChanged || selection || this.previousSelection;
+    const full = viewChanged || (selection && selectionBounds === null) ||
+      (this.previousSelection && this.previousSelectionBounds === null);
     const changed = CanvasInkRenderer.unionScreenBox(this.changedLiveBounds(scene.LiveInk),
       CanvasInkRenderer.unionScreenBox(overlay, this.previousOverlay));
     const screenChange = changed === null ? null : this.worldToScreenBox(changed, view);
-    const dirty = full ? [0, 0, this.widthVp, this.heightVp] :
-      CanvasInkRenderer.unionScreenBox(screenChange, CanvasInkRenderer.unionScreenBox(marquee, this.previousMarquee));
+    const currentOverlay = CanvasInkRenderer.unionScreenBox(selectionBounds, marquee);
+    const previousOverlay = CanvasInkRenderer.unionScreenBox(this.previousSelectionBounds, this.previousMarquee);
+    const dirty = full ? [0, 0, this.widthVp, this.heightVp] : CanvasInkRenderer.unionScreenBox(screenChange,
+      CanvasInkRenderer.unionScreenBox(currentOverlay, previousOverlay));
 
     this.previousLive = scene.LiveInk;
     this.previousOverlay = overlay;
     this.previousSelection = selection;
+    this.previousSelectionBounds = selectionBounds;
     this.previousMarquee = marquee;
     if (dirty === null) return;
 
@@ -270,6 +448,21 @@ export class CanvasInkRenderer implements InkRenderer {
     if (scene.Marquee !== null) this.drawMarquee(scene.Marquee);
     if (laser.length > 0) this.drawLaser(laser, view, laserScale);
     context.restore();
+  }
+
+  private screenSelectionBounds(handles: HandlePoint[]): number[] | null {
+    if (handles.length < 5) return null;
+    let left = Infinity;
+    let top = Infinity;
+    let right = -Infinity;
+    let bottom = -Infinity;
+    for (const handle of handles) {
+      left = Math.min(left, handle.X);
+      top = Math.min(top, handle.Y);
+      right = Math.max(right, handle.X);
+      bottom = Math.max(bottom, handle.Y);
+    }
+    return CanvasInkRenderer.padScreenBox([left - 8, top - 8, right + 8, bottom + 8], this.widthVp, this.heightVp);
   }
 
   private clipBounds(context: CanvasRenderingContext2D, bounds: number[]): void {
@@ -359,16 +552,19 @@ export class CanvasInkRenderer implements InkRenderer {
   static drawCommands(context: CanvasRenderer, commands: DrawCommand[], start: number = 0,
     end: number = commands.length): void {
     for (let i = start; i < end; i++) {
-      const command = commands[i];
-      if (command.Wash) {
-        CanvasInkRenderer.drawWash(context, command.Wash, command.Color);
-        continue;
-      }
-      context.fillStyle = CanvasInkRenderer.cssColor(command.Color);
-      context.beginPath();
-      CanvasInkRenderer.addContours(context, command.Contours);
-      context.fill('nonzero');
+      CanvasInkRenderer.drawCommand(context, commands[i]);
     }
+  }
+
+  private static drawCommand(context: CanvasRenderer, command: DrawCommand): void {
+    if (command.Wash) {
+      CanvasInkRenderer.drawWash(context, command.Wash, command.Color);
+      return;
+    }
+    context.fillStyle = CanvasInkRenderer.cssColor(command.Color);
+    context.beginPath();
+    CanvasInkRenderer.addContours(context, command.Contours);
+    context.fill('nonzero');
   }
 
   // Clip the three ink layers to the complement of the dry streaks. This never
@@ -494,6 +690,10 @@ export class CanvasInkRenderer implements InkRenderer {
   }
 
   private static commandBox(command: DrawCommand, padding: number): number[] | null {
+    const bounds = command.Bounds;
+    if (bounds !== undefined && CanvasInkRenderer.hasCommandBounds(command)) {
+      return [bounds[0] - padding, bounds[1] - padding, bounds[2] + padding, bounds[3] + padding];
+    }
     let minX = Number.POSITIVE_INFINITY;
     let minY = Number.POSITIVE_INFINITY;
     let maxX = Number.NEGATIVE_INFINITY;
