@@ -222,6 +222,7 @@
   "app.board.captureIncomplete": "لم يكتمل الالتقاط: {0}",
   "app.board.selectInkFirst": "حدّد الحبر أولاً",
   "app.board.saved": "تم حفظ اللوحة",
+  "app.board.pdfPartialInk": "تم تصدير ملف PDF. دُمجت بعض الخطوط في الصفحة ولا يمكن مسحها بشكل منفصل.",
   "app.board.pageSaved": "تم حفظ الصفحة الحالية",
   "app.board.openBoard.title": "فتح اللوحة بأكملها",
   "app.board.openBoard.message": "سيؤدي الفتح إلى استبدال جميع صفحات اللوحة الحالية. هل تريد المتابعة؟",

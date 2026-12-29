@@ -86,6 +86,7 @@
   "app.board.paperGrid": "Gitter",
   "app.board.paperLined": "Linjeret",
   "app.board.paperWhite": "Hvid",
+  "app.board.pdfPartialInk": "PDF-filen er eksporteret. Nogle pennestrøg indgår nu i siden og kan ikke slettes enkeltvis.",
   "app.board.restoreSnapshotFailed": "Historiksnapshotet kunne ikke gendannes",
   "app.board.saveNameExists": "Gemning mislykkedes. Kontroller, om navnet allerede findes.",
   "app.board.saved": "Tavle gemt",

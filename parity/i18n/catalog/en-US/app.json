@@ -222,6 +222,7 @@
   "app.board.captureIncomplete": "Capture did not finish: {0}",
   "app.board.selectInkFirst": "Select ink first",
   "app.board.saved": "Board saved",
+  "app.board.pdfPartialInk": "PDF exported. Some strokes are now part of the page and cannot be erased individually.",
   "app.board.pageSaved": "Current page saved",
   "app.board.openBoard.title": "Open entire board",
   "app.board.openBoard.message": "Opening will replace all pages of the current board. Continue?",

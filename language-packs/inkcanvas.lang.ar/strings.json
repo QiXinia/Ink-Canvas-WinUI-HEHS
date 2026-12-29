@@ -86,6 +86,7 @@
   "app.board.paperGrid": "شبكة",
   "app.board.paperLined": "مسطّرة",
   "app.board.paperWhite": "أبيض",
+  "app.board.pdfPartialInk": "تم تصدير ملف PDF. دُمجت بعض الخطوط في الصفحة ولا يمكن مسحها بشكل منفصل.",
   "app.board.restoreSnapshotFailed": "تعذّرت استعادة لقطة السجل",
   "app.board.saveNameExists": "فشل الحفظ. تحقق مما إذا كان الاسم موجودًا بالفعل.",
   "app.board.saved": "تم حفظ اللوحة",

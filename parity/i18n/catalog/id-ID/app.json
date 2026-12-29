@@ -222,6 +222,7 @@
   "app.board.captureIncomplete": "Tangkapan tidak selesai: {0}",
   "app.board.selectInkFirst": "Pilih tinta terlebih dahulu",
   "app.board.saved": "Papan tersimpan",
+  "app.board.pdfPartialInk": "PDF telah diekspor. Beberapa goresan kini menyatu dengan halaman dan tidak dapat dihapus satu per satu.",
   "app.board.pageSaved": "Halaman saat ini tersimpan",
   "app.board.openBoard.title": "Buka seluruh papan",
   "app.board.openBoard.message": "Membuka akan mengganti semua halaman papan saat ini. Lanjutkan?",

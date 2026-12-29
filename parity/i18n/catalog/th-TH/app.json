@@ -222,6 +222,7 @@
   "app.board.captureIncomplete": "การจับภาพไม่เสร็จสมบูรณ์: {0}",
   "app.board.selectInkFirst": "เลือกหมึกก่อน",
   "app.board.saved": "บันทึกบอร์ดแล้ว",
+  "app.board.pdfPartialInk": "ส่งออก PDF แล้ว เส้นบางเส้นถูกรวมเป็นส่วนหนึ่งของหน้า จึงลบแยกไม่ได้",
   "app.board.pageSaved": "บันทึกหน้าปัจจุบันแล้ว",
   "app.board.openBoard.title": "เปิดทั้งบอร์ด",
   "app.board.openBoard.message": "การเปิดจะแทนที่ทุกหน้าของบอร์ดปัจจุบัน ดำเนินการต่อหรือไม่?",

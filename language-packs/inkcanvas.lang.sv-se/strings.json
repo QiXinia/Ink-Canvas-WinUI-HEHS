@@ -86,6 +86,7 @@
   "app.board.paperGrid": "Rutnät",
   "app.board.paperLined": "Linjerat",
   "app.board.paperWhite": "Vit",
+  "app.board.pdfPartialInk": "PDF-filen har exporterats. Vissa penndrag ingår nu i sidan och kan inte raderas separat.",
   "app.board.restoreSnapshotFailed": "Det gick inte att återställa historikögonblicksbilden",
   "app.board.saveNameExists": "Det gick inte att spara. Kontrollera om namnet redan finns.",
   "app.board.saved": "Tavlan sparad",

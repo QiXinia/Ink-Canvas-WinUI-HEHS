@@ -222,6 +222,7 @@
   "app.board.captureIncomplete": "A captura não foi concluída: {0}",
   "app.board.selectInkFirst": "Selecione a tinta primeiro",
   "app.board.saved": "Lousa salva",
+  "app.board.pdfPartialInk": "PDF exportado. Alguns traços foram incorporados à página e não podem ser apagados individualmente.",
   "app.board.pageSaved": "Página atual salva",
   "app.board.openBoard.title": "Abrir a lousa inteira",
   "app.board.openBoard.message": "Abrir substituirá todas as páginas da lousa atual. Continuar?",

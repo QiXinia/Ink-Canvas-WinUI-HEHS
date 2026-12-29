@@ -86,6 +86,7 @@
   "app.board.paperGrid": "Kisi",
   "app.board.paperLined": "Bergaris",
   "app.board.paperWhite": "Putih",
+  "app.board.pdfPartialInk": "PDF telah diekspor. Beberapa goresan kini menyatu dengan halaman dan tidak dapat dihapus satu per satu.",
   "app.board.restoreSnapshotFailed": "Tidak dapat memulihkan cuplikan riwayat",
   "app.board.saveNameExists": "Penyimpanan gagal. Periksa apakah nama sudah ada.",
   "app.board.saved": "Papan tersimpan",

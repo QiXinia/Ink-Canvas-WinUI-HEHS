@@ -222,6 +222,7 @@
   "app.board.captureIncomplete": "Fångsten slutfördes inte: {0}",
   "app.board.selectInkFirst": "Markera bläck först",
   "app.board.saved": "Tavlan sparad",
+  "app.board.pdfPartialInk": "PDF-filen har exporterats. Vissa penndrag ingår nu i sidan och kan inte raderas separat.",
   "app.board.pageSaved": "Aktuell sida sparad",
   "app.board.openBoard.title": "Öppna hela tavlan",
   "app.board.openBoard.message": "Om du öppnar ersätts alla sidor i den aktuella tavlan. Fortsätta?",

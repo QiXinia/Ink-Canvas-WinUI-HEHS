@@ -86,6 +86,7 @@
   "app.board.paperGrid": "Raster",
   "app.board.paperLined": "Gelijnd",
   "app.board.paperWhite": "Wit",
+  "app.board.pdfPartialInk": "PDF geëxporteerd. Sommige penstreken maken nu deel uit van de pagina en kunnen niet afzonderlijk worden gewist.",
   "app.board.restoreSnapshotFailed": "Kan de geschiedenis-snapshot niet herstellen",
   "app.board.saveNameExists": "Opslaan mislukt. Controleer of de naam al bestaat.",
   "app.board.saved": "Bord opgeslagen",

@@ -86,6 +86,7 @@
   "app.board.paperGrid": "网格",
   "app.board.paperLined": "横线",
   "app.board.paperWhite": "白",
+  "app.board.pdfPartialInk": "已导出 PDF。部分笔迹已合入页面，无法单独擦除。",
   "app.board.restoreSnapshotFailed": "无法恢复历史快照",
   "app.board.saveNameExists": "保存失败，请检查名称是否已存在",
   "app.board.saved": "画板已保存",

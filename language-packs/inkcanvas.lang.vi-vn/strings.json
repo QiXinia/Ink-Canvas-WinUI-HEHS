@@ -86,6 +86,7 @@
   "app.board.paperGrid": "Lưới",
   "app.board.paperLined": "Kẻ dòng",
   "app.board.paperWhite": "Trắng",
+  "app.board.pdfPartialInk": "Đã xuất tệp PDF. Một số nét đã được gộp vào trang nên không thể xoá riêng từng nét.",
   "app.board.restoreSnapshotFailed": "Không thể khôi phục ảnh chụp lịch sử",
   "app.board.saveNameExists": "Lưu thất bại. Hãy kiểm tra xem tên đã tồn tại chưa.",
   "app.board.saved": "Đã lưu bảng",

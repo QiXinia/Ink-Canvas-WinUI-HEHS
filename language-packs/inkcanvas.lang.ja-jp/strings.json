@@ -86,6 +86,7 @@
   "app.board.paperGrid": "グリッド",
   "app.board.paperLined": "罫線",
   "app.board.paperWhite": "白",
+  "app.board.pdfPartialInk": "PDF を書き出しました。一部の筆跡はページに統合されたため、個別に消すことはできません。",
   "app.board.restoreSnapshotFailed": "履歴スナップショットを復元できませんでした",
   "app.board.saveNameExists": "保存に失敗しました。名前が既に存在しないか確認してください。",
   "app.board.saved": "ボードを保存しました",

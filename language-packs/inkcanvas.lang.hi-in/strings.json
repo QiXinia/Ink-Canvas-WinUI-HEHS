@@ -86,6 +86,7 @@
   "app.board.paperGrid": "ग्रिड",
   "app.board.paperLined": "रेखित",
   "app.board.paperWhite": "सफ़ेद",
+  "app.board.pdfPartialInk": "PDF निर्यात हो गई है। कुछ स्ट्रोक पेज का हिस्सा बन गए हैं और उन्हें अलग से मिटाया नहीं जा सकता।",
   "app.board.restoreSnapshotFailed": "इतिहास स्नैपशॉट पुनर्स्थापित नहीं किया जा सका",
   "app.board.saveNameExists": "सहेजना विफल। जाँचें कि नाम पहले से मौजूद है या नहीं।",
   "app.board.saved": "बोर्ड सहेजा गया",

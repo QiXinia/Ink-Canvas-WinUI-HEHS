@@ -86,6 +86,7 @@
   "app.board.paperGrid": "Grid",
   "app.board.paperLined": "Lined",
   "app.board.paperWhite": "White",
+  "app.board.pdfPartialInk": "PDF exported. Some strokes are now part of the page and cannot be erased individually.",
   "app.board.restoreSnapshotFailed": "Could not restore the history snapshot",
   "app.board.saveNameExists": "Save failed. Check whether the name already exists.",
   "app.board.saved": "Board saved",

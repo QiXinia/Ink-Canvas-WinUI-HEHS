@@ -222,6 +222,7 @@
   "app.board.captureIncomplete": "Yakalama tamamlanamadı: {0}",
   "app.board.selectInkFirst": "Önce mürekkep seçin",
   "app.board.saved": "Pano kaydedildi",
+  "app.board.pdfPartialInk": "PDF dışa aktarıldı. Bazı kalem çizgileri sayfayla birleştirildiği için ayrı ayrı silinemez.",
   "app.board.pageSaved": "Geçerli sayfa kaydedildi",
   "app.board.openBoard.title": "Panonun tamamını aç",
   "app.board.openBoard.message": "Açmak, geçerli panonun tüm sayfalarının yerine geçer. Devam edilsin mi?",

@@ -222,6 +222,7 @@
   "app.board.captureIncomplete": "Снимок не завершён: {0}",
   "app.board.selectInkFirst": "Сначала выделите чернила",
   "app.board.saved": "Доска сохранена",
+  "app.board.pdfPartialInk": "Файл PDF экспортирован. Некоторые штрихи стали частью страницы, и их нельзя стереть по отдельности.",
   "app.board.pageSaved": "Текущая страница сохранена",
   "app.board.openBoard.title": "Открыть всю доску",
   "app.board.openBoard.message": "Открытие заменит все страницы текущей доски. Продолжить?",

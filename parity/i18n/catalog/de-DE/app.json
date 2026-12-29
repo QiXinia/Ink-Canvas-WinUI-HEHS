@@ -222,6 +222,7 @@
   "app.board.captureIncomplete": "Aufnahme nicht abgeschlossen: {0}",
   "app.board.selectInkFirst": "Wählen Sie zuerst Tinte aus",
   "app.board.saved": "Leinwand gespeichert",
+  "app.board.pdfPartialInk": "PDF exportiert. Einige Stiftstriche sind jetzt Teil der Seite und lassen sich nicht einzeln löschen.",
   "app.board.pageSaved": "Aktuelle Seite gespeichert",
   "app.board.openBoard.title": "Gesamte Leinwand öffnen",
   "app.board.openBoard.message": "Beim Öffnen werden alle Seiten der aktuellen Leinwand ersetzt. Fortfahren?",

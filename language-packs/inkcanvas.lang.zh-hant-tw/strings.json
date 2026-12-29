@@ -86,6 +86,7 @@
   "app.board.paperGrid": "格線",
   "app.board.paperLined": "橫線",
   "app.board.paperWhite": "白",
+  "app.board.pdfPartialInk": "已匯出 PDF。部分筆跡已合併到頁面，無法單獨擦除。",
   "app.board.restoreSnapshotFailed": "無法還原歷史快照",
   "app.board.saveNameExists": "儲存失敗，請檢查名稱是否已存在",
   "app.board.saved": "畫板已儲存",

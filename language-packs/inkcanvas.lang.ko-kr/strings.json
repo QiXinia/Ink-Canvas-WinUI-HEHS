@@ -86,6 +86,7 @@
   "app.board.paperGrid": "격자",
   "app.board.paperLined": "줄",
   "app.board.paperWhite": "흰색",
+  "app.board.pdfPartialInk": "PDF를 내보냈습니다. 일부 획은 페이지에 병합되어 개별적으로 지울 수 없습니다.",
   "app.board.restoreSnapshotFailed": "기록 스냅샷을 복원하지 못했습니다",
   "app.board.saveNameExists": "저장하지 못했습니다. 이름이 이미 있는지 확인하세요.",
   "app.board.saved": "보드가 저장되었습니다",

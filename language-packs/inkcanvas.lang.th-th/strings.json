@@ -86,6 +86,7 @@
   "app.board.paperGrid": "กริด",
   "app.board.paperLined": "มีเส้น",
   "app.board.paperWhite": "ขาว",
+  "app.board.pdfPartialInk": "ส่งออก PDF แล้ว เส้นบางเส้นถูกรวมเป็นส่วนหนึ่งของหน้า จึงลบแยกไม่ได้",
   "app.board.restoreSnapshotFailed": "ไม่สามารถคืนค่าสแนปช็อตประวัติได้",
   "app.board.saveNameExists": "บันทึกไม่สำเร็จ ตรวจสอบว่าชื่อซ้ำอยู่แล้วหรือไม่",
   "app.board.saved": "บันทึกบอร์ดแล้ว",

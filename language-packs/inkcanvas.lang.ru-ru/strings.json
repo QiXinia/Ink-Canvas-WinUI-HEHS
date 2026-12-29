@@ -86,6 +86,7 @@
   "app.board.paperGrid": "Сетка",
   "app.board.paperLined": "Линейка",
   "app.board.paperWhite": "Белая",
+  "app.board.pdfPartialInk": "Файл PDF экспортирован. Некоторые штрихи стали частью страницы, и их нельзя стереть по отдельности.",
   "app.board.restoreSnapshotFailed": "Не удалось восстановить снимок истории",
   "app.board.saveNameExists": "Не удалось сохранить. Проверьте, не существует ли уже такое имя.",
   "app.board.saved": "Доска сохранена",

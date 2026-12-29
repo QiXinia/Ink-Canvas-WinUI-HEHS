@@ -222,6 +222,7 @@
   "app.board.captureIncomplete": "キャプチャが完了しませんでした: {0}",
   "app.board.selectInkFirst": "先にインクを選択してください",
   "app.board.saved": "ボードを保存しました",
+  "app.board.pdfPartialInk": "PDF を書き出しました。一部の筆跡はページに統合されたため、個別に消すことはできません。",
   "app.board.pageSaved": "現在のページを保存しました",
   "app.board.openBoard.title": "ボード全体を開く",
   "app.board.openBoard.message": "開くと現在のボードのすべてのページが置き換わります。続行しますか？",

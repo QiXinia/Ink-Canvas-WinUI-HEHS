@@ -222,6 +222,7 @@
   "app.board.captureIncomplete": "Chụp chưa hoàn tất: {0}",
   "app.board.selectInkFirst": "Hãy chọn nét mực trước",
   "app.board.saved": "Đã lưu bảng",
+  "app.board.pdfPartialInk": "Đã xuất tệp PDF. Một số nét đã được gộp vào trang nên không thể xoá riêng từng nét.",
   "app.board.pageSaved": "Đã lưu trang hiện tại",
   "app.board.openBoard.title": "Mở toàn bộ bảng",
   "app.board.openBoard.message": "Mở sẽ thay thế tất cả các trang của bảng hiện tại. Tiếp tục?",

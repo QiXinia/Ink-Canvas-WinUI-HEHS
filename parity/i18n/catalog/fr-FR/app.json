@@ -222,6 +222,7 @@
   "app.board.captureIncomplete": "La capture ne s'est pas terminée : {0}",
   "app.board.selectInkFirst": "Sélectionnez d'abord l'encre",
   "app.board.saved": "Tableau enregistré",
+  "app.board.pdfPartialInk": "PDF exporté. Certains traits font désormais partie de la page et ne peuvent plus être effacés séparément.",
   "app.board.pageSaved": "Page actuelle enregistrée",
   "app.board.openBoard.title": "Ouvrir tout le tableau",
   "app.board.openBoard.message": "L'ouverture remplacera toutes les pages du tableau actuel. Continuer ?",

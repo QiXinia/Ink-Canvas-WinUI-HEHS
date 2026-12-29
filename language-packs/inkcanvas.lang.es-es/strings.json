@@ -86,6 +86,7 @@
   "app.board.paperGrid": "Cuadrícula",
   "app.board.paperLined": "Rayado",
   "app.board.paperWhite": "Blanco",
+  "app.board.pdfPartialInk": "PDF exportado. Algunos trazos se han integrado en la página y no se pueden borrar por separado.",
   "app.board.restoreSnapshotFailed": "No se pudo restaurar la instantánea del historial",
   "app.board.saveNameExists": "Error al guardar. Comprueba si el nombre ya existe.",
   "app.board.saved": "Pizarra guardada",

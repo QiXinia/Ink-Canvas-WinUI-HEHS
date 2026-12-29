@@ -86,6 +86,7 @@
   "app.board.paperGrid": "Quadrillage",
   "app.board.paperLined": "Ligné",
   "app.board.paperWhite": "Blanc",
+  "app.board.pdfPartialInk": "PDF exporté. Certains traits font désormais partie de la page et ne peuvent plus être effacés séparément.",
   "app.board.restoreSnapshotFailed": "Impossible de restaurer l'instantané d'historique",
   "app.board.saveNameExists": "Échec de l'enregistrement. Vérifiez si le nom existe déjà.",
   "app.board.saved": "Tableau enregistré",

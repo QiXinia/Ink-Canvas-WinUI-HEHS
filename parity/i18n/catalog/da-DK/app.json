@@ -222,6 +222,7 @@
   "app.board.captureIncomplete": "Optagelsen blev ikke færdig: {0}",
   "app.board.selectInkFirst": "Vælg blæk først",
   "app.board.saved": "Tavle gemt",
+  "app.board.pdfPartialInk": "PDF-filen er eksporteret. Nogle pennestrøg indgår nu i siden og kan ikke slettes enkeltvis.",
   "app.board.pageSaved": "Aktuel side gemt",
   "app.board.openBoard.title": "Åbn hele tavlen",
   "app.board.openBoard.message": "Åbning erstatter alle sider på den aktuelle tavle. Vil du fortsætte?",

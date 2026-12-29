@@ -222,6 +222,7 @@
   "app.board.captureIncomplete": "Vastleggen is niet voltooid: {0}",
   "app.board.selectInkFirst": "Selecteer eerst inkt",
   "app.board.saved": "Bord opgeslagen",
+  "app.board.pdfPartialInk": "PDF geëxporteerd. Sommige penstreken maken nu deel uit van de pagina en kunnen niet afzonderlijk worden gewist.",
   "app.board.pageSaved": "Huidige pagina opgeslagen",
   "app.board.openBoard.title": "Heel bord openen",
   "app.board.openBoard.message": "Openen vervangt alle pagina's van het huidige bord. Doorgaan?",

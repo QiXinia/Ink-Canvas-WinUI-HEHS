@@ -222,6 +222,7 @@
   "app.board.captureIncomplete": "取景未完成：{0}",
   "app.board.selectInkFirst": "请先框选墨迹",
   "app.board.saved": "画板已保存",
+  "app.board.pdfPartialInk": "已导出 PDF。部分笔迹已合入页面，无法单独擦除。",
   "app.board.pageSaved": "当前页已保存",
   "app.board.openBoard.title": "打开整个画板",
   "app.board.openBoard.message": "打开后将替换当前画板的全部页面。是否继续？",

@@ -86,6 +86,7 @@
   "app.board.paperGrid": "Grade",
   "app.board.paperLined": "Pautado",
   "app.board.paperWhite": "Branco",
+  "app.board.pdfPartialInk": "PDF exportado. Alguns traços foram incorporados à página e não podem ser apagados individualmente.",
   "app.board.restoreSnapshotFailed": "Não foi possível restaurar o instantâneo do histórico",
   "app.board.saveNameExists": "Falha ao salvar. Verifique se o nome já existe.",
   "app.board.saved": "Lousa salva",

@@ -222,6 +222,7 @@
   "app.board.captureIncomplete": "캡처가 완료되지 않았습니다: {0}",
   "app.board.selectInkFirst": "먼저 잉크를 선택하세요",
   "app.board.saved": "보드가 저장되었습니다",
+  "app.board.pdfPartialInk": "PDF를 내보냈습니다. 일부 획은 페이지에 병합되어 개별적으로 지울 수 없습니다.",
   "app.board.pageSaved": "현재 페이지가 저장되었습니다",
   "app.board.openBoard.title": "보드 전체 열기",
   "app.board.openBoard.message": "열면 현재 보드의 모든 페이지가 교체됩니다. 계속할까요?",

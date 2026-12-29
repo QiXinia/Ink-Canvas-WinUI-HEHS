@@ -86,6 +86,7 @@
   "app.board.paperGrid": "Kareli",
   "app.board.paperLined": "Çizgili",
   "app.board.paperWhite": "Beyaz",
+  "app.board.pdfPartialInk": "PDF dışa aktarıldı. Bazı kalem çizgileri sayfayla birleştirildiği için ayrı ayrı silinemez.",
   "app.board.restoreSnapshotFailed": "Geçmiş anlık görüntüsü geri yüklenemedi",
   "app.board.saveNameExists": "Kaydetme başarısız. Adın zaten var olup olmadığını kontrol edin.",
   "app.board.saved": "Pano kaydedildi",

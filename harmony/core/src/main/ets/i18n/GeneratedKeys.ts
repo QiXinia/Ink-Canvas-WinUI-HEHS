@@ -89,6 +89,7 @@ export const K = {
   App_Board_PaperGrid: 'app.board.paperGrid',
   App_Board_PaperLined: 'app.board.paperLined',
   App_Board_PaperWhite: 'app.board.paperWhite',
+  App_Board_PdfPartialInk: 'app.board.pdfPartialInk',
   App_Board_RestoreSnapshotFailed: 'app.board.restoreSnapshotFailed',
   App_Board_SaveNameExists: 'app.board.saveNameExists',
   App_Board_Saved: 'app.board.saved',

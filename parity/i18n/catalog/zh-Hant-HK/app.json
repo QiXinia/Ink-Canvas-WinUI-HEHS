@@ -222,6 +222,7 @@
   "app.board.captureIncomplete": "取景未完成：{0}",
   "app.board.selectInkFirst": "請先框選墨跡",
   "app.board.saved": "畫板已儲存",
+  "app.board.pdfPartialInk": "已匯出 PDF。部分筆跡已合併到頁面，無法單獨擦除。",
   "app.board.pageSaved": "目前頁已儲存",
   "app.board.openBoard.title": "開啟整個畫板",
   "app.board.openBoard.message": "開啟後將取代目前畫板的全部頁面。要繼續嗎？",

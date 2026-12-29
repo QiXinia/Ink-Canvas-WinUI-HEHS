@@ -86,6 +86,7 @@
   "app.board.paperGrid": "Griglia",
   "app.board.paperLined": "Righe",
   "app.board.paperWhite": "Bianco",
+  "app.board.pdfPartialInk": "PDF esportato. Alcuni tratti sono stati incorporati nella pagina e non possono essere cancellati singolarmente.",
   "app.board.restoreSnapshotFailed": "Impossibile ripristinare l'istantanea della cronologia",
   "app.board.saveNameExists": "Salvataggio non riuscito. Verifica se il nome esiste già.",
   "app.board.saved": "Lavagna salvata",

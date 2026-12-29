@@ -222,6 +222,7 @@
   "app.board.captureIncomplete": "La captura no terminó: {0}",
   "app.board.selectInkFirst": "Selecciona tinta primero",
   "app.board.saved": "Pizarra guardada",
+  "app.board.pdfPartialInk": "PDF exportado. Algunos trazos se han integrado en la página y no se pueden borrar por separado.",
   "app.board.pageSaved": "Página actual guardada",
   "app.board.openBoard.title": "Abrir toda la pizarra",
   "app.board.openBoard.message": "Al abrir se reemplazarán todas las páginas de la pizarra actual. ¿Continuar?",

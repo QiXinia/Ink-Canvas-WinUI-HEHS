@@ -222,6 +222,7 @@
   "app.board.captureIncomplete": "Cattura non completata: {0}",
   "app.board.selectInkFirst": "Seleziona prima l'inchiostro",
   "app.board.saved": "Lavagna salvata",
+  "app.board.pdfPartialInk": "PDF esportato. Alcuni tratti sono stati incorporati nella pagina e non possono essere cancellati singolarmente.",
   "app.board.pageSaved": "Pagina corrente salvata",
   "app.board.openBoard.title": "Apri intera lavagna",
   "app.board.openBoard.message": "L'apertura sostituirà tutte le pagine della lavagna corrente. Continuare?",

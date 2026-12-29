@@ -222,6 +222,7 @@
   "app.board.captureIncomplete": "कैप्चर पूरा नहीं हुआ: {0}",
   "app.board.selectInkFirst": "पहले स्याही चुनें",
   "app.board.saved": "बोर्ड सहेजा गया",
+  "app.board.pdfPartialInk": "PDF निर्यात हो गई है। कुछ स्ट्रोक पेज का हिस्सा बन गए हैं और उन्हें अलग से मिटाया नहीं जा सकता।",
   "app.board.pageSaved": "वर्तमान पृष्ठ सहेजा गया",
   "app.board.openBoard.title": "पूरा बोर्ड खोलें",
   "app.board.openBoard.message": "खोलने से वर्तमान बोर्ड के सभी पृष्ठ बदल जाएँगे। जारी रखें?",

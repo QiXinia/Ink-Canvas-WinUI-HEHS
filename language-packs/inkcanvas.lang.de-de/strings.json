@@ -86,6 +86,7 @@
   "app.board.paperGrid": "Kariert",
   "app.board.paperLined": "Liniert",
   "app.board.paperWhite": "Weiß",
+  "app.board.pdfPartialInk": "PDF exportiert. Einige Stiftstriche sind jetzt Teil der Seite und lassen sich nicht einzeln löschen.",
   "app.board.restoreSnapshotFailed": "Die Verlaufsaufnahme konnte nicht wiederhergestellt werden",
   "app.board.saveNameExists": "Speichern fehlgeschlagen. Prüfen Sie, ob der Name bereits vorhanden ist.",
   "app.board.saved": "Leinwand gespeichert",

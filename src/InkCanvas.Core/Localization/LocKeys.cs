@@ -93,6 +93,7 @@ public static class LocKeys
     public const string App_Board_PaperGrid = "app.board.paperGrid";
     public const string App_Board_PaperLined = "app.board.paperLined";
     public const string App_Board_PaperWhite = "app.board.paperWhite";
+    public const string App_Board_PdfPartialInk = "app.board.pdfPartialInk";
     public const string App_Board_RestoreSnapshotFailed = "app.board.restoreSnapshotFailed";
     public const string App_Board_SaveNameExists = "app.board.saveNameExists";
     public const string App_Board_Saved = "app.board.saved";
