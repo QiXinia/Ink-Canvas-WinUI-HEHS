@@ -576,6 +576,14 @@ public static class LocKeys
     public const string App_Presentation_ExportCsv = "app.presentation.exportCsv";
     public const string App_Presentation_Invalid = "app.presentation.invalid";
     public const string App_Presentation_Lab = "app.presentation.lab";
+    public const string App_Presentation_LabBluetoothChoose = "app.presentation.labBluetoothChoose";
+    public const string App_Presentation_LabBluetoothDevice = "app.presentation.labBluetoothDevice";
+    public const string App_Presentation_LabBluetoothHint = "app.presentation.labBluetoothHint";
+    public const string App_Presentation_LabBluetoothHumidity = "app.presentation.labBluetoothHumidity";
+    public const string App_Presentation_LabBluetoothNoDevices = "app.presentation.labBluetoothNoDevices";
+    public const string App_Presentation_LabBluetoothPressure = "app.presentation.labBluetoothPressure";
+    public const string App_Presentation_LabBluetoothTemperature = "app.presentation.labBluetoothTemperature";
+    public const string App_Presentation_LabBluetoothTitle = "app.presentation.labBluetoothTitle";
     public const string App_Presentation_LabCameraHint = "app.presentation.labCameraHint";
     public const string App_Presentation_LabCameraStart = "app.presentation.labCameraStart";
     public const string App_Presentation_LabCameraStop = "app.presentation.labCameraStop";
