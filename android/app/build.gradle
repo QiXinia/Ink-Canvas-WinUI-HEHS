@@ -7,6 +7,7 @@ def officeDeviceSuite = providers.gradleProperty('officeDeviceSuite').orNull
 def smartScriptDeviceProbe = providers.gradleProperty('smartScriptDeviceProbe').isPresent()
 def labProbeEnabled = providers.gradleProperty('labDeviceProbe').isPresent()
 def screenProbeEnabled = providers.gradleProperty('screenDeviceProbe').isPresent()
+def inkWindowProbeEnabled = providers.gradleProperty('inkWindowProbe').isPresent()
 if (officeDeviceSuite != null && !(officeDeviceSuite in ['smoke', 'full'])) {
     throw new GradleException("Expected officeDeviceSuite=smoke or full")
 }
@@ -53,6 +54,15 @@ android {
             }
         }
     }
+    if (inkWindowProbeEnabled) {
+        buildTypes {
+            inkWindowProbe {
+                initWith debug
+                applicationIdSuffix '.inkprobe'
+                matchingFallbacks = ['debug']
+            }
+        }
+    }
     if (screenProbeEnabled) {
         buildTypes {
             screenDeviceProbe {
@@ -73,7 +83,7 @@ android {
     kotlinOptions { jvmTarget = '17' }
     testOptions { unitTests.includeAndroidResources = true }
     androidResources { noCompress += 'wav' }
-    if (!smartScriptDeviceProbe && !labProbeEnabled && !screenProbeEnabled)
+    if (!smartScriptDeviceProbe && !labProbeEnabled && !screenProbeEnabled && !inkWindowProbeEnabled)
         sourceSets.main.assets.srcDir layout.buildDirectory.dir('generated/inkAssets')
 }
 
@@ -88,7 +98,7 @@ if (smartScriptDeviceProbe) {
     android.sourceSets.smartScriptProbe.assets.srcDir generated
     tasks.named('preBuild').configure { dependsOn probeSamples }
 }
-if (labProbeEnabled || screenProbeEnabled) {
+if (labProbeEnabled || screenProbeEnabled || inkWindowProbeEnabled) {
     def generated = layout.buildDirectory.dir('generated/deviceProbeAssets')
     def assets = tasks.register('syncDeviceProbeAssets', Sync) {
         into generated
@@ -110,6 +120,7 @@ if (labProbeEnabled || screenProbeEnabled) {
     }
     if (labProbeEnabled) android.sourceSets.labDeviceProbe.assets.srcDir generated
     if (screenProbeEnabled) android.sourceSets.screenDeviceProbe.assets.srcDir generated
+    if (inkWindowProbeEnabled) android.sourceSets.inkWindowProbe.assets.srcDir generated
     tasks.named('preBuild').configure { dependsOn assets }
 }
 if (officeDeviceSuite != null) {

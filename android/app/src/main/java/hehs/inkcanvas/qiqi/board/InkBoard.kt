@@ -21,6 +21,7 @@ import kotlin.random.Random
 class InkBoard @JvmOverloads constructor(context: Context, attrs: AttributeSet? = null) : View(context, attrs) {
     internal val editor = BoardEngine()
     private val renderer = BoardRenderer()
+    internal fun useTransparentPaper() { renderer.transparentPaper = true; invalidate() }
     private val input = BoardInput(this, editor, renderer)
     internal val smartPreview = SmartScriptPreview(::postInvalidateOnAnimation)
     private var handwriting: BoardSmartScript? = null

@@ -18,6 +18,8 @@ import org.json.JSONObject
 internal fun Box.rectF() = RectF(left, top, right, bottom)
 
 internal class BoardRenderer {
+    // Screen annotations reuse the pen engine without painting a whiteboard over other apps.
+    var transparentPaper = false
     val ink = InkPainter()
     private val textures = TextureCache()
     private val layouts = LruCache<String, Pair<BoardObject, StaticLayout>>(80)
@@ -52,10 +54,10 @@ internal class BoardRenderer {
              selected: Set<String> = emptySet(), delta: Affine = Affine.IDENTITY,
              preview: SmartScriptPreview.Frame? = null, boardClip: Box? = null, rasterInk: Set<String> = emptySet()) {
         val saved = canvas.save()
-        canvas.drawColor(color(page.paper))
+        if (!transparentPaper) canvas.drawColor(color(page.paper))
         val viewport = boardClip ?: Box(0f, 0f, canvas.width.toFloat(), canvas.height.toFloat()).transformed(matrix.inverse())
         canvas.concat(matrix.androidMatrix())
-        pattern(canvas, page, viewport, matrix.scale)
+        if (!transparentPaper) pattern(canvas, page, viewport, matrix.scale)
         var formulaPaper: Int? = color(page.paper)
         for (item in page.ordered) {
             if (!includeInk && item is Stroke && item.id !in rasterInk) continue

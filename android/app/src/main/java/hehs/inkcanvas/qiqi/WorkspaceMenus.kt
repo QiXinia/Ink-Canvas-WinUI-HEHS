@@ -102,6 +102,7 @@ internal fun BoardMenus.more(extensions: Boolean = host.layout.tablet) {
         var second = extensions
         fun reopen() = more(second)
         tabs(tr("board.more.quickTools"), tr("board.more.subjectsAndExtensions"), extensions, {
+            command(option("app.desktopToolbar.inkWindowTitle", "PenPalette") { host.screenInk(::reopen) }, opensMenu = true)
             command(option("settings.writing.smartScript.title", "Assistant") { smartScript(back = ::reopen) },
                 detail = tr(board.smartScriptSettings.mode.label), opensMenu = true)
             if (host.layout.tablet) {

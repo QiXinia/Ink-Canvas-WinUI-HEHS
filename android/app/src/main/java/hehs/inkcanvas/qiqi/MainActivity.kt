@@ -591,7 +591,10 @@ internal open class MainActivity : Activity(), FeatureHost {
 
     @Suppress("DEPRECATION")
     private fun handleActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        if (requestCode == LAB_CAMERA_REQUEST) {
+        if (requestCode == SCREEN_INK_PERMISSION) {
+            if (android.provider.Settings.canDrawOverlays(this)) screenInk()
+            else message(str("app.screenInk.failed"))
+        } else if (requestCode == LAB_CAMERA_REQUEST) {
             val session = labCamera
             labCamera = null
             session?.stopped?.invoke()

@@ -64,6 +64,8 @@ internal fun MainActivity.startActions(dismiss: () -> Unit): View {
         val scanner = features.actions.firstOrNull { it.id == "scanner" }
         if (scanner != null) addView(command("app.scan.title", "Camera") { scanner.run() })
         else addView(command("modules.other.visualizer.toolbar.capture", "Camera") { capture() })
+        addView(command("app.desktopToolbar.inkWindowTitle", "PenPalette") { screenInk() })
+        addView(command("app.presentation.labTitle", "DialShape3") { features.openLab() })
     }
     panel.addView(commands, MATCH_PARENT, WRAP_CONTENT)
     return panel
