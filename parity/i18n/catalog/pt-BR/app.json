@@ -771,5 +771,14 @@
   "app.screenInk.explain": "Toque na caneta flutuante para escrever. Volte ao modo de toque para usar outros apps. A tela não é capturada e os traços são apagados ao sair.",
   "app.screenInk.permission": "Permitir exibição sobre outros apps",
   "app.screenInk.touch": "Voltar ao modo de toque",
-  "app.screenInk.failed": "Não foi possível iniciar a anotação na tela. Verifique a permissão para exibir sobre outros apps."
+  "app.screenInk.failed": "Não foi possível iniciar a anotação na tela. Verifique a permissão para exibir sobre outros apps.",
+  "app.extensions.mobilePackageHint": "Instale o pacote de recursos do apresentador de vídeo para usar as ferramentas e os estilos de traço. O acesso à câmera só será solicitado ao abrir o recurso.",
+  "app.extensions.mobileInstallLocal": "Instalar de um arquivo",
+  "app.extensions.mobileInstallBundled": "Instalar pacote offline",
+  "app.extensions.mobileRemovePackage": "Remover pacote de recursos",
+  "app.extensions.mobileInvalidPackage": "O pacote está danificado ou é incompatível com esta versão.",
+  "app.extensions.mobileRepositoryHint": "Os arquivos do site do projeto são verificados antes da instalação.",
+  "app.extensions.mobilePackageInstalled": "Pacote de recursos {0} instalado",
+  "app.extensions.mobileInstallOnline": "Baixar e instalar do site do projeto",
+  "app.extensions.mobileDownloadFailed": "Não foi possível baixar o pacote. Tente a instalação offline."
 }

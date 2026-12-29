@@ -771,5 +771,14 @@
   "app.screenInk.explain": "轻点悬浮笔开始书写，切回触控可操作其他应用。批注不会截取屏幕，退出时清除笔迹。",
   "app.screenInk.permission": "允许显示在其他应用上层",
   "app.screenInk.touch": "切回触控",
-  "app.screenInk.failed": "无法启动屏幕批注，请检查悬浮窗权限。"
+  "app.screenInk.failed": "无法启动屏幕批注，请检查悬浮窗权限。",
+  "app.extensions.mobilePackageHint": "安装展台资源包后可使用自定义工具和笔迹样式。开启展台时才会请求相机权限。",
+  "app.extensions.mobileInstallLocal": "从文件安装",
+  "app.extensions.mobileInstallBundled": "安装离线资源包",
+  "app.extensions.mobileRemovePackage": "移除资源包",
+  "app.extensions.mobileInvalidPackage": "资源包损坏或与此版本不兼容。",
+  "app.extensions.mobileRepositoryHint": "从项目网站下载，安装前会校验文件。",
+  "app.extensions.mobilePackageInstalled": "已安装资源包 {0}",
+  "app.extensions.mobileInstallOnline": "从项目网站下载并安装",
+  "app.extensions.mobileDownloadFailed": "暂时无法下载展台资源包。可使用离线安装。"
 }

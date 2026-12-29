@@ -771,5 +771,14 @@
   "app.screenInk.explain": "Нажмите на плавающее перо, чтобы писать. Для работы с другими приложениями вернитесь к касаниям. Снимки экрана не создаются. При выходе штрихи удаляются.",
   "app.screenInk.permission": "Разрешить показ поверх других приложений",
   "app.screenInk.touch": "Вернуться к касаниям",
-  "app.screenInk.failed": "Не удалось начать рисование на экране. Проверьте разрешение на показ поверх других приложений."
+  "app.screenInk.failed": "Не удалось начать рисование на экране. Проверьте разрешение на показ поверх других приложений.",
+  "app.extensions.mobilePackageHint": "Установите пакет ресурсов документ-камеры, чтобы использовать её инструменты и стили пера. Доступ к камере запрашивается при открытии документ-камеры.",
+  "app.extensions.mobileInstallLocal": "Установить из файла",
+  "app.extensions.mobileInstallBundled": "Установить без интернета",
+  "app.extensions.mobileRemovePackage": "Удалить пакет ресурсов",
+  "app.extensions.mobileInvalidPackage": "Пакет повреждён или несовместим с этой версией.",
+  "app.extensions.mobileRepositoryHint": "Файлы с сайта проекта проверяются перед установкой.",
+  "app.extensions.mobilePackageInstalled": "Пакет ресурсов {0} установлен",
+  "app.extensions.mobileInstallOnline": "Скачать с сайта проекта и установить",
+  "app.extensions.mobileDownloadFailed": "Не удалось скачать пакет. Попробуйте установить без интернета."
 }

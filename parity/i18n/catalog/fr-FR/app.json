@@ -771,5 +771,14 @@
   "app.screenInk.explain": "Touchez le stylet flottant pour écrire. Revenez au mode tactile pour utiliser les autres applis. L’écran n’est pas capturé. Les traits sont effacés à la fermeture.",
   "app.screenInk.permission": "Autoriser la superposition sur les autres applis",
   "app.screenInk.touch": "Revenir au mode tactile",
-  "app.screenInk.failed": "Impossible de lancer l’annotation à l’écran. Vérifiez l’autorisation de superposition."
+  "app.screenInk.failed": "Impossible de lancer l’annotation à l’écran. Vérifiez l’autorisation de superposition.",
+  "app.extensions.mobilePackageHint": "Installez le pack de ressources du présentateur vidéo pour utiliser ses outils et styles de trait. L’accès à la caméra est demandé à l’ouverture du présentateur vidéo.",
+  "app.extensions.mobileInstallLocal": "Installer depuis un fichier",
+  "app.extensions.mobileInstallBundled": "Installer le pack hors ligne",
+  "app.extensions.mobileRemovePackage": "Retirer le pack de ressources",
+  "app.extensions.mobileInvalidPackage": "Le pack est endommagé ou incompatible avec cette version.",
+  "app.extensions.mobileRepositoryHint": "Les fichiers du site du projet sont vérifiés avant l’installation.",
+  "app.extensions.mobilePackageInstalled": "Pack de ressources {0} installé",
+  "app.extensions.mobileInstallOnline": "Télécharger et installer depuis le site du projet",
+  "app.extensions.mobileDownloadFailed": "Téléchargement impossible. Essayez l’installation hors ligne."
 }

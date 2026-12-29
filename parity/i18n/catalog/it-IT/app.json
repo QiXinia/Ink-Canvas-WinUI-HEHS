@@ -771,5 +771,14 @@
   "app.screenInk.explain": "Tocca la penna mobile per scrivere. Torna alla modalità tocco per usare altre app. Lo schermo non viene acquisito e i tratti vengono eliminati alla chiusura.",
   "app.screenInk.permission": "Consenti la visualizzazione sopra altre app",
   "app.screenInk.touch": "Torna al tocco",
-  "app.screenInk.failed": "Impossibile avviare le annotazioni sullo schermo. Verifica il permesso di visualizzazione sopra altre app."
+  "app.screenInk.failed": "Impossibile avviare le annotazioni sullo schermo. Verifica il permesso di visualizzazione sopra altre app.",
+  "app.extensions.mobilePackageHint": "Installa il pacchetto di risorse del presentatore video per usare gli strumenti e gli stili di tratto. L’accesso alla fotocamera viene richiesto all’apertura del presentatore video.",
+  "app.extensions.mobileInstallLocal": "Installa da file",
+  "app.extensions.mobileInstallBundled": "Installa il pacchetto offline",
+  "app.extensions.mobileRemovePackage": "Rimuovi il pacchetto di risorse",
+  "app.extensions.mobileInvalidPackage": "Il pacchetto è danneggiato o incompatibile con questa versione.",
+  "app.extensions.mobileRepositoryHint": "I file del sito del progetto vengono verificati prima dell’installazione.",
+  "app.extensions.mobilePackageInstalled": "Pacchetto di risorse {0} installato",
+  "app.extensions.mobileInstallOnline": "Scarica e installa dal sito del progetto",
+  "app.extensions.mobileDownloadFailed": "Download non riuscito. Prova a installare il pacchetto offline."
 }

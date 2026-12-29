@@ -771,5 +771,14 @@
   "app.screenInk.explain": "लिखने के लिए फ़्लोटिंग पेन पर टैप करें। दूसरे ऐप्लिकेशन चलाने के लिए टच मोड पर लौटें। स्क्रीन कैप्चर नहीं होती और बंद करने पर लिखावट मिट जाती है।",
   "app.screenInk.permission": "दूसरे ऐप्लिकेशन के ऊपर दिखाने की अनुमति दें",
   "app.screenInk.touch": "टच मोड पर लौटें",
-  "app.screenInk.failed": "स्क्रीन पर लिखना शुरू नहीं हो सका। दूसरे ऐप्लिकेशन के ऊपर दिखाने की अनुमति जाँचें।"
+  "app.screenInk.failed": "स्क्रीन पर लिखना शुरू नहीं हो सका। दूसरे ऐप्लिकेशन के ऊपर दिखाने की अनुमति जाँचें।",
+  "app.extensions.mobilePackageHint": "टूल और पेन शैलियों के लिए वीडियो प्रेज़ेंटर का संसाधन पैक इंस्टॉल करें। कैमरे की अनुमति वीडियो प्रेज़ेंटर खोलने पर ही माँगी जाएगी।",
+  "app.extensions.mobileInstallLocal": "फ़ाइल से इंस्टॉल करें",
+  "app.extensions.mobileInstallBundled": "ऑफ़लाइन पैक इंस्टॉल करें",
+  "app.extensions.mobileRemovePackage": "संसाधन पैक हटाएँ",
+  "app.extensions.mobileInvalidPackage": "पैक खराब है या इस संस्करण के अनुकूल नहीं है।",
+  "app.extensions.mobileRepositoryHint": "प्रोजेक्ट की वेबसाइट से डाउनलोड की गई फ़ाइल को इंस्टॉल करने से पहले जाँचा जाता है।",
+  "app.extensions.mobilePackageInstalled": "संसाधन पैक {0} इंस्टॉल हो गया",
+  "app.extensions.mobileInstallOnline": "प्रोजेक्ट की वेबसाइट से डाउनलोड और इंस्टॉल करें",
+  "app.extensions.mobileDownloadFailed": "पैक डाउनलोड नहीं हो सका। ऑफ़लाइन इंस्टॉल करने का प्रयास करें।"
 }

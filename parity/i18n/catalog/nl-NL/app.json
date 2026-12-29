@@ -771,5 +771,14 @@
   "app.screenInk.explain": "Tik op de zwevende pen om te schrijven. Schakel terug naar aanraking om andere apps te gebruiken. Het scherm wordt niet vastgelegd. Bij afsluiten wordt de inkt gewist.",
   "app.screenInk.permission": "Weergave boven andere apps toestaan",
   "app.screenInk.touch": "Terug naar aanraking",
-  "app.screenInk.failed": "Kan schermannotatie niet starten. Controleer de toestemming voor weergave boven andere apps."
+  "app.screenInk.failed": "Kan schermannotatie niet starten. Controleer de toestemming voor weergave boven andere apps.",
+  "app.extensions.mobilePackageHint": "Installeer het pakket voor de videopresentator om de hulpmiddelen en penstijlen te gebruiken. Cameratoegang wordt pas gevraagd als je de videopresentator opent.",
+  "app.extensions.mobileInstallLocal": "Installeren vanuit bestand",
+  "app.extensions.mobileInstallBundled": "Offlinepakket installeren",
+  "app.extensions.mobileRemovePackage": "Bronpakket verwijderen",
+  "app.extensions.mobileInvalidPackage": "Het pakket is beschadigd of niet geschikt voor deze versie.",
+  "app.extensions.mobileRepositoryHint": "Bestanden van de projectwebsite worden voor installatie gecontroleerd.",
+  "app.extensions.mobilePackageInstalled": "Bronpakket {0} geïnstalleerd",
+  "app.extensions.mobileInstallOnline": "Downloaden en installeren vanaf de projectwebsite",
+  "app.extensions.mobileDownloadFailed": "Downloaden mislukt. Probeer offline te installeren."
 }

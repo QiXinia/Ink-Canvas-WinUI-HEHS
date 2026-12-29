@@ -771,5 +771,14 @@
   "app.screenInk.explain": "Tryck på den flytande pennan för att skriva. Återgå till pekläge för att använda andra appar. Skärmen spelas inte in. Pennstrecken raderas när du avslutar.",
   "app.screenInk.permission": "Tillåt visning ovanpå andra appar",
   "app.screenInk.touch": "Återgå till pekläge",
-  "app.screenInk.failed": "Det gick inte att starta skärmanteckningar. Kontrollera behörigheten att visa ovanpå andra appar."
+  "app.screenInk.failed": "Det gick inte att starta skärmanteckningar. Kontrollera behörigheten att visa ovanpå andra appar.",
+  "app.extensions.mobilePackageHint": "Installera dokumentkamerans resurspaket för att använda verktygen och pennstilarna. Åtkomst till kameran begärs först när du öppnar dokumentkameran.",
+  "app.extensions.mobileInstallLocal": "Installera från fil",
+  "app.extensions.mobileInstallBundled": "Installera offlinepaket",
+  "app.extensions.mobileRemovePackage": "Ta bort resurspaket",
+  "app.extensions.mobileInvalidPackage": "Paketet är skadat eller är inte kompatibelt med den här versionen.",
+  "app.extensions.mobileRepositoryHint": "Filer från projektets webbplats kontrolleras före installationen.",
+  "app.extensions.mobilePackageInstalled": "Resurspaket {0} har installerats",
+  "app.extensions.mobileInstallOnline": "Hämta och installera från projektets webbplats",
+  "app.extensions.mobileDownloadFailed": "Det gick inte att hämta paketet. Prova att installera offline."
 }

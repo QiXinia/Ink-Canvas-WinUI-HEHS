@@ -771,5 +771,14 @@
   "app.screenInk.explain": "Tap the floating pen to write. Switch back to touch to use other apps. The screen is never captured. Closing the pen clears your ink.",
   "app.screenInk.permission": "Allow display over other apps",
   "app.screenInk.touch": "Switch to touch",
-  "app.screenInk.failed": "Could not start screen annotation. Check the permission to display over other apps."
+  "app.screenInk.failed": "Could not start screen annotation. Check the permission to display over other apps.",
+  "app.extensions.mobilePackageHint": "Install the video presenter resource pack to use its tools and pen styles. Camera access is requested when you open the video presenter.",
+  "app.extensions.mobileInstallLocal": "Install from file",
+  "app.extensions.mobileInstallBundled": "Install offline pack",
+  "app.extensions.mobileRemovePackage": "Remove resource pack",
+  "app.extensions.mobileInvalidPackage": "This resource pack is damaged or incompatible.",
+  "app.extensions.mobileRepositoryHint": "Downloads from the project website are verified before installation.",
+  "app.extensions.mobilePackageInstalled": "Resource pack {0} installed",
+  "app.extensions.mobileInstallOnline": "Download and install from the project website",
+  "app.extensions.mobileDownloadFailed": "The pack could not be downloaded. Try installing offline."
 }

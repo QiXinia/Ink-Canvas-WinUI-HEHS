@@ -771,5 +771,14 @@
   "app.screenInk.explain": "輕觸浮動筆開始書寫，切回觸控即可操作其他應用程式。註記不會擷取螢幕，結束時清除筆跡。",
   "app.screenInk.permission": "允許顯示在其他應用程式上層",
   "app.screenInk.touch": "切回觸控",
-  "app.screenInk.failed": "無法啟動螢幕註記，請檢查浮動視窗權限。"
+  "app.screenInk.failed": "無法啟動螢幕註記，請檢查浮動視窗權限。",
+  "app.extensions.mobilePackageHint": "安裝實物投影機資源包即可使用自訂工具與筆跡樣式。開啟實物投影機時才會要求相機權限。",
+  "app.extensions.mobileInstallLocal": "從檔案安裝",
+  "app.extensions.mobileInstallBundled": "安裝離線資源包",
+  "app.extensions.mobileRemovePackage": "移除資源包",
+  "app.extensions.mobileInvalidPackage": "資源包已損壞或與此版本不相容。",
+  "app.extensions.mobileRepositoryHint": "從專案網站下載，安裝前會驗證檔案。",
+  "app.extensions.mobilePackageInstalled": "已安裝資源包 {0}",
+  "app.extensions.mobileInstallOnline": "從專案網站下載並安裝",
+  "app.extensions.mobileDownloadFailed": "暫時無法下載實物投影機資源包。可使用離線安裝。"
 }

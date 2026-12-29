@@ -771,5 +771,14 @@
   "app.screenInk.explain": "Chạm vào bút nổi để viết. Chuyển về chế độ cảm ứng để dùng ứng dụng khác. Màn hình không bị chụp và nét bút sẽ bị xóa khi thoát.",
   "app.screenInk.permission": "Cho phép hiển thị trên ứng dụng khác",
   "app.screenInk.touch": "Trở về chế độ cảm ứng",
-  "app.screenInk.failed": "Không thể bắt đầu chú thích màn hình. Hãy kiểm tra quyền hiển thị trên ứng dụng khác."
+  "app.screenInk.failed": "Không thể bắt đầu chú thích màn hình. Hãy kiểm tra quyền hiển thị trên ứng dụng khác.",
+  "app.extensions.mobilePackageHint": "Cài gói tài nguyên máy chiếu vật thể để sử dụng các công cụ và kiểu bút. Ứng dụng chỉ yêu cầu quyền camera khi bạn mở máy chiếu vật thể.",
+  "app.extensions.mobileInstallLocal": "Cài từ tệp",
+  "app.extensions.mobileInstallBundled": "Cài gói ngoại tuyến",
+  "app.extensions.mobileRemovePackage": "Gỡ gói tài nguyên",
+  "app.extensions.mobileInvalidPackage": "Gói bị hỏng hoặc không tương thích với phiên bản này.",
+  "app.extensions.mobileRepositoryHint": "Tệp tải từ trang web dự án được kiểm tra trước khi cài đặt.",
+  "app.extensions.mobilePackageInstalled": "Đã cài gói tài nguyên {0}",
+  "app.extensions.mobileInstallOnline": "Tải và cài đặt từ trang web dự án",
+  "app.extensions.mobileDownloadFailed": "Không tải được gói. Hãy thử cài đặt ngoại tuyến."
 }

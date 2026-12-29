@@ -771,5 +771,14 @@
   "app.screenInk.explain": "Zum Schreiben auf den schwebenden Stift tippen. Zur Touchbedienung wechseln, um andere Apps zu nutzen. Der Bildschirm wird nicht aufgenommen. Beim Beenden werden die Striche gelöscht.",
   "app.screenInk.permission": "Über anderen Apps einblenden erlauben",
   "app.screenInk.touch": "Zur Touchbedienung",
-  "app.screenInk.failed": "Bildschirmanmerkungen konnten nicht gestartet werden. Bitte die Berechtigung zum Einblenden über anderen Apps prüfen."
+  "app.screenInk.failed": "Bildschirmanmerkungen konnten nicht gestartet werden. Bitte die Berechtigung zum Einblenden über anderen Apps prüfen.",
+  "app.extensions.mobilePackageHint": "Installiere das Ressourcenpaket der Dokumentenkamera für zusätzliche Werkzeuge und Stiftstile. Der Kamerazugriff wird erst beim Öffnen der Dokumentenkamera angefordert.",
+  "app.extensions.mobileInstallLocal": "Aus Datei installieren",
+  "app.extensions.mobileInstallBundled": "Offlinepaket installieren",
+  "app.extensions.mobileRemovePackage": "Ressourcenpaket entfernen",
+  "app.extensions.mobileInvalidPackage": "Das Paket ist beschädigt oder mit dieser Version nicht kompatibel.",
+  "app.extensions.mobileRepositoryHint": "Downloads von der Projektwebsite werden vor der Installation geprüft.",
+  "app.extensions.mobilePackageInstalled": "Ressourcenpaket {0} installiert",
+  "app.extensions.mobileInstallOnline": "Von der Projektwebsite herunterladen und installieren",
+  "app.extensions.mobileDownloadFailed": "Download nicht möglich. Installiere das Offlinepaket."
 }

@@ -771,5 +771,14 @@
   "app.screenInk.explain": "Ketuk pena mengambang untuk menulis. Kembali ke mode sentuh untuk memakai aplikasi lain. Layar tidak direkam. Goresan dihapus saat keluar.",
   "app.screenInk.permission": "Izinkan tampil di atas aplikasi lain",
   "app.screenInk.touch": "Kembali ke sentuhan",
-  "app.screenInk.failed": "Anotasi layar tidak dapat dimulai. Periksa izin untuk tampil di atas aplikasi lain."
+  "app.screenInk.failed": "Anotasi layar tidak dapat dimulai. Periksa izin untuk tampil di atas aplikasi lain.",
+  "app.extensions.mobilePackageHint": "Instal paket sumber daya Visualizer untuk memakai alat dan gaya pena. Izin kamera hanya diminta saat Anda membuka Visualizer.",
+  "app.extensions.mobileInstallLocal": "Instal dari file",
+  "app.extensions.mobileInstallBundled": "Instal paket offline",
+  "app.extensions.mobileRemovePackage": "Hapus paket sumber daya",
+  "app.extensions.mobileInvalidPackage": "Paket rusak atau tidak kompatibel dengan versi ini.",
+  "app.extensions.mobileRepositoryHint": "File dari situs proyek diverifikasi sebelum diinstal.",
+  "app.extensions.mobilePackageInstalled": "Paket sumber daya {0} terinstal",
+  "app.extensions.mobileInstallOnline": "Unduh dan instal dari situs proyek",
+  "app.extensions.mobileDownloadFailed": "Paket tidak dapat diunduh. Coba instal secara offline."
 }

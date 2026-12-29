@@ -771,5 +771,14 @@
   "app.screenInk.explain": "フローティングペンをタップして書き込みます。タッチ操作に戻すと他のアプリを操作できます。画面はキャプチャされず、終了時に筆跡は消去されます。",
   "app.screenInk.permission": "他のアプリの上に表示することを許可",
   "app.screenInk.touch": "タッチ操作に戻る",
-  "app.screenInk.failed": "画面への書き込みを開始できません。他のアプリの上に表示する権限を確認してください。"
+  "app.screenInk.failed": "画面への書き込みを開始できません。他のアプリの上に表示する権限を確認してください。",
+  "app.extensions.mobilePackageHint": "ビデオプレゼンターのリソースパックをインストールすると、専用ツールとペンのスタイルを使えます。カメラの使用許可はビデオプレゼンターを開くときに求められます。",
+  "app.extensions.mobileInstallLocal": "ファイルからインストール",
+  "app.extensions.mobileInstallBundled": "オフラインパックをインストール",
+  "app.extensions.mobileRemovePackage": "リソースパックを削除",
+  "app.extensions.mobileInvalidPackage": "パックが破損しているか、このバージョンに対応していません。",
+  "app.extensions.mobileRepositoryHint": "プロジェクトのサイトから取得したファイルをインストール前に検証します。",
+  "app.extensions.mobilePackageInstalled": "リソースパック {0} をインストールしました",
+  "app.extensions.mobileInstallOnline": "プロジェクトのサイトからダウンロードしてインストール",
+  "app.extensions.mobileDownloadFailed": "ダウンロードできません。オフラインでのインストールをお試しください。"
 }

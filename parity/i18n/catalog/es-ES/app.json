@@ -771,5 +771,14 @@
   "app.screenInk.explain": "Toca el lápiz flotante para escribir. Vuelve al modo táctil para usar otras aplicaciones. No se captura la pantalla y los trazos se borran al salir.",
   "app.screenInk.permission": "Permitir mostrar sobre otras aplicaciones",
   "app.screenInk.touch": "Volver al modo táctil",
-  "app.screenInk.failed": "No se han podido iniciar las anotaciones en pantalla. Comprueba el permiso para mostrar sobre otras aplicaciones."
+  "app.screenInk.failed": "No se han podido iniciar las anotaciones en pantalla. Comprueba el permiso para mostrar sobre otras aplicaciones.",
+  "app.extensions.mobilePackageHint": "Instala el paquete de recursos del presentador de vídeo para usar sus herramientas y estilos de trazo. El acceso a la cámara se solicita al abrir el presentador de vídeo.",
+  "app.extensions.mobileInstallLocal": "Instalar desde un archivo",
+  "app.extensions.mobileInstallBundled": "Instalar paquete sin conexión",
+  "app.extensions.mobileRemovePackage": "Quitar paquete de recursos",
+  "app.extensions.mobileInvalidPackage": "El paquete está dañado o no es compatible con esta versión.",
+  "app.extensions.mobileRepositoryHint": "Los archivos del sitio del proyecto se comprueban antes de la instalación.",
+  "app.extensions.mobilePackageInstalled": "Paquete de recursos {0} instalado",
+  "app.extensions.mobileInstallOnline": "Descargar e instalar desde el sitio del proyecto",
+  "app.extensions.mobileDownloadFailed": "No se pudo descargar el paquete. Prueba la instalación sin conexión."
 }

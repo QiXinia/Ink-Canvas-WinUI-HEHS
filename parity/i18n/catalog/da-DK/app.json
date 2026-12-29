@@ -771,5 +771,14 @@
   "app.screenInk.explain": "Tryk på den flydende pen for at skrive. Skift til berøring for at bruge andre apps. Skærmen optages ikke, og stregerne slettes ved afslutning.",
   "app.screenInk.permission": "Tillad visning oven på andre apps",
   "app.screenInk.touch": "Tilbage til berøring",
-  "app.screenInk.failed": "Kan ikke starte skærmnoter. Kontrollér tilladelsen til visning oven på andre apps."
+  "app.screenInk.failed": "Kan ikke starte skærmnoter. Kontrollér tilladelsen til visning oven på andre apps.",
+  "app.extensions.mobilePackageHint": "Installer dokumentkameraets ressourcepakke for at bruge dets værktøjer og pennetyper. Du bliver først bedt om adgang til kameraet, når du åbner dokumentkameraet.",
+  "app.extensions.mobileInstallLocal": "Installer fra fil",
+  "app.extensions.mobileInstallBundled": "Installer offlinepakken",
+  "app.extensions.mobileRemovePackage": "Fjern ressourcepakken",
+  "app.extensions.mobileInvalidPackage": "Pakken er beskadiget eller ikke kompatibel med denne version.",
+  "app.extensions.mobileRepositoryHint": "Filer fra projektets websted kontrolleres før installationen.",
+  "app.extensions.mobilePackageInstalled": "Ressourcepakke {0} er installeret",
+  "app.extensions.mobileInstallOnline": "Hent og installer fra projektets websted",
+  "app.extensions.mobileDownloadFailed": "Pakken kunne ikke hentes. Prøv at installere offline."
 }

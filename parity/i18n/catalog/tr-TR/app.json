@@ -771,5 +771,14 @@
   "app.screenInk.explain": "Yazmak için yüzen kaleme dokunun. Diğer uygulamaları kullanmak için dokunma moduna dönün. Ekran kaydedilmez ve çıkışta çizgiler silinir.",
   "app.screenInk.permission": "Diğer uygulamaların üzerinde gösterime izin ver",
   "app.screenInk.touch": "Dokunma moduna dön",
-  "app.screenInk.failed": "Ekranda not alma başlatılamadı. Diğer uygulamaların üzerinde gösterme iznini kontrol edin."
+  "app.screenInk.failed": "Ekranda not alma başlatılamadı. Diğer uygulamaların üzerinde gösterme iznini kontrol edin.",
+  "app.extensions.mobilePackageHint": "Araçları ve kalem stillerini kullanmak için belge kamerası kaynak paketini yükleyin. Kamera izni yalnızca belge kamerası açıldığında istenir.",
+  "app.extensions.mobileInstallLocal": "Dosyadan yükle",
+  "app.extensions.mobileInstallBundled": "Çevrimdışı paketi yükle",
+  "app.extensions.mobileRemovePackage": "Kaynak paketini kaldır",
+  "app.extensions.mobileInvalidPackage": "Paket bozuk veya bu sürümle uyumsuz.",
+  "app.extensions.mobileRepositoryHint": "Proje sitesinden indirilen dosyalar yüklenmeden önce doğrulanır.",
+  "app.extensions.mobilePackageInstalled": "Kaynak paketi {0} yüklendi",
+  "app.extensions.mobileInstallOnline": "Proje sitesinden indir ve yükle",
+  "app.extensions.mobileDownloadFailed": "Paket indirilemedi. Çevrimdışı yüklemeyi deneyin."
 }

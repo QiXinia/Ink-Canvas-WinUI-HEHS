@@ -283,6 +283,15 @@ public static class LocKeys
     public const string App_ExtensionStatus_UpdatedCount = "app.extensionStatus.updatedCount";
     public const string App_ExtensionStatus_VerifyingAndPreparing = "app.extensionStatus.verifyingAndPreparing";
     public const string App_ExtensionStatus_VerifyingSha = "app.extensionStatus.verifyingSha";
+    public const string App_Extensions_MobileDownloadFailed = "app.extensions.mobileDownloadFailed";
+    public const string App_Extensions_MobileInstallBundled = "app.extensions.mobileInstallBundled";
+    public const string App_Extensions_MobileInstallLocal = "app.extensions.mobileInstallLocal";
+    public const string App_Extensions_MobileInstallOnline = "app.extensions.mobileInstallOnline";
+    public const string App_Extensions_MobileInvalidPackage = "app.extensions.mobileInvalidPackage";
+    public const string App_Extensions_MobilePackageHint = "app.extensions.mobilePackageHint";
+    public const string App_Extensions_MobilePackageInstalled = "app.extensions.mobilePackageInstalled";
+    public const string App_Extensions_MobileRemovePackage = "app.extensions.mobileRemovePackage";
+    public const string App_Extensions_MobileRepositoryHint = "app.extensions.mobileRepositoryHint";
     public const string App_Files_RecoveryCopyAction = "app.files.recoveryCopyAction";
     public const string App_Files_RecoveryCopyMessage = "app.files.recoveryCopyMessage";
     public const string App_FocusCapture_AskAi = "app.focusCapture.askAi";
