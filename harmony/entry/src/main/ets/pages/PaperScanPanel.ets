@@ -11,6 +11,7 @@ import { IconGlyph, WindowsGlyph, panelBackground } from '@inkcanvas/controls';
 import { readBoardPhoto, writeDocumentBytes } from '@inkcanvas/platform';
 import { SCAN_FILTERS } from './OfficeContract';
 import { OfficePageSource } from './OfficePageSource';
+import type { VisualizerPackage } from './VisualizerPackage';
 import { ScanPreview, SCAN_PAGE_LIMIT, fullSheet, validSheet, pickCorner, moveCorner,
   scanPagesFit, saveScanPage, reorderScan, comparisonPages, selectComparisonPage } from './PaperScanModel';
 
@@ -23,6 +24,7 @@ export struct PaperScanPanel {
   @Prop inBackground: boolean = false;
   @Prop allowAutomatic: boolean = true;
   cameraFirst: boolean = false;
+  visualizerPackage: VisualizerPackage | null = null;
   @Link gallery: ScanPreview[];
   renderer: OfficePageSource = new OfficePageSource();
   mountRenderer: () => (() => void) = () => () => {};
@@ -487,6 +489,7 @@ export struct PaperScanPanel {
         LivePaperPreview({
           viewportWidth: this.viewportWidth, viewportHeight: this.viewportHeight,
           navigation: this.liveNavigation,
+          visualizerPackage: this.cameraEntry ? this.visualizerPackage : null,
           captureForScan: !this.cameraEntry, inBackground: this.inBackground, allowGallery: this.cameraEntry,
           allowInsert: true, allowShare: true, onStop: () => this.closeLivePreview(),
           onGallery: () => { this.cameraEntry = false; this.live = false; },

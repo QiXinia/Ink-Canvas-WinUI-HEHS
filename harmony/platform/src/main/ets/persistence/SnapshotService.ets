@@ -35,29 +35,52 @@ export async function captureComponentToPng(componentId: string, path: string): 
 }
 
 // Do not reuse a URI after the share sheet hands it to another app. Only prune our own expired cache entries.
-export async function shareVisibleCanvas(context: common.UIAbilityContext, componentId: string): Promise<boolean> {
+async function shareCachePath(context: common.UIAbilityContext, suffix: string): Promise<string> {
   const dir = context.cacheDir + '/ink-share';
   const now = Date.now();
-  try {
-    if (fileIo.accessSync(dir)) {
-      const items = await fileIo.listFile(dir);
-      for (const name of items) {
-        if (!/^InkCanvas-\d{13}-[a-fA-F0-9-]{36}\.png$/.test(name) ||
-          now - Number(name.slice(10, 23)) < 86400000) continue;
-        try { await fileIo.unlink(dir + '/' + name); } catch {}
-      }
+  if (fileIo.accessSync(dir)) {
+    const items = await fileIo.listFile(dir);
+    for (const name of items) {
+      if (!/^InkCanvas-\d{13}-[a-fA-F0-9-]{36}\.(png|jpg)$/.test(name) ||
+        now - Number(name.slice(10, 23)) < 86400000) continue;
+      try { await fileIo.unlink(dir + '/' + name); } catch {}
     }
-    const path = dir + '/InkCanvas-' + now + '-' + util.generateRandomUUID() + '.png';
+  } else {
+    try { fileIo.mkdirSync(dir, true); } catch { if (!fileIo.accessSync(dir)) throw new Error('Share cache unavailable'); }
+  }
+  return dir + '/InkCanvas-' + now + '-' + util.generateRandomUUID() + suffix;
+}
+
+async function showShareSheet(context: common.UIAbilityContext, path: string, type: string): Promise<void> {
+  const data = new systemShare.SharedData({ utd: type, uri: fileUri.getUriFromPath(path) });
+  const controller = new systemShare.ShareController(data);
+  await controller.show(context, { selectionMode: systemShare.SelectionMode.SINGLE,
+    previewMode: systemShare.SharePreviewMode.DETAIL });
+}
+
+export async function shareVisibleCanvas(context: common.UIAbilityContext, componentId: string): Promise<boolean> {
+  try {
+    const path = await shareCachePath(context, '.png');
     if (!await captureComponentToPng(componentId, path)) return false;
-    const data = new systemShare.SharedData({
-      utd: uniformTypeDescriptor.UniformDataType.PNG,
-      uri: fileUri.getUriFromPath(path)
-    });
-    const controller = new systemShare.ShareController(data);
-    await controller.show(context, { selectionMode: systemShare.SelectionMode.SINGLE,
-      previewMode: systemShare.SharePreviewMode.DETAIL });
+    await showShareSheet(context, path, uniformTypeDescriptor.UniformDataType.PNG);
     return true;
   } catch {
+    return false;
+  }
+}
+
+export async function shareVisualizerJpeg(context: common.UIAbilityContext, bytes: Uint8Array,
+  stillAvailable: () => boolean): Promise<boolean> {
+  let path = '';
+  try {
+    if (!stillAvailable() || bytes.byteLength === 0) return false;
+    path = await shareCachePath(context, '.jpg');
+    await writeDocumentBytes(path, bytes);
+    if (!stillAvailable()) throw new Error('Share cancelled');
+    await showShareSheet(context, path, uniformTypeDescriptor.UniformDataType.JPEG);
+    return true;
+  } catch {
+    if (path) await fileIo.unlink(path).catch(() => {});
     return false;
   }
 }

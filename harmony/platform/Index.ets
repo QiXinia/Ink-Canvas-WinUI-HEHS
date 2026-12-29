@@ -50,7 +50,7 @@ export {
 } from './src/main/ets/pdf/PdfAnnotationWriter';
 export type { AnnotatedPdfResult, PagePlacement } from './src/main/ets/pdf/PdfAnnotationWriter';
 export { AutoSaveService } from './src/main/ets/persistence/AutoSaveService';
-export { captureComponentToPng, shareVisibleCanvas } from './src/main/ets/persistence/SnapshotService';
+export { captureComponentToPng, shareVisibleCanvas, shareVisualizerJpeg } from './src/main/ets/persistence/SnapshotService';
 export { openExternalUrl } from './src/main/ets/system/SystemServices';
 export { playCountdownFinish } from './src/main/ets/media/SoundService';
 export { fitBoardMedia, readBoardPhoto, uprightPhoto, readBoardMovie, videoExtension } from './src/main/ets/media/BoardMedia';

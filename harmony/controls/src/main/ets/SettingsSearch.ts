@@ -123,13 +123,13 @@ function searchText(value: string): string {
 }
 
 export function findSettingsItems(query: string, translate: (key: string) => string,
-  available: (capability: string) => boolean): SettingsSearchItem[] {
+  available: (capability: string) => boolean, extraItems: SettingsSearchItem[] = []): SettingsSearchItem[] {
   const search = searchText(query);
   if (!search) return [];
   const terms = search.split(/\s+/);
   const first: SettingsSearchItem[] = [];
   const matches: SettingsSearchItem[] = [];
-  for (const item of mobileSettingsItems) {
+  for (const item of mobileSettingsItems.concat(extraItems)) {
     if (item.capability !== undefined && !available(item.capability)) continue;
     const title = searchText(translate(item.titleKey));
     const combined = title + ' ' + searchText(item.chord ?? '') + ' ' + searchText(item.id);

@@ -301,6 +301,11 @@ import { url as arkUrl } from '@kit.ArkTS';
 import { image } from '@kit.ImageKit';
 import { media } from '@kit.MediaKit';
 import { PaperScanPanel } from './PaperScanPanel';
+import { VisualizerInstallPanel } from './VisualizerInstallPanel';
+import { VisualizerPackageSource, VisualizerPackageStore } from './VisualizerPackageStore';
+import type { InstalledVisualizerPackage } from './VisualizerPackageStore';
+import { visualizerPackageIsNewer } from './VisualizerPackage';
+import { VisualizerRelease } from './GeneratedVisualizerRelease';
 import { InkWashPreview } from './InkWashPreview';
 import { washOptions } from '@inkcanvas/core';
 import { ScanPreview } from './PaperScanModel';
@@ -728,6 +733,14 @@ struct Index {
   @State renderHudText: string = '';
   @State scanOpen: boolean = false;
   private scanCameraFirst: boolean = false;
+  private visualizerStore: VisualizerPackageStore = new VisualizerPackageStore();
+  private visualizerInstallGeneration: number = 0;
+  private visualizerDownloading: boolean = false;
+  @State private visualizerInstallerOpen: boolean = false;
+  @State private visualizerPackageLoading: boolean = true;
+  @State private visualizerInstalling: boolean = false;
+  @State private visualizerPackageStatus: string = '';
+  @State private installedVisualizer: InstalledVisualizerPackage | null = null;
   @State scanBack: number = 0;
   @State scanBackground: boolean = false;
   @StorageLink('incomingCourseware') @Watch('incomingChanged') incomingCourseware: string = '';
@@ -1013,6 +1026,7 @@ struct Index {
   @State aiSnapOptions: ShapeSnapOption[] = [];
 
   aboutToDisappear(): void {
+    this.cancelVisualizerInstall();
     if (this.boardFileBusy && this.openingDocumentName) this.openingDocumentCancelled = true;
     this.controller.CancelSmartScriptWork();
     this.controller.SmartScriptMorphTime = null;
@@ -1087,6 +1101,7 @@ struct Index {
     try { this.labAssetsAvailable = getContext(this).resourceManager.getRawFileContentSync('physics/index.html').length > 0; }
     catch { this.labAssetsAvailable = false; }
     this.storage = new StorageService(getContext(this).filesDir);
+    void this.loadVisualizerPackage(this.storage);
     const bundledPlugins = MobilePlugins.all();
     this.disabledMobilePlugins = readDisabledMobilePlugins(this.storage.readText('MobilePlugins.json'),
       bundledPlugins.map((plugin: MobilePlugin) => plugin.id), this.disabledMobilePlugins);
@@ -1442,7 +1457,93 @@ struct Index {
     if (plugin.id === PLUGIN_INKCAST) this.syncInkCast();
     if (revoked.includes(PLUGIN_CLOUD)) this.closeBoardCloud();
     if (revoked.includes(PLUGIN_GEOMETRY)) this.constructionOpen = false;
-    if (revoked.includes(PLUGIN_VISUALIZER) && this.scanCameraFirst) this.scanOpen = false;
+    if (revoked.includes(PLUGIN_VISUALIZER)) {
+      if (this.scanCameraFirst) this.scanOpen = false;
+      if (this.visualizerInstallerOpen) this.closeVisualizerInstaller();
+    }
+  }
+
+  private nativeMobilePlugins(): MobilePlugin[] {
+    const source = this.installedVisualizer?.source;
+    return MobilePlugins.all().filter((plugin: MobilePlugin): boolean =>
+      plugin.id !== PLUGIN_VISUALIZER || (source !== undefined && source !== VisualizerPackageSource.Local));
+  }
+
+  private async loadVisualizerPackage(storage: StorageService): Promise<void> {
+    const installed = await this.visualizerStore.load(storage);
+    if (this.storage !== storage) return;
+    this.installedVisualizer = installed;
+    this.visualizerPackageLoading = false;
+  }
+
+  private cancelVisualizerInstall(): void {
+    this.visualizerInstallGeneration++;
+    this.visualizerDownloading = false;
+    this.visualizerInstalling = false;
+    this.visualizerStore.cancelDownload();
+  }
+
+  private async installVisualizerPackage(source: VisualizerPackageSource): Promise<void> {
+    const storage = this.storage;
+    if (storage === null || this.visualizerInstalling || this.visualizerPackageLoading) return;
+    const generation = ++this.visualizerInstallGeneration;
+    const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
+    this.visualizerInstalling = true;
+    this.visualizerDownloading = source === VisualizerPackageSource.Repository;
+    this.visualizerPackageStatus = '';
+    try {
+      const result = await this.visualizerStore.install(context, source);
+      if (generation !== this.visualizerInstallGeneration || result.cancelled) return;
+      const installed = result.installed;
+      if (installed === null) {
+        this.visualizerPackageStatus = t(source === VisualizerPackageSource.Repository ?
+          'app.extensions.mobileDownloadFailed' : 'app.extensions.mobileInvalidPackage');
+      } else if (this.visualizerStore.save(storage, installed)) {
+        if (this.scanCameraFirst) this.scanOpen = false;
+        this.installedVisualizer = installed;
+        this.visualizerPackageStatus = t('app.extensions.mobilePackageInstalled', installed.manifest.version);
+      } else {
+        this.visualizerPackageStatus = t('settings.extensions.saveFailed', t('modules.other.visualizer.module.name'));
+      }
+    } finally {
+      if (generation === this.visualizerInstallGeneration) {
+        this.visualizerInstalling = false;
+        this.visualizerDownloading = false;
+      }
+    }
+  }
+
+  private removeVisualizerPackage(): void {
+    const storage = this.storage;
+    if (storage === null || this.visualizerInstalling) return;
+    if (!this.visualizerStore.remove(storage)) {
+      this.visualizerPackageStatus = t('settings.extensions.saveFailed', t('modules.other.visualizer.module.name'));
+      return;
+    }
+    if (this.scanCameraFirst) this.scanOpen = false;
+    this.installedVisualizer = null;
+    this.visualizerPackageStatus = '';
+  }
+
+  private checkVisualizerPackageUpdate(): void {
+    const installed = this.installedVisualizer;
+    this.visualizerPackageStatus = installed === null ? t('settings.extensions.notInstalled') + t('settings.extensions.repoVersion', VisualizerRelease.version) :
+      visualizerPackageIsNewer(VisualizerRelease.version, installed.manifest.version) ?
+        t('settings.extensions.update') + t('settings.extensions.repoVersion', VisualizerRelease.version) : t('settings.extensions.upToDate');
+  }
+
+  private prepareVisualizer(): boolean {
+    if (!this.mobilePluginReady(PLUGIN_VISUALIZER)) return false;
+    if (this.installedVisualizer !== null) return true;
+    this.visualizerPackageStatus = '';
+    this.visualizerInstallerOpen = true;
+    return false;
+  }
+
+  private closeVisualizerInstaller(): void {
+    this.cancelVisualizerInstall();
+    this.visualizerInstallerOpen = false;
+    this.visualizerPackageStatus = '';
   }
 
   private canGoBackInCourseware(): boolean {
@@ -3656,6 +3757,7 @@ struct Index {
         PaperScanPanel({
           dark: this.dark, viewportWidth: this.windowWidth, viewportHeight: this.windowHeight,
           cameraFirst: this.scanCameraFirst,
+          visualizerPackage: this.scanCameraFirst ? this.installedVisualizer?.manifest ?? null : null,
           renderer: this.officeSource, gallery: $scanGallery, back: this.scanBack, inBackground: this.scanBackground,
           mountRenderer: () => this.mountPaperRenderer(),
           allowAutomatic: !this.desktopToolbarOpen && !this.desktopToolbarStarting && !this.countdownPiPActive,
@@ -3663,6 +3765,17 @@ struct Index {
           onShare: () => { this.inkCastPanelOpen = true; },
           onInsert: (pages: ScanPreview[], asPages: boolean) => this.insertPaperScans(pages, asPages)
         }).zIndex(1000)
+      }
+
+      if (this.visualizerInstallerOpen) {
+        VisualizerInstallPanel({ dark: this.dark, shortWindow: this.windowHeight < 480,
+          busy: this.visualizerInstalling || this.visualizerPackageLoading, installed: this.installedVisualizer !== null,
+          status: this.visualizerPackageStatus,
+          onInstall: (source: VisualizerPackageSource) => { void this.installVisualizerPackage(source); },
+          onOpen: () => {
+            this.closeVisualizerInstaller();
+            this.handleAction('visualizer');
+          }, onClose: () => this.closeVisualizerInstaller() }).zIndex(1001)
       }
 
       if (this.assistantOpen) {
@@ -4313,7 +4426,25 @@ struct Index {
       (capability: string): boolean => {
         if (capability === 'desktopToolbar') return is2in1() || supportsTabletToolbar();
         return true;
-      });
+      }, this.extensionSearchItems());
+  }
+
+  private extensionSearchItems(): SettingsSearchItem[] {
+    const keys = MobilePlugins.all().map((plugin: MobilePlugin): string => plugin.nameKey);
+    keys.push('app.module.interactionHints', 'app.menu.formulaPlot', 'settings.classroom.cloudBoard.title',
+      'app.presentation.cloudWatch', 'app.presentation.cloudPublish', 'settings.classroom.inkCast.enabled.title');
+    if (is2in1()) keys.push('settings.classroom.webAnnotation.title', 'app.module.mcp');
+    if (this.installedVisualizer === null) {
+      keys.push('app.extensions.mobileInstallBundled', 'app.extensions.mobileInstallLocal');
+    } else {
+      keys.push('app.extensions.mobileRemovePackage');
+    }
+    keys.push('settings.extensions.check');
+    if (this.installedVisualizer === null || visualizerPackageIsNewer(VisualizerRelease.version, this.installedVisualizer.manifest.version)) {
+      keys.push('app.extensions.mobileInstallOnline');
+    }
+    return keys.map((titleKey: string): SettingsSearchItem =>
+      ({ id: settingItemId(titleKey), page: SettingsPage.Extensions, titleKey, section: 0 }));
   }
 
   private focusSetting(item: SettingsSearchItem): void {
@@ -4348,6 +4479,7 @@ struct Index {
   }
 
   onPageHide(): void {
+    if (this.visualizerDownloading) this.cancelVisualizerInstall();
     if (this.boardFileBusy && this.openingDocumentName) this.openingDocumentCancelled = true;
     this.controller.CancelSmartScriptWork();
     this.controller.CancelRegionSelection();
@@ -4473,6 +4605,7 @@ struct Index {
     if (this.aiResultOpen) { this.aiResultOpen = false; return true; }
     if (this.aiCaptureOpen) { if (!this.aiScanning) this.aiCaptureOpen = false; return true; }
     if (this.webAnnotationOpen) { this.webAnnotationOpen = false; return true; }
+    if (this.visualizerInstallerOpen) { this.closeVisualizerInstaller(); return true; }
     if (this.scanOpen) { this.scanBack++; return true; }
     if (this.cloudWatchOpen) {
       if (!this.cloudViewerNavigation.back()) this.cloudWatchOpen = false;
@@ -5698,11 +5831,48 @@ struct Index {
 
   @Builder
   SettingsExtensions() {
-    this.SettingSection(t('settings.nav.groupPlugins'))
-    ForEach(MobilePlugins.all(), (plugin: MobilePlugin) => {
+    this.SettingSection(t('settings.extensions.section.native'))
+    ForEach(this.nativeMobilePlugins(), (plugin: MobilePlugin) => {
       this.MobilePluginSetting(plugin)
     }, (plugin: MobilePlugin) => plugin.id)
-    this.SettingSection(t('settings.classroom.section.tools'))
+    this.NativeExtensionSettings()
+    if (this.installedVisualizer?.source === VisualizerPackageSource.Local) {
+      this.SettingSection(t('settings.extensions.section.external'))
+      ForEach(MobilePlugins.all().filter((plugin: MobilePlugin): boolean => plugin.id === PLUGIN_VISUALIZER),
+        (plugin: MobilePlugin) => { this.MobilePluginSetting(plugin) }, (plugin: MobilePlugin) => plugin.id)
+    }
+    if (this.installedVisualizer === null) {
+      this.SettingSection(t('settings.extensions.section.available'))
+      Column() {
+        Text(t('modules.other.visualizer.module.name')).fontSize(15).fontWeight(FontWeight.Medium)
+          .fontColor(themeTokens(this.dark).textPrimary).width('100%')
+        this.SettingInfo(() => t('app.extensions.mobilePackageHint'))
+      }.width('100%').id(settingControlId(settingItemId('modules.other.visualizer.module.name')))
+        .border({ radius: 8, width: this.settingBorder('modules.other.visualizer.module.name'), color: themeTokens(this.dark).accent })
+      this.SettingButton('app.extensions.mobileInstallBundled', t('settings.extensions.install'), () => {
+        void this.installVisualizerPackage(VisualizerPackageSource.Bundled);
+      }, () => !this.visualizerInstalling && !this.visualizerPackageLoading)
+      this.SettingButton('app.extensions.mobileInstallLocal', t('dialogs.common.open'), () => {
+        void this.installVisualizerPackage(VisualizerPackageSource.Local);
+      }, () => !this.visualizerInstalling && !this.visualizerPackageLoading)
+    }
+    this.SettingSection(t('settings.extensions.section.repository'))
+    this.SettingInfo(() => t('app.extensions.mobileRepositoryHint'))
+    this.SettingButton('settings.extensions.check', t('settings.extensions.checkUpdate'), () => {
+      this.checkVisualizerPackageUpdate();
+    }, () => !this.visualizerInstalling && !this.visualizerPackageLoading)
+    if (this.installedVisualizer === null || visualizerPackageIsNewer(VisualizerRelease.version, this.installedVisualizer.manifest.version)) {
+      this.SettingButton('app.extensions.mobileInstallOnline',
+        t(this.installedVisualizer === null ? 'settings.extensions.install' : 'settings.extensions.update'), () => {
+          void this.installVisualizerPackage(VisualizerPackageSource.Repository);
+        }, () => !this.visualizerInstalling && !this.visualizerPackageLoading)
+    }
+    if (this.visualizerInstalling) this.SettingInfo(() => t('settings.extensions.preparing'))
+    if (this.visualizerPackageStatus.length > 0) this.SettingInfo(() => this.visualizerPackageStatus)
+  }
+
+  @Builder
+  private NativeExtensionSettings() {
     this.SettingToggle('app.module.interactionHints', () => this.interactionHints, (enabled: boolean) => {
       if (this.storage?.writeTextAtomic('interaction-hints.json', JSON.stringify(enabled))) {
         this.interactionHints = enabled;
@@ -5710,7 +5880,7 @@ struct Index {
         if (!enabled) this.dismissBoardEdgeHint();
       }
     })
-    this.SettingButton('app.module.geometry', t('dialogs.common.open'), () => {
+    this.SettingButton('app.menu.formulaPlot', t('dialogs.common.open'), () => {
       this.settingsOpen = false;
       this.handleAction('formulaPlot');
     })
@@ -5726,7 +5896,6 @@ struct Index {
       this.handleAction('publishCloudScreen');
     }, () => this.cloudScreenAvailable())
     if (is2in1()) {
-      this.SettingSection(t('settings.classroom.desktop.section'))
       this.SettingButton('settings.classroom.webAnnotation.title', t('dialogs.common.open'), () => {
         this.settingsOpen = false;
         this.handleAction('desktopWebAnnotation');
@@ -5736,13 +5905,13 @@ struct Index {
         this.handleAction('desktopMcp');
       })
     }
-    this.SettingSection(t('settings.classroom.inkCast.section'))
     SettingsSwitch({ dark: this.dark, label: t('settings.classroom.inkCast.enabled.title'), checked: this.inkCastEnabled,
       isEnabled: this.mobilePluginReady(PLUGIN_INKCAST), onChanged: (v: boolean) => {
       this.inkCastEnabled = v;
       this.persistUiPrefs();
       this.syncInkCast();
-    } })
+    } }).id(settingControlId(settingItemId('settings.classroom.inkCast.enabled.title')))
+      .border({ radius: 8, width: this.settingBorder('settings.classroom.inkCast.enabled.title'), color: themeTokens(this.dark).accent })
     if (this.inkCastEnabled && this.mobilePluginReady(PLUGIN_INKCAST)) {
       this.SettingInfo(() => t('settings.classroom.inkCast.target.info', this.inkCastHost, this.inkCastPort))
     }
@@ -5752,6 +5921,13 @@ struct Index {
   private MobilePluginSetting(plugin: MobilePlugin) {
     SettingsSwitch({ dark: this.dark, label: this.mobilePluginLabel(plugin), checked: !this.disabledMobilePlugins.includes(plugin.id),
       isEnabled: this.canChangeMobilePlugin(plugin), onChanged: (value: boolean) => this.setMobilePlugin(plugin, value) })
+      .id(settingControlId(settingItemId(plugin.nameKey)))
+      .border({ radius: 8, width: this.settingBorder(plugin.nameKey), color: themeTokens(this.dark).accent })
+    if (plugin.id === PLUGIN_VISUALIZER && this.installedVisualizer !== null) {
+      this.SettingInfo(() => t('app.extensions.mobilePackageInstalled', this.installedVisualizer?.manifest.version ?? ''))
+      this.SettingButton('app.extensions.mobileRemovePackage', t('controls.panel.remove'), () => this.removeVisualizerPackage(),
+        () => !this.visualizerInstalling && !this.visualizerPackageLoading)
+    }
     if (plugin.id === PLUGIN_EASYTIER && !this.easyTierVpnAvailable) {
       this.SettingButton('app.easyTier.mobileNoTunnel', t('modules.library.window.refresh'), () => {
         void this.refreshEasyTierNetworks();
@@ -9264,7 +9440,8 @@ struct Index {
   private overlayBlocksInk(): boolean {
     return this.toolsOpen || this.selectionModeOpen || this.libraryOpen || this.mobileSheet.length > 0 ||
       this.inkCastPanelOpen || this.constructionOpen
-      || this.scanOpen || this.physicsLabOpen || this.plotOpen || this.formulaOpen || this.assistantLibraryOpen || this.assistantPicture.length > 0
+      || this.scanOpen || this.visualizerInstallerOpen || this.physicsLabOpen || this.plotOpen || this.formulaOpen ||
+      this.assistantLibraryOpen || this.assistantPicture.length > 0
       || this.assistantAttachBusy || this.cloudOpen || this.cloudWatchOpen || this.cloudScreenModal || this.toolPresetOpen
       || this.pdfOrganizerOpen || this.pdfExportBusy
       || this.windowFollowOpen || this.mcpOpen
@@ -12912,6 +13089,7 @@ struct Index {
     }
     if (id === 'paperScan' || id === 'visualizer') {
       this.toolsOpen = false;
+      if (id === 'visualizer' && !this.prepareVisualizer()) return;
       this.scanCameraFirst = id === 'visualizer';
       this.scanOpen = true;
       return;
