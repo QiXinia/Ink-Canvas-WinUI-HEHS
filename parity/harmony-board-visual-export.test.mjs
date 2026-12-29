@@ -3,14 +3,15 @@ import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import { deflateSync, inflateSync } from 'node:zlib';
 import test from 'node:test';
-import { InkPoint, InkStroke, StrokeAttributes } from '@inkcanvas/core';
+import { InkPoint, InkStroke, PenNib, ShapeKind, StrokeAttributes } from '@inkcanvas/core';
 import { BoardBackground, BoardDocument } from '../harmony/features/src/main/ets/board/BoardDocument.ts';
 import { boardDocumentBounds, boardPageDrawItems, boardPageRaster, editableBoardPdfLayers } from '../harmony/features/src/main/ets/board/BoardCapture.ts';
 import { boardViewport, fitBoardViewport } from '../harmony/controls/src/main/ets/MobileLayout.ts';
 import { writingViewport } from '../harmony/controls/src/main/ets/TabletLayout.ts';
 import { boardPreview } from '../harmony/controls/src/main/ets/BoardPreview.ts';
-import { boardPdfPageSize } from '../harmony/entry/src/main/ets/pages/OfficePdf.ts';
-import { restorePdfInk } from '../harmony/entry/src/main/ets/pages/PdfEditableInk.ts';
+import { boardPdfInkTransform, boardPdfPageSize, buildPdfStamp } from '../harmony/entry/src/main/ets/pages/OfficePdf.ts';
+import { restorePdfInk, transformPdfInk } from '../harmony/entry/src/main/ets/pages/PdfEditableInk.ts';
+import { attachGeometry, Construction } from '../harmony/ink/src/main/ets/ShapeGroups.ts';
 import { modelSlides, slidesFixture } from './node/enb-fixture.mjs';
 import { loadAdapter } from './node/arkts-adapter.mjs';
 
@@ -141,6 +142,97 @@ test('Harmony PDF layering matches the shared Windows occlusion, paper and edge-
   }
 });
 
+const pdfPlan = { Bounds: [0, 0, 2048, 2048], Width: 2048, Height: 2048, Scale: 1 };
+
+function pdfInk(stroke) {
+  return { Stroke: stroke, Order: 0, Layer: 0 };
+}
+
+function pdfCover(left, top, width, height, opacity = 1) {
+  return { Asset: { Left: left, Top: top, Width: width, Height: height, Transform: null, Opacity: opacity }, Order: 0, Layer: 0 };
+}
+
+test('Harmony PDF ignores invisible images and retains the ink between disjoint covers in one cell', () => {
+  const line = stroke(2, 108, 113, 116, 113);
+  const invisible = pdfCover(96, 100, 30, 30, 0);
+  const left = pdfCover(100, 108, 4, 12);
+  const right = pdfCover(120, 108, 4, 12);
+  const result = editableBoardPdfLayers([pdfInk(line), left, right, invisible], pdfPlan);
+  assert.deepEqual(result.Strokes, [line]);
+  assert.deepEqual(result.Raster, [left, right]);
+  assert.equal(result.Flattened, false);
+  const faint = pdfCover(96, 100, 30, 30, .05);
+  assert.deepEqual(editableBoardPdfLayers([pdfInk(line), faint], pdfPlan).Raster, [pdfInk(line), faint]);
+});
+
+test('Harmony PDF keeps contiguous and interleaved shape members together through occlusion', () => {
+  const shape = [stroke(4, 22, 36, 65, 36), stroke(4, 140, 40, 157, 49)];
+  const unrelated = stroke(4, 300, 88, 340, 88);
+  const source = { GroupId: '0b00e089-42fd-433d-93a8-171df25ff9c8', Provider: 'enb-shape', Definition: '' };
+  shape.forEach(part => { part.ShapeSource = source; });
+  const [back, front] = shape.map(pdfInk);
+  const other = pdfInk(unrelated);
+  const cover = pdfCover(55, 31, 20, 14);
+  for (const items of [[back, front, cover, other], [back, other, cover, front]]) {
+    const merged = editableBoardPdfLayers(items, pdfPlan);
+    assert.deepEqual(merged.Strokes, [unrelated]);
+    assert.deepEqual(merged.Raster, items.filter(item => item !== other));
+  }
+  const away = pdfCover(1000, 1000, 10, 10);
+  const safe = editableBoardPdfLayers([back, other, away, front], pdfPlan);
+  assert.deepEqual(safe.Strokes, [shape[0], unrelated, shape[1]]);
+  assert.deepEqual(safe.Raster, [away]);
+});
+
+test('Harmony PDF keeps long sparse ink editable on a 3009-stroke board', () => {
+  const strokes = Array.from({ length: 3009 }, (_, i) => stroke(2, 5, 100 + i, 9980, 8200 + i));
+  const corner = pdfCover(10400, 11300, 80, 90);
+  const model = { Bounds: [0, 0, 12000, 12000], Width: 2048, Height: 2048, Scale: 2048 / 12000 };
+  const result = editableBoardPdfLayers([...strokes.map(pdfInk), corner], model);
+  assert.deepEqual(result.Strokes, strokes);
+  assert.deepEqual(result.Raster, [corner]);
+  assert.equal(result.Flattened, false);
+});
+
+test('Harmony PDF preserves physical pen attributes and group identity on expanded negative coordinates', () => {
+  const bounds = [-21000, -11000, 19000, 21000];
+  const paper = boardPdfPageSize(bounds);
+  const transform = boardPdfInkTransform(bounds, paper);
+  const attributes = new StrokeAttributes();
+  attributes.BaseWidth = 12;
+  attributes.Nib = PenNib.Ellipse45;
+  attributes.NibRotation = -.3;
+  const input = new InkStroke(attributes);
+  input.InkLayerIndex = 7;
+  input.LayerOrder = 104;
+  input.restorePoints([new InkPoint(-20940, -10020, 0, 6, 20, -14, 21, true),
+    new InkPoint(-20800, -10056, .9, 14, 47, 38, -16, true)]);
+  attachGeometry([input], 'da63d4eb-21ea-45ff-b829-3c653931ae9c', ShapeKind.Ellipse, Construction.Bounds,
+    [-20940, -10056, -20800, -10020]);
+  input.complete();
+  const stamp = buildPdfStamp([transformPdfInk(input, transform)], paper, false);
+  const [back] = restorePdfInk(stamp.data, stamp.layers, stamp.contours);
+  assert.equal(back.ShapeSource.GroupId, 'gebd463daea21ff45b8293c653931ae9c');
+  const geometry = JSON.parse(back.ShapeSource.Definition);
+  assert.deepEqual(geometry.Parameters, [-20940, -10056, -20800, -10020]);
+  assert.deepEqual(JSON.parse(input.ShapeSource.Definition).Transform, [1, 0, 0, 1, 0, 0]);
+  assert.deepEqual(geometry.Transform, [transform.M11, 0, 0, transform.M22, transform.M31, transform.M32]);
+  assert.equal(back.InkLayerIndex, 7);
+  assert.equal(back.LayerOrder, 104);
+  assert.equal(back.Attributes.Nib, PenNib.Ellipse45);
+  almost(back.Attributes.NibRotation, attributes.NibRotation);
+  almost(back.Attributes.BaseWidth, attributes.BaseWidth * transform.M11);
+  back.Points.forEach((point, i) => {
+    const original = input.Points[i];
+    assert.equal(point.X, Math.fround((original.X - bounds[0]) * transform.M11));
+    assert.equal(point.Y, Math.fround((original.Y - bounds[1]) * transform.M22));
+    almost(point.Width, original.Width * transform.M11);
+    almost(point.Pressure, original.Pressure);
+    assert.deepEqual([point.TimeMs, point.TiltX, point.TiltY, point.HasPressure],
+      [original.TimeMs, original.TiltX, original.TiltY, true]);
+  });
+});
+
 const fixtureJpeg = '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAACAAIDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAf/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFAEBAAAAAAAAAAAAAAAAAAAAAP/EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAMAwEAAhEDEQA/AL+AD//Z';
 const featuresCapture = new URL('../harmony/features/src/main/ets/board/BoardCapture.ts', import.meta.url).href;
 const featuresBoard = new URL('../harmony/features/src/main/ets/board/BoardDocument.ts', import.meta.url).href;
@@ -228,7 +320,9 @@ test('Harmony native export entry points render distinct pages, preserve media b
     pressure.restorePoints([new InkPoint(-24, 90, .22, 3, 40, 5, 9, true), new InkPoint(40, 96, .81, 7, 52, 0, 0, true)]);
     pressure.complete();
     board.Pages[0].Document.add(pressure);
-    const pages = board.Pages.map(page => ({ page, paper: '#FFFFFFFF', pattern: BoardBackground.White, spacing: 40 }));
+    const invisible = { ...board.Current.Images[0], Id: 'invisible', IsPageBackground: undefined, Opacity: 0, Data: '' };
+    board.Current.Images.push(invisible);
+    const pages = board.Pages.map(page => ({ page, paper: '#FFF2F2F2', pattern: BoardBackground.White, spacing: 40 }));
     assert.ok(await writeBoardDocumentPdf('sandbox.pdf', pages, false, () => true));
     const bytes = Buffer.concat(state.parts);
     const pdf = bytes.toString('latin1');
@@ -242,6 +336,7 @@ test('Harmony native export entry points render distinct pages, preserve media b
     }));
     const portrait = state.canvases[1];
     const first = state.canvases[0];
+    assert.deepEqual(first.calls[0], ['set', 'fillStyle', '#FFFFFFFF']);
     assert.equal(first.calls.filter(([op]) => op === 'drawImage').length, 1);
     assert.equal(first.calls.some(([op]) => op === 'fill'), false);
     const field = name => {
@@ -264,6 +359,8 @@ test('Harmony native export entry points render distinct pages, preserve media b
       almost(restored.Pressure, original.Pressure);
       assert.equal(restored.Width, original.Width);
       assert.equal(restored.TimeMs, original.TimeMs);
+      assert.equal(restored.TiltX, original.TiltX);
+      assert.equal(restored.TiltY, original.TiltY);
       assert.equal(restored.HasPressure, true);
     }
     assert.deepEqual(state.canvases[2].calls.filter(([op]) => op === 'drawImage' || op === 'fill'), []);
@@ -272,6 +369,7 @@ test('Harmony native export entry points render distinct pages, preserve media b
     assert.deepEqual(state.events.slice(-2), ['fsync', 'close']);
     await renderBoardPagePng(pages[1], false, () => true);
     assert.equal(state.packed.at(-1)[2], 'image/png');
+    assert.deepEqual(state.canvases.at(-1).calls[0], ['set', 'fillStyle', '#FFFFFFFF']);
     const before = state.packed.length;
     assert.equal(await writeBoardDocumentPdf('abandoned.pdf', pages, false, () => false), false);
     assert.equal(state.packed.length, before);

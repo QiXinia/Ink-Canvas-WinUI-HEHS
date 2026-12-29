@@ -5,6 +5,7 @@ export type { InkRenderer, HandlePoint } from './src/main/ets/Renderer';
 export { buildScene, buildSceneFromCommands, CommittedStrokeCommands, LiveStrokeCommands, sceneCommandForStroke, sceneSummary } from './src/main/ets/SceneBuilder';
 export type { SceneStrokeInput, ScenePointInput, SceneSelectionInput, SceneSummaryResult } from './src/main/ets/SceneBuilder';
 export { InkController, runControllerScenario, transformStroke } from './src/main/ets/InkController';
+export { transformGeometry } from './src/main/ets/ShapeGroups';
 export { SmartScriptApplyResult, SmartScriptMorphEvent } from './src/main/ets/InkController';
 export type { SmartScriptJob } from './src/main/ets/InkController';
 export { InkDotAnimation, dotAnimationProbe } from './src/main/ets/InkDotAnimation';

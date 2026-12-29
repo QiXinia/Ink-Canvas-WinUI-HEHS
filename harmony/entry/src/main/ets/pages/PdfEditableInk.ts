@@ -3,6 +3,7 @@ import {
   matrixToArray, multiplyMatrix, transformPointByMatrix
 } from '@inkcanvas/core';
 import type { PdfPageGeometry } from '@inkcanvas/core';
+import { transformGeometry } from '@inkcanvas/ink';
 
 export interface PdfInkRecord {
   page: number;
@@ -152,6 +153,7 @@ export function transformPdfInk(stroke: InkStroke, matrix: Matrix3x2): InkStroke
     return new InkPoint(position.X, position.Y, point.Pressure, point.Width * scale, point.TimeMs,
       point.TiltX, point.TiltY, point.HasPressure);
   }));
+  transformGeometry(copy, matrix);
   const frame = copy.exportObjectFrame();
   if (frame !== null) {
     const old = new Matrix3x2(frame[4], frame[5], frame[6], frame[7], frame[8], frame[9]);

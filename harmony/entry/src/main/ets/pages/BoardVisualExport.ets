@@ -122,7 +122,7 @@ async function renderPage(model: BoardVisualPage, plan: BoardPageRaster, items: 
   const canvas = new OffscreenCanvas(plan.Width, plan.Height, LengthMetricsUnit.PX);
   try {
     const context = canvas.getContext('2d');
-    context.fillStyle = model.paper;
+    context.fillStyle = model.pattern === BoardBackground.White ? '#FFFFFFFF' : model.paper;
     context.fillRect(0, 0, plan.Width, plan.Height);
     context.scale(plan.Scale, plan.Scale);
     context.translate(-plan.Bounds[0], -plan.Bounds[1]);
@@ -138,7 +138,7 @@ async function renderPage(model: BoardVisualPage, plan: BoardPageRaster, items: 
         try {
           const asset = item.Asset;
           const text = item.Text;
-          if (asset !== undefined) {
+          if (asset !== undefined && (asset.Opacity ?? 1) > 0) {
             place(context, asset.Left, asset.Top, asset.Transform);
             context.globalAlpha = asset.Opacity ?? 1;
             await paintAsset(context, asset, item.Video === true);

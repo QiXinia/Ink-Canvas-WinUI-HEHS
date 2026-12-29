@@ -28,6 +28,7 @@ export interface EditableBoardPdfLayers {
 }
 
 const PDF_GRID_SIZE = 32;
+const PDF_CELL_BOXES = 8;
 const PDF_GRID_VISITS = 90000;
 const PDF_EDITOR_POINTS = 50000;
 const PDF_EDITOR_STROKES = 4096;
@@ -42,20 +43,20 @@ function itemBounds(item: BoardPageDrawItem): number[] | undefined {
   return transformedBounds(object.Left, object.Top, object.Width, object.Height, object.Transform);
 }
 
+function overlapsPdfBox(box: number[], other: Float64Array, at: number): boolean {
+  return box[0] <= other[at + 2] && box[1] <= other[at + 3] && box[2] >= other[at] && box[3] >= other[at + 1];
+}
+
 class PdfOcclusionGrid {
   private readonly extent: number[];
-  private readonly data: Float64Array = new Float64Array(PDF_GRID_SIZE * PDF_GRID_SIZE * 4);
+  private readonly data: Float64Array = new Float64Array(PDF_GRID_SIZE * PDF_GRID_SIZE * PDF_CELL_BOXES * 4);
+  private readonly counts: Uint8Array = new Uint8Array(PDF_GRID_SIZE * PDF_GRID_SIZE);
+  private readonly occupiedRows: Int32Array = new Int32Array(PDF_GRID_SIZE);
   private remaining: number;
 
   constructor(extent: number[], budget: number) {
     this.extent = extent;
     this.remaining = budget;
-    for (let i = 0; i < this.data.length; i += 4) {
-      this.data[i] = Infinity;
-      this.data[i + 1] = Infinity;
-      this.data[i + 2] = -Infinity;
-      this.data[i + 3] = -Infinity;
-    }
   }
 
   private cell(value: number, axis: number): number {
@@ -63,28 +64,44 @@ class PdfOcclusionGrid {
     return Math.max(0, Math.min(PDF_GRID_SIZE - 1, Math.floor(fraction * PDF_GRID_SIZE)));
   }
 
+  private addToCell(cell: number, box: number[]): void {
+    const count = this.counts[cell];
+    const at = (cell * PDF_CELL_BOXES + (count < PDF_CELL_BOXES ? count : 0)) * 4;
+    if (count < PDF_CELL_BOXES) {
+      this.data.set(box, at);
+      this.counts[cell] = count + 1;
+    } else {
+      this.data[at] = Math.min(this.data[at], box[0]);
+      this.data[at + 1] = Math.min(this.data[at + 1], box[1]);
+      this.data[at + 2] = Math.max(this.data[at + 2], box[2]);
+      this.data[at + 3] = Math.max(this.data[at + 3], box[3]);
+    }
+  }
+
   visit(box: number[], mark: boolean): boolean {
     const x0 = this.cell(box[0], 0);
     const x1 = this.cell(box[2], 0);
     const y0 = this.cell(box[1], 1);
     const y1 = this.cell(box[3], 1);
-    const amount = (x1 - x0 + 1) * (y1 - y0 + 1);
-    if (!Number.isFinite(amount) || amount > this.remaining) {
-      this.remaining = 0;
-      return false;
-    }
-    this.remaining -= amount;
+    if (!Number.isFinite(x0 + x1 + y0 + y1) || this.remaining <= 0) return false;
+    const columns = (0xFFFFFFFF >>> (31 - x1)) & (0xFFFFFFFF << x0);
     for (let y = y0; y <= y1; y++) {
-      for (let x = x0; x <= x1; x++) {
-        const at = (y * PDF_GRID_SIZE + x) * 4;
+      // A long stroke can cross the whole page without a single blocker.
+      // Spend the work budget only on cells that actually store or receive one.
+      let cells = mark ? columns : columns & this.occupiedRows[y];
+      if (mark) this.occupiedRows[y] |= columns;
+      while (cells !== 0) {
+        if (this.remaining-- <= 0) return false;
+        const x = 31 - Math.clz32(cells & -cells);
+        cells &= cells - 1;
+        const cell = y * PDF_GRID_SIZE + x;
         if (mark) {
-          this.data[at] = Math.min(this.data[at], box[0]);
-          this.data[at + 1] = Math.min(this.data[at + 1], box[1]);
-          this.data[at + 2] = Math.max(this.data[at + 2], box[2]);
-          this.data[at + 3] = Math.max(this.data[at + 3], box[3]);
-        } else if (box[0] <= this.data[at + 2] && box[1] <= this.data[at + 3] &&
-          box[2] >= this.data[at] && box[3] >= this.data[at + 1]) {
-          return false;
+          this.addToCell(cell, box);
+        } else {
+          const at = cell * PDF_CELL_BOXES * 4;
+          for (let entry = 0; entry < this.counts[cell]; entry++) {
+            if (overlapsPdfBox(box, this.data, at + entry * 4)) return false;
+          }
         }
       }
     }
@@ -92,13 +109,21 @@ class PdfOcclusionGrid {
   }
 }
 
-export function editableBoardPdfLayers(items: BoardPageDrawItem[], plan: BoardPageRaster,
-  budget: number = PDF_GRID_VISITS): EditableBoardPdfLayers {
-  const grid = new PdfOcclusionGrid(plan.Bounds, budget);
+function pdfShapeGroup(stroke: InkStroke): string {
+  const source = stroke.ShapeSource;
+  const key = source?.GroupId.toLowerCase() ?? '';
+  if (!source || !key || key === '00000000-0000-0000-0000-000000000000' ||
+    key === 'g00000000000000000000000000000000') return '';
+  return stroke.InkLayerIndex + ':' + source.Provider.length + ':' + source.Provider + ':' + key;
+}
+
+function classifyBoardPdfLayers(items: BoardPageDrawItem[], plan: BoardPageRaster,
+  budget: number, fixedGroups: Set<string>): EditableBoardPdfLayers {
+  let grid: PdfOcclusionGrid | undefined;
   const raster: BoardPageDrawItem[] = [];
   const editable: InkStroke[] = [];
   let flattened = false;
-  let canExtract = true;
+  let canExtract = budget > 0;
   let points = 0;
   // PDF annotations paint above the page. Include previously flattened strokes as blockers
   // so an earlier stroke never moves above a later fixed mark just because their images are disjoint.
@@ -106,24 +131,97 @@ export function editableBoardPdfLayers(items: BoardPageDrawItem[], plan: BoardPa
     const item = items[index];
     const stroke = item.Stroke;
     if (stroke !== undefined && stroke.Count === 0) continue;
-    if (canExtract && !item.Asset?.IsPageBackground) {
-      const box = itemBounds(item);
-      if (box === undefined || !box.every((value: number): boolean => Number.isFinite(value))) {
-        canExtract = false;
-      } else {
-        if (stroke !== undefined && points + stroke.Count <= PDF_EDITOR_POINTS && editable.length < PDF_EDITOR_STROKES &&
-          grid.visit(box, false)) {
-          points += stroke.Count;
-          editable.push(stroke);
-          continue;
-        }
-        canExtract = grid.visit(box, true);
+    if ((item.Asset?.Opacity ?? 1) <= 0) continue;
+    if (item.Asset?.IsPageBackground === true) {
+      raster.push(item);
+      continue;
+    }
+    const group = stroke === undefined ? '' : pdfShapeGroup(stroke);
+    const last = index;
+    if (group) {
+      while (index > 0) {
+        const previous = items[index - 1].Stroke;
+        if (previous === undefined || pdfShapeGroup(previous) !== group) break;
+        index--;
       }
     }
-    if (stroke !== undefined) flattened = true;
-    raster.push(item);
+    let groupPoints = 0;
+    let groupCount = 0;
+    let box: number[] | undefined;
+    if (canExtract) {
+      for (let i = last; i >= index; i--) {
+        const part = items[i].Stroke;
+        if (part !== undefined && part.Count === 0) continue;
+        const partBox = itemBounds(items[i]);
+        if (partBox === undefined || !partBox.every((value: number): boolean => Number.isFinite(value))) {
+          canExtract = false;
+          break;
+        }
+        if (part !== undefined) {
+          groupPoints += part.Count;
+          groupCount++;
+        }
+        if (box === undefined) box = partBox;
+        else {
+          box[0] = Math.min(box[0], partBox[0]);
+          box[1] = Math.min(box[1], partBox[1]);
+          box[2] = Math.max(box[2], partBox[2]);
+          box[3] = Math.max(box[3], partBox[3]);
+        }
+      }
+    }
+    if (canExtract && box !== undefined && stroke !== undefined && !fixedGroups.has(group) &&
+      points + groupPoints <= PDF_EDITOR_POINTS && editable.length + groupCount <= PDF_EDITOR_STROKES &&
+      (grid === undefined || grid.visit(box, false))) {
+      points += groupPoints;
+      for (let i = last; i >= index; i--) {
+        const part = items[i].Stroke;
+        if (part !== undefined && part.Count > 0) editable.push(part);
+      }
+      continue;
+    }
+    if (canExtract && box !== undefined) {
+      if (grid === undefined) grid = new PdfOcclusionGrid(plan.Bounds, budget);
+      canExtract = grid.visit(box, true);
+    }
+    for (let i = last; i >= index; i--) {
+      const part = items[i].Stroke;
+      if (part !== undefined && part.Count === 0) continue;
+      if (part !== undefined) flattened = true;
+      raster.push(items[i]);
+    }
   }
   return { Raster: raster.reverse(), Strokes: editable.reverse(), Flattened: flattened };
+}
+
+export function editableBoardPdfLayers(items: BoardPageDrawItem[], plan: BoardPageRaster,
+  budget: number = PDF_GRID_VISITS): EditableBoardPdfLayers {
+  const fixedGroups = new Set<string>();
+  let layers = classifyBoardPdfLayers(items, plan, budget, fixedGroups);
+  if (!layers.Flattened || !layers.Strokes.length) return layers;
+  // Imported shape members can straddle other objects. Reclassify when members
+  // land on both sides so no shape metadata points to a contour left in the raster.
+  for (let pass = 0; pass <= 2; pass++) {
+    const editableGroups = new Set<string>();
+    for (const stroke of layers.Strokes) {
+      const group = pdfShapeGroup(stroke);
+      if (group) editableGroups.add(group);
+    }
+    const prior = fixedGroups.size;
+    for (const item of layers.Raster) {
+      const group = item.Stroke === undefined ? '' : pdfShapeGroup(item.Stroke);
+      if (editableGroups.has(group)) fixedGroups.add(group);
+    }
+    if (fixedGroups.size === prior) return layers;
+    if (pass === 2) break;
+    layers = classifyBoardPdfLayers(items, plan, budget, fixedGroups);
+  }
+  // Bound cascading work. The fallback preserves complete groups and paint order.
+  for (const item of items) {
+    const group = item.Stroke === undefined ? '' : pdfShapeGroup(item.Stroke);
+    if (group) fixedGroups.add(group);
+  }
+  return classifyBoardPdfLayers(items, plan, budget, fixedGroups);
 }
 
 export function boardPageDrawItems(page: BoardPage): BoardPageDrawItem[] {
