@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { stripTypeScriptTypes } from 'node:module';
 import test from 'node:test';
 import { documentViewport } from '../harmony/controls/src/main/ets/MobileLayout.ts';
 import { PdfReadingLayout } from '../harmony/entry/src/main/ets/pages/PdfReadingLayout.ts';
@@ -35,31 +36,29 @@ test('Harmony clips single and continuous PDF layers to the measured content win
   assert.equal(clips.call({ mode: 'courseware', coursewareKind: 'pptx' }), false);
 });
 
-test('Harmony annotated and organized PDF saves provide a default PDF name and use the confirmed URI', async () => {
+test('Harmony annotated and organized PDF saves send their default names to the protected picker', async () => {
   const begin = index.indexOf('      const base = this.coursewareName.replace(/\\.pdf$/i');
   const end = index.indexOf('      this.pdfOrganizerOpen = false;', begin);
   assert.ok(begin >= 0 && end > begin);
   const displayed = [];
-  const destinations = [];
   const context = {};
-  const options = { DocumentViewPicker: class {
-    constructor(value) { assert.equal(value, context); }
-    async save(value) { displayed.push(value); return displayed.length < 3 ? ['user-chosen.pdf'] : []; }
-  } };
   const t = key => ({
     'modules.pdf.document.annotationSuffix': '-注释',
     'modules.other.visualizer.export.pdfType': 'PDF|文档'
   })[key];
-  const copy = (...args) => destinations.push(args);
-  const invoke = new Function('picker', 'context', 't', 'copyDocumentFile',
-    'return async function (order, target) {\n' + index.slice(begin, end) + '\nreturn true; };')(options, context, t, copy);
+  const save = async (value, request) => {
+    assert.equal(value, context);
+    displayed.push(request);
+    return displayed.length < 3;
+  };
+  const body = stripTypeScriptTypes('async function invoke(order, target) {\n' + index.slice(begin, end) + '\nreturn true; }');
+  const invoke = new Function('context', 't', 'savePickedDocument', body + '\nreturn invoke;')(context, t, save);
   const shell = { coursewareName: '教材.PDF', originalDocument: 'original.pdf' };
   assert.equal(await invoke.call(shell, null, 'temporary.pdf'), true);
   assert.equal(await invoke.call(shell, [0], 'temporary.pdf'), true);
   assert.equal(await invoke.call(shell, null, 'temporary.pdf'), false);
   assert.deepEqual(displayed.slice(0, 2), [
-    { newFileNames: ['教材-注释.pdf'], fileSuffixChoices: ['PDF 文档|.pdf'] },
-    { newFileNames: ['教材-InkCanvas.pdf'], fileSuffixChoices: ['PDF 文档|.pdf'] }
+    { name: '教材-注释.pdf', extension: '.pdf', type: 'PDF|文档', output: 'temporary.pdf', original: 'original.pdf' },
+    { name: '教材-InkCanvas.pdf', extension: '.pdf', type: 'PDF|文档', output: 'temporary.pdf', original: 'original.pdf' }
   ]);
-  assert.deepEqual(destinations, Array.from({ length: 2 }, () => ['temporary.pdf', 'user-chosen.pdf', 'original.pdf']));
 });

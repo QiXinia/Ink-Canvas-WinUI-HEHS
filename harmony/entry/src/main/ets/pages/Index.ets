@@ -236,6 +236,7 @@ import { IncomingCourseware, incomingDialogSize, incomingFileLabel, pendingDocum
 import { CoursewareReturn } from './CoursewareReturn';
 import { organizePdf, writeOfficePdf } from './OfficeOutput';
 import { renderBoardPagePng, writeBoardDocumentPdf } from './BoardVisualExport';
+import { savePickedDocument } from './DocumentSavePicker';
 import type { BoardVisualPage } from './BoardVisualExport';
 import { coursewareDataFingerprint } from '@inkcanvas/platform';
 import { PdfInkWriteRecord, pdfInkTransform, restorePdfPages, transformPdfInk } from './PdfEditableInk';
@@ -5945,12 +5946,9 @@ struct Index {
       }
       const context = getContext(this) as common.UIAbilityContext;
       const base = this.coursewareName.replace(/\.pdf$/i, '').slice(0, 100);
-      const uris = await new picker.DocumentViewPicker(context).save({
-        newFileNames: [base + (order === null ? t('modules.pdf.document.annotationSuffix') : '-InkCanvas') + '.pdf'],
-        fileSuffixChoices: [t('modules.other.visualizer.export.pdfType').replace(/\|/g, ' ') + '|.pdf']
-      });
-      if (uris.length === 0) return false;
-      await copyDocumentFile(target, uris[0], this.originalDocument);
+      const name = base + (order === null ? t('modules.pdf.document.annotationSuffix') : '-InkCanvas') + '.pdf';
+      if (!await savePickedDocument(context, { name, extension: '.pdf', type: t('modules.other.visualizer.export.pdfType'),
+        output: target, original: this.originalDocument }, (destination: string) => this.confirmFileReplacement(destination))) return false;
       this.pdfOrganizerOpen = false;
       this.finishPageExport(versions, order, !editable && !encrypted && result.Annotations > 0 ? t('dialogs.toast.pdfExportedEditable') :
         (result.MarginLimited ? t('dialogs.toast.pdfExportedMargin') :
@@ -8075,6 +8073,15 @@ struct Index {
     }
   }
 
+  private async confirmFileReplacement(name: string): Promise<boolean> {
+    const result = await this.getUIContext().getPromptAction().showDialog({
+      title: t('modules.library.window.replaceTitle'), message: name,
+      buttons: [{ text: t('dialogs.common.cancel'), color: '#666666' },
+        { text: t('dialogs.common.replace'), color: '#0067C0' }]
+    });
+    return result.index === 1;
+  }
+
   private async saveBoard(entireBoard: boolean = true): Promise<void> {
     if (this.boardFileBusy) {
       return;
@@ -8086,12 +8093,9 @@ struct Index {
       const bytes = entireBoard
         ? this.captureBoardArchive()
         : util.TextEncoder.create('utf-8').encodeInto(this.board.savePageJson(this.boardIndex));
-      const docPicker = new picker.DocumentViewPicker();
-      const uris = await docPicker.save({ newFileNames: [entireBoard ? 'board.icink' : 'page.icink'] });
-      if (uris.length === 0) {
-        return;
-      }
-      await writeBoardArchive(uris[0], bytes);
+      const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
+      if (!await savePickedDocument(context, { name: entireBoard ? 'board.icink' : 'page.icink', extension: '.icink',
+        type: 'ICINK', output: bytes, original: null }, (destination: string) => this.confirmFileReplacement(destination))) return;
       promptAction.showToast({ message: entireBoard ? t('app.board.saved') : t('app.board.pageSaved'), duration: 2000 });
     } catch (e) {
       promptAction.showToast({ message: t('dialogs.toast.saveFailed'), duration: 2000 });
