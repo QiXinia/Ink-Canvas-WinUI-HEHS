@@ -298,7 +298,7 @@ public sealed partial class InkController : IDisposable
 
     public void SelectElement(ISelectionElement element)
     {
-        if (element is null || !element.IsPresent) return;
+        if (element is null || !element.CanEdit) return;
         Tool = InkTool.Select;
         if (ActiveInkLayer == 0) ClearSelection();
         else if (!TrySetActiveInkLayer(0)) return;
@@ -311,7 +311,7 @@ public sealed partial class InkController : IDisposable
     {
         var members = element is IGroupedSelectionElement { SelectionGroupId.Length: > 0 } grouped
             ? GetSelectableElements().OfType<IGroupedSelectionElement>().Where(candidate =>
-                candidate.IsPresent && candidate.SelectionGroupId == grouped.SelectionGroupId).Cast<ISelectionElement>()
+                candidate.CanEdit && candidate.SelectionGroupId == grouped.SelectionGroupId).Cast<ISelectionElement>()
             : new[] { element };
         foreach (var member in members)
         {
@@ -704,7 +704,7 @@ public sealed partial class InkController : IDisposable
         ClearSelection();
         Selection.AddRange(Document.Strokes.Where(InActiveInkLayer));
         if (ActiveInkLayer == 0 && GetSelectableElements is not null)
-            SelectedElements.AddRange(GetSelectableElements().Where(e => e.IsPresent));
+            SelectedElements.AddRange(GetSelectableElements().Where(e => e.CanEdit));
         SelectionChanged?.Invoke(); Invalidated?.Invoke();
     }
 
@@ -1507,7 +1507,7 @@ public sealed partial class InkController : IDisposable
                         (hits.Contains(item.Stroke) || item.Stroke.ShapeSource is { } source && shapeGroups.Contains(source.GroupId))).ToList();
             }
             var elements = ActiveInkLayer == 0 ? GetSelectableElements?.Invoke()
-                .Where(e => e.IsPresent && lasso.IntersectsFrame(e.Frame, view)).ToList() ?? new() : new();
+                .Where(e => e.CanEdit && lasso.IntersectsFrame(e.Frame, view)).ToList() ?? new() : new();
             if (removed.Count > 0 || elements.Count > 0)
             {
                 var strokes = removed.Select(item => item.Stroke).ToList();
@@ -2045,7 +2045,7 @@ public sealed partial class InkController : IDisposable
                 ExpandShapeSelection();
                 if (ActiveInkLayer == 0 && GetSelectableElements is not null)
                     foreach (var element in GetSelectableElements())
-                        if (element.IsPresent && element.Frame.Intersects(MarqueeBounds, ViewTransform) && !SelectedElements.Contains(element)) SetGroupSelected(element, true);
+                        if (element.CanEdit && element.Frame.Intersects(MarqueeBounds, ViewTransform) && !SelectedElements.Contains(element)) SetGroupSelected(element, true);
             }
             SelectionChanged?.Invoke();
         }
@@ -2256,7 +2256,7 @@ public sealed partial class InkController : IDisposable
     private void PruneSelection()
     {
         int removed = Selection.RemoveAll(s => !Document.Strokes.Contains(s));
-        removed += SelectedElements.RemoveAll(e => !e.IsPresent);
+        removed += SelectedElements.RemoveAll(e => !e.CanEdit);
         if (removed > 0) SelectionChanged?.Invoke();
     }
 
@@ -2277,7 +2277,7 @@ public sealed partial class InkController : IDisposable
     {
         CancelLassoErase();
         ClearSelection();
-        var elements = GetSelectableElements?.Invoke().Where(element => element.IsPresent).ToList() ?? new();
+        var elements = GetSelectableElements?.Invoke().Where(element => element.CanEdit).ToList() ?? new();
         if (Document.Count == 0 && elements.Count == 0) return;
         var removed = Document.Strokes.ToList();
         Document.Clear();

@@ -105,6 +105,8 @@ internal sealed partial class EnbFormat : IBoardFormatExtension
 
             float slideWidth = ReadPositiveFloat(data, "Width", DefaultSlideWidth);
             float slideHeight = ReadPositiveFloat(data, "Height", DefaultSlideHeight);
+            if (slideWidth is < 1 or > 100_000) slideWidth = DefaultSlideWidth;
+            if (slideHeight is < 1 or > 100_000) slideHeight = DefaultSlideHeight;
             var background = BoardBackground.White;
             var strokes = new List<InkStroke>();
             var images = new List<BoardImageAsset>();
@@ -125,6 +127,7 @@ internal sealed partial class EnbFormat : IBoardFormatExtension
                         Width = slideWidth,
                         Height = slideHeight,
                         LayerOrder = 0,
+                        IsPageBackground = true,
                         Opacity = 1f,
                     });
                 }
@@ -174,7 +177,8 @@ internal sealed partial class EnbFormat : IBoardFormatExtension
                 }
             }
 
-            pages.Add(new BoardFormatPage(pageId, Matrix3x2.Identity, background, 1, strokes, images));
+            pages.Add(new BoardFormatPage(pageId, Matrix3x2.Identity, background, 1, strokes, images)
+            { SlideSize = new(slideWidth, slideHeight) });
         }
 
         return pages.ToArray();
@@ -351,6 +355,9 @@ internal sealed partial class EnbFormat : IBoardFormatExtension
                         return cmp != 0 ? cmp : a.Sequence.CompareTo(b.Sequence);
                     });
 
+                    var size = page.SlideSize == default ? new Vector2(DefaultSlideWidth, DefaultSlideHeight) : page.SlideSize;
+                    if (!BoardSlide.ValidSize(size)) throw new InvalidDataException("ENB 页面尺寸超出支持范围。");
+                    string backgroundResource = null;
                     var children = new List<XElement>(elements.Count);
                     foreach (var item in elements)
                     {
@@ -381,17 +388,22 @@ internal sealed partial class EnbFormat : IBoardFormatExtension
                                 writtenResources[fileName] = ext;
                                 usedExtensions.Add(ext.TrimStart('.'));
                             }
-                            children.Add(BuildPictureXml(fileName, image));
+                            if (backgroundResource is null && image.IsPageBackground && BoardSlide.CoversPage(image, size))
+                                backgroundResource = fileName;
+                            else
+                                children.Add(BuildPictureXml(fileName, image));
                         }
                     }
 
                     var slideData = new XElement("Data",
                         new XElement("Id", pageId.ToString()),
                         new XElement("ElementCount", children.Count.ToString(CultureInfo.InvariantCulture)),
-                        new XElement("Width", ((int)DefaultSlideWidth).ToString(CultureInfo.InvariantCulture)),
-                        new XElement("Height", ((int)DefaultSlideHeight).ToString(CultureInfo.InvariantCulture)),
-                        new XElement("BackgroundType", "SolidColorBrush"),
-                        new XElement("BackgroundValue", FormatColor(BackgroundColor(page.Background))));
+                        new XElement("Width", size.X.ToString("G9", CultureInfo.InvariantCulture)),
+                        new XElement("Height", size.Y.ToString("G9", CultureInfo.InvariantCulture)),
+                        new XElement("BackgroundType", backgroundResource is null ? "SolidColorBrush" : "ImageBrush"),
+                        backgroundResource is null
+                            ? new XElement("BackgroundValue", FormatColor(BackgroundColor(page.Background)))
+                            : new XElement("Res_BackgroundImage", backgroundResource));
 
                     var slideRoot = new XElement("Package", new XAttribute("Type", "Slide"), slideData);
                     if (children.Count > 0)
@@ -482,8 +494,8 @@ internal sealed partial class EnbFormat : IBoardFormatExtension
             new XElement("Data",
                 new XElement("Res_SourcePath", fileName),
                 new XElement("Transform", matrixText),
-                new XElement("BitmapWidth", Math.Max(1, (int)MathF.Round(image.Width)).ToString(CultureInfo.InvariantCulture)),
-                new XElement("BitmapHeight", Math.Max(1, (int)MathF.Round(image.Height)).ToString(CultureInfo.InvariantCulture)),
+                new XElement("BitmapWidth", Math.Max(1, image.Width).ToString("G9", CultureInfo.InvariantCulture)),
+                new XElement("BitmapHeight", Math.Max(1, image.Height).ToString("G9", CultureInfo.InvariantCulture)),
                 new XElement("BitmapBright", "0"),
                 new XElement("BitmapContrast", "0")));
     }

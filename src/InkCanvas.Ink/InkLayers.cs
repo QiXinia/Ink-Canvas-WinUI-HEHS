@@ -108,7 +108,7 @@ public sealed partial class InkController
         for (int i = DrawingObjects.Count - 1; i >= 0; i--)
         {
             var item = DrawingObjects[i];
-            if (item.InkLayerIndex != ActiveInkLayer) continue;
+            if (item.InkLayerIndex != ActiveInkLayer || item.Element is { IsPageBackground: true }) continue;
             if (item.Element is not null && item.Element.Frame.Contains(world, Matrix3x2.Identity)) return item;
             if (item.Stroke is { } stroke && stroke.Bounds.Inflate(radius).Contains(world)
                 && stroke.DistanceTo(world) <= radius + stroke.HitRadius) return item;
@@ -125,7 +125,7 @@ public sealed partial class InkController
         bool forward = action is LayerAction.BringToFront or LayerAction.MoveForward;
         foreach (var item in DrawingObjects)
         {
-            if (item.InkLayerIndex != ActiveInkLayer) continue;
+            if (item.InkLayerIndex != ActiveInkLayer || item.Element is { IsPageBackground: true }) continue;
             bool selected = item.Stroke is not null ? selectedStrokes.Contains(item.Stroke) : selectedElements.Contains(item.Element);
             if (forward && !selected && sawSelected || !forward && selected && sawOther) return true;
             sawSelected |= selected;
@@ -146,7 +146,9 @@ public sealed partial class InkController
         var groupedRanks = before.Where(item => item.Stroke?.ShapeSource is not null)
             .GroupBy(item => item.Stroke.ShapeSource.GroupId)
             .ToDictionary(group => group.Key, group => forward ? group.Min(item => indices[item]) : group.Max(item => indices[item]));
-        for (int i = 0; i < before.Length; i++) next[i] = before[i].Stroke?.ShapeSource is { } source ? groupedRanks[source.GroupId] : indices[before[i]];
+        int offset = ActiveInkLayer == 0 && DrawingObjects.Any(item => item.Element is { IsPageBackground: true }) ? 1 : 0;
+        for (int i = 0; i < before.Length; i++)
+            next[i] = offset + (before[i].Stroke?.ShapeSource is { } source ? groupedRanks[source.GroupId] : indices[before[i]]);
         Apply(next);
         History.Push(new DelegateAction("arrange selection", () => Apply(next), () => Apply(previous)));
 
@@ -168,7 +170,8 @@ public sealed partial class InkController
 
     private bool TryArrange(LayerAction action, out DrawingObject[] before, out DrawingObject[] after)
     {
-        before = DrawingObjects.Where(item => item.InkLayerIndex == ActiveInkLayer).ToArray();
+        before = DrawingObjects.Where(item => item.InkLayerIndex == ActiveInkLayer
+            && item.Element is not { IsPageBackground: true }).ToArray();
         after = before.ToArray();
         if (!HasSelection || !Enum.IsDefined(action)) return false;
         var selectedStrokes = Selection.ToHashSet();

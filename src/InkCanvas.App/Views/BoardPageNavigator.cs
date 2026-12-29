@@ -420,15 +420,22 @@ internal sealed class BoardPageNavigator : UserControl, IDisposable
                         return new BoardSelectionElement(_board, image, info.Controller);
                     });
                 var viewport = _canvasSize();
+                var sourceView = info.Controller.ViewTransform;
+                if (info.Slide is not null)
+                {
+                    var sheet = BoardPreview.DocumentPageBounds(info, null);
+                    viewport = new(sheet.Width, sheet.Height);
+                    sourceView = Matrix3x2.CreateTranslation(-sheet.Left, -sheet.Top);
+                }
                 using var target = new CanvasRenderTarget(CanvasDevice.GetSharedDevice(), 192, 108, 96);
                 using var scene = new InkSceneRenderer(384);
                 await scene.Images.PrepareAsync(target.Device, ImageSceneRenderer.Images(info.Controller).Concat(posters.Values));
                 if (_disposed || !_open || generation != _generation || _board.Current.HasActiveInteraction) break;
                 if (item.Revision != revision) continue;
-                var view = Fit(viewport, info.Controller.ViewTransform);
+                var view = Fit(viewport, sourceView);
                 using (var drawing = target.CreateDrawingSession())
                 {
-                    DrawPaper(drawing, info, viewport);
+                    DrawPaper(drawing, info, viewport, sourceView);
                     foreach (var entry in objects)
                     {
                         scene.DrawNativeElement(drawing, entry.Element, view);
@@ -507,7 +514,7 @@ internal sealed class BoardPageNavigator : UserControl, IDisposable
         return view * Matrix3x2.CreateScale(scale) * Matrix3x2.CreateTranslation((192 - viewport.X * scale) / 2, (108 - viewport.Y * scale) / 2);
     }
 
-    private static void DrawPaper(CanvasDrawingSession drawing, BoardPageInfo info, Vector2 viewport)
+    private static void DrawPaper(CanvasDrawingSession drawing, BoardPageInfo info, Vector2 viewport, Matrix3x2 sourceView)
     {
         drawing.Clear(info.Background switch
         {
@@ -517,8 +524,8 @@ internal sealed class BoardPageNavigator : UserControl, IDisposable
             _ => Windows.UI.Color.FromArgb(255, 242, 242, 242),
         });
         if (info.Background is not (BoardBackground.Grid or BoardBackground.Lined)) return;
-        var transform = Fit(viewport, info.Controller.ViewTransform);
-        if (!Matrix3x2.Invert(info.Controller.ViewTransform, out var inverse)) return;
+        var transform = Fit(viewport, sourceView);
+        if (!Matrix3x2.Invert(sourceView, out var inverse)) return;
         var low = Vector2.Transform(Vector2.Zero, inverse);
         var high = Vector2.Transform(viewport, inverse);
         float spacing = info.GridSpacing;

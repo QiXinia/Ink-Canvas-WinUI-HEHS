@@ -12,6 +12,10 @@ public interface ISelectionElement
     Rect Bounds { get; }
     SelectionFrame Frame { get; }
     bool IsPresent { get; }
+
+    /// <summary>A source sheet stays in the drawing order but cannot participate in editing or erasure.</summary>
+    bool IsPageBackground => false;
+    bool CanEdit => IsPresent && !IsPageBackground;
     object Capture();
     void Restore(object snapshot);
     void Transform(Matrix3x2 delta);

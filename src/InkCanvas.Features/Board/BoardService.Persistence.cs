@@ -96,6 +96,8 @@ public sealed partial class BoardService
         Name = page.Paper.Name,
         ViewTransform = new[] { page.View.M11, page.View.M12, page.View.M21, page.View.M22, page.View.M31, page.View.M32 },
         Viewport = page.Viewport,
+        SlideId = page.Paper.Slide?.Id.ToString("D"),
+        SlideSize = page.Paper.Slide is { } slide ? [slide.Size.X, slide.Size.Y] : null,
         InkLayerCount = page.InkLayerCount > 1 ? page.InkLayerCount : 0,
         Strokes = page.Strokes.Select(ToStrokeFile).ToList(), Images = page.Images, Media = page.Media,
         TextObjects = page.Native?.Texts is { Count: > 0 } texts ? texts.Select(BoardAiObjectSerialization.ToFile).ToList() : null,
@@ -112,7 +114,10 @@ public sealed partial class BoardService
         {
             var model = new BoardFile
             {
-                Format = BoardFormat, Version = snapshot.SideBoard is null && !snapshot.Pages.Any(page => page.Native?.Elements.Any() == true) ? 3 : BoardFormatVersion,
+                Format = BoardFormat,
+                Version = snapshot.SideBoard is null &&
+                    !snapshot.Pages.Any(page => page.Paper.Slide is not null || page.Native?.Elements.Any() == true)
+                    ? 3 : BoardFormatVersion,
                 Pages = SerializePages(snapshot.Pages),
                 SideBoard = snapshot.SideBoard is null ? null : new SideBoardFile
                 {
@@ -267,16 +272,28 @@ public sealed partial class BoardService
         (await PrepareOpenAsync(path, true, cancellationToken))();
 
     public Action PrepareInterchangePages(IReadOnlyList<(IReadOnlyList<InkStroke> Strokes, IReadOnlyList<BoardImageAsset> Images,
-        System.Numerics.Matrix3x2 View, BoardBackground Background, int Layers)> pages, bool entireBoard)
+        System.Numerics.Matrix3x2 View, BoardBackground Background, int Layers)> pages, bool entireBoard) =>
+        PrepareInterchangeBoard(pages.Select(page => new BoardInterchangePage(page.Strokes, page.Images,
+            page.View, page.Background, page.Layers)).ToArray(), entireBoard);
+
+    public Action PrepareInterchangeBoard(IReadOnlyList<BoardInterchangePage> pages, bool entireBoard)
     {
         if (pages.Count == 0 || pages.Count > 1000) throw new InvalidDataException("画板页数超出支持范围。");
         var target = Current;
         var imported = pages.Take(entireBoard ? pages.Count : 1).Select(page =>
-            new PreparedPage(page.Strokes.ToList(), page.Images.Where(IsValidImage).ToList(), [],
-                _papers[target] with { Background = page.Background }, page.View)
+        {
+            var images = page.Images.Where(IsValidImage).Select(image => image.Copy(copyData: false)).ToList();
+            var slide = page.Slide is { } source ? BoardSlide.Create(source.Id, source.Size) : null;
+            BoardSlide.RestoreBackground(slide, images, legacy: false);
+            var view = slide is not null && page.View.IsIdentity
+                ? slide.InitialView(target.ViewCenter * 2, page.Strokes, images) : page.View;
+            return new PreparedPage(page.Strokes.ToList(), images, [],
+                _papers[target] with { Background = page.Background, Slide = slide }, view)
             {
+                Viewport = slide is null ? null : [target.ViewCenter.X * 2, target.ViewCenter.Y * 2],
                 InkLayerCount = Math.Clamp(page.Layers, 1, InkStroke.MaximumInkLayers)
-            }).ToArray();
+            };
+        }).ToArray();
         return () =>
         {
             if (entireBoard)

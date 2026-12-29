@@ -14,10 +14,13 @@ public readonly record struct BoardPageThumbnail(
     int Index, string Name, BoardBackground Background, int StrokeCount, int ImageCount);
 
 public sealed record BoardPageInfo(InkController Controller, BoardBackground Background, float GridSpacing,
-    IReadOnlyList<BoardImageAsset> Images, IReadOnlyList<BoardMediaAsset> Media);
+    IReadOnlyList<BoardImageAsset> Images, IReadOnlyList<BoardMediaAsset> Media)
+{
+    public BoardSlide Slide { get; init; }
+}
 
 /// <summary>A bitmap or SVG image placed on a board page; position and size are device-independent pixels.</summary>
-public sealed class BoardImageAsset
+public sealed class BoardImageAsset : System.Text.Json.Serialization.IJsonOnDeserialized
 {
     public Guid Id { get; init; } = Guid.NewGuid();
     public long? LayerOrder { get; set; }
@@ -25,11 +28,27 @@ public sealed class BoardImageAsset
     public byte[] Data { get; set; } = Array.Empty<byte>();
     public string Metadata { get; set; } = "";
     public string ContentType { get; set; } = "image/png";
-    public float Left { get; set; }
-    public float Top { get; set; }
+    private float? _left, _top;
+    private bool? _isPageBackground;
+    public float Left { get => _left ?? 0; set => _left = value; }
+    public float Top { get => _top ?? 0; set => _top = value; }
     public float Width { get; set; }
     public float Height { get; set; }
     public float Opacity { get; set; } = 1;
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IsPageBackground { get => _isPageBackground == true; set => _isPageBackground = value; }
+    [System.Text.Json.Serialization.JsonInclude, System.Text.Json.Serialization.JsonPropertyName("AndroidBackground")]
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    internal bool LegacyAndroidBackground { get; set; }
+
+    internal bool HasBackgroundMarker(bool legacy) => _isPageBackground ?? (legacy && LegacyAndroidBackground);
+
+    void System.Text.Json.Serialization.IJsonOnDeserialized.OnDeserialized()
+    {
+        // Retain the usual zero origin for old pictures, but never infer a
+        // fixed background when either source coordinate was absent.
+        if (!_left.HasValue || !_top.HasValue) IsPageBackground = false;
+    }
 
     /// <summary>
     /// Cumulative canvas-space transform, the port of the WPF element RenderTransform
@@ -52,6 +71,7 @@ public sealed class BoardImageAsset
         Width = Width,
         Height = Height,
         Opacity = Opacity,
+        IsPageBackground = IsPageBackground,
         Transform = Transform?.ToArray(),
     };
 }
@@ -171,7 +191,8 @@ public sealed partial class BoardService
     private readonly List<InkController> _pages = new();
     private readonly UndoStack _pageHistory = new(100);
     private int _nextPageNumber = 2;
-    private sealed record BoardPaper(BoardBackground Background = BoardBackground.Black, float GridSpacing = 40f, string Name = null);
+    private sealed record BoardPaper(BoardBackground Background = BoardBackground.Black, float GridSpacing = 40f,
+        string Name = null, BoardSlide Slide = null);
     private readonly Dictionary<InkController, BoardPaper> _papers = new();
     private readonly Dictionary<Guid, BoardSelectionElement> _selectionElements = new();
     private readonly List<List<BoardImageAsset>> _images = new() { new List<BoardImageAsset>() };
@@ -247,7 +268,7 @@ public sealed partial class BoardService
     public BoardPageInfo GetPageInfo(int index)
     {
         var page = _pages[index]; var paper = _papers[page];
-        return new(page, paper.Background, paper.GridSpacing, _images[index], _media[index]);
+        return new(page, paper.Background, paper.GridSpacing, _images[index], _media[index]) { Slide = paper.Slide };
     }
 
     /// <summary>Only the runtime collection capacity limits page creation.</summary>
@@ -295,7 +316,7 @@ public sealed partial class BoardService
     public void SetImagePresent(InkController page, BoardImageAsset image, bool present, int restoreIndex = -1)
     {
         int index = _pages.IndexOf(page);
-        if (index < 0) return;
+        if (index < 0 || image.IsPageBackground) return;
         if (present)
         {
             if (!_images[index].Contains(image))
@@ -385,7 +406,7 @@ public sealed partial class BoardService
         foreach (var page in pages)
         {
             var controller = page.Ink;
-            _papers.Add(controller, paper with { Name = NextPageName() });
+            _papers.Add(controller, paper with { Name = NextPageName(), Slide = null });
             controller.GetSelectableElements = () => GetSelectionElements(controller);
         }
         CurrentIndex = insertion;
@@ -540,7 +561,11 @@ public sealed partial class BoardService
         Current.Document.RestoreInkLayers(source.Document.InkLayerCount);
         CarryDrawingState(source, Current);
         Current.ViewTransform = source.ViewTransform;
-        _papers[Current] = _papers[Current] with { Name = $"{PageName(CurrentIndex - 1)} 副本" };
+        _papers[Current] = _papers[Current] with
+        {
+            Name = $"{PageName(CurrentIndex - 1)} 副本",
+            Slide = _papers[source].Slide is { } slide ? slide with { Id = Guid.NewGuid() } : null,
+        };
         int index = CurrentIndex;
         var copy = Current;
         var paper = _papers[copy];
@@ -618,7 +643,7 @@ public sealed partial class BoardService
 
     public bool AddImage(BoardImageAsset image)
     {
-        if (image is null || image.Data is null || image.Data.Length == 0 || image.Width <= 0 || image.Height <= 0)
+        if (image is null || image.IsPageBackground || image.Data is null || image.Data.Length == 0 || image.Width <= 0 || image.Height <= 0)
             return false;
 
         var pageImages = _images[CurrentIndex];
@@ -642,7 +667,7 @@ public sealed partial class BoardService
         if (image is null || newData is null || newData.Length == 0) return false;
         var pageImages = _images[CurrentIndex];
         var target = pageImages.FirstOrDefault(candidate => candidate.Id == image.Id);
-        if (target is null) return false;
+        if (target is null || target.IsPageBackground) return false;
 
         var previousData = target.Data;
         var previousMetadata = target.Metadata ?? "";
@@ -659,7 +684,7 @@ public sealed partial class BoardService
 
     public void RemoveImage(BoardImageAsset image)
     {
-        if (image is null) return;
+        if (image is null || image.IsPageBackground) return;
         var pageImages = _images[CurrentIndex];
         int index = pageImages.IndexOf(image);
         if (index < 0) return;
@@ -673,7 +698,7 @@ public sealed partial class BoardService
     /// <summary>Record one completed image move/resize as a single page-local undo step.</summary>
     public void RecordImageTransform(BoardImageAsset image, BoardImageGeometry before, BoardImageGeometry after)
     {
-        if (image is null || !_images[CurrentIndex].Contains(image) || before == after) return;
+        if (image is null || image.IsPageBackground || !_images[CurrentIndex].Contains(image) || before == after) return;
         Current.History.Push(new DelegateAction("transform image",
             () => SetImageGeometry(image, after),
             () => SetImageGeometry(image, before)));
@@ -725,7 +750,7 @@ public sealed partial class BoardService
     /// </summary>
     public void RecordImageChange(BoardImageAsset image, BoardImageAsset before, string name)
     {
-        if (image is null || before is null || !_images[CurrentIndex].Contains(image)) return;
+        if (image is null || image.IsPageBackground || before is null || !_images[CurrentIndex].Contains(image)) return;
         var after = image.Copy();
         if (SameImageState(before, after)) return;
         Current.History.Push(new DelegateAction(name,
@@ -825,10 +850,14 @@ public sealed partial class BoardService
             .Where(text => BoardAiObjectSerialization.IsValid(text) && ids.Add(text.Id)));
         native.Formulas.AddRange((page.FormulaObjects ?? new()).Select(BoardAiObjectSerialization.FromFile)
             .Where(formula => BoardAiObjectSerialization.IsValid(formula) && ids.Add(formula.Id)));
-        return new(strokes, (page.Images ?? new()).Where(IsValidImage).ToList(),
-            (page.Media ?? new()).Where(IsValidMedia).ToList(),
+        var images = (page.Images ?? new()).Where(IsValidImage).ToList();
+        var legacyId = BoardSlide.ReadId(page.AndroidEnbId);
+        var size = page.SlideSize ?? (legacyId != Guid.Empty ? page.Viewport : null);
+        var slide = BoardSlide.Parse(page.SlideId, size, legacyId);
+        BoardSlide.RestoreBackground(slide, images, legacyId != Guid.Empty);
+        return new(strokes, images, (page.Media ?? new()).Where(IsValidMedia).ToList(),
             ReadPaper(page.Background, page.GridSpacing, fallback) with
-            { Name = string.IsNullOrWhiteSpace(page.Name) ? null : page.Name.Trim() },
+            { Name = string.IsNullOrWhiteSpace(page.Name) ? null : page.Name.Trim(), Slide = slide },
             ReadViewTransform(page.ViewTransform)) { Viewport = page.Viewport, InkLayerCount = page.InkLayerCount, Native = native };
     }
 
@@ -866,7 +895,7 @@ public sealed partial class BoardService
         var page = new InkController();
         page.GetSelectableElements = () => GetSelectionElements(page);
         _pages.Insert(index, page);
-        _papers.Add(page, paper with { Name = NextPageName() });
+        _papers.Add(page, paper with { Name = NextPageName(), Slide = null });
         _images.Insert(index, new List<BoardImageAsset>());
         _media.Insert(index, new List<BoardMediaAsset>());
         PageStructureVersion++;
@@ -973,6 +1002,12 @@ public sealed partial class BoardService
         [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
         public int InkLayerCount { get; set; }
         public float[] Viewport { get; set; }
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public string SlideId { get; set; }
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public float[] SlideSize { get; set; }
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public string AndroidEnbId { get; set; }
         public string Name { get; set; }
         public float[] ViewTransform { get; set; }
         public string Background { get; set; }

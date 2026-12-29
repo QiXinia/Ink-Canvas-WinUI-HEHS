@@ -54,7 +54,7 @@ public static class BoardPreview
     {
         var page = board.GetPageInfo(index);
         var bounds = ContentBounds(page);
-        var area = bounds.IsEmpty ? new Rect(0, 0, 1920, 1080) : bounds.Inflate(32);
+        var area = page.Slide?.IncludeContent(bounds) ?? (bounds.IsEmpty ? new Rect(0, 0, 1920, 1080) : bounds.Inflate(32));
         return RenderPageAsync(board, page, area, 768, 432, true, token);
     }
 
@@ -70,9 +70,10 @@ public static class BoardPreview
         return (await RenderPageAsync(board, page, area, width, height, false, token), area);
     }
 
-    internal static Rect DocumentPageBounds(BoardPageInfo page, float[] viewport)
+    public static Rect DocumentPageBounds(BoardPageInfo page, float[] viewport)
     {
         var bounds = ContentBounds(page);
+        if (page.Slide is { } slide) return slide.IncludeContent(bounds);
         float width = viewport is [> 0, > 0] && viewport.All(float.IsFinite) ? viewport[0] : 1920;
         float height = viewport is [> 0, > 0] && viewport.All(float.IsFinite) ? viewport[1] : 1080;
         var area = new Rect(0, 0, width, height);

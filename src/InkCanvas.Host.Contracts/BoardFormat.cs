@@ -14,7 +14,20 @@ public sealed record BoardFileType(string Label, string Extension, string Compan
 }
 
 public sealed record BoardFormatPage(Guid Id, Matrix3x2 View, BoardBackground Background, int LayerCount,
-    IReadOnlyList<InkStroke> Strokes, IReadOnlyList<BoardImageAsset> Images);
+    IReadOnlyList<InkStroke> Strokes, IReadOnlyList<BoardImageAsset> Images)
+{
+    // Kept off the positional constructor for existing format providers.
+    public Vector2 SlideSize { get; init; }
+
+    public BoardInterchangePage ToBoardPage() =>
+        new(Strokes, Images, View, Background, LayerCount, BoardSlide.Create(Id, SlideSize));
+
+    public static BoardFormatPage Capture(BoardPageInfo page) =>
+        new(page.Slide?.Id ?? Guid.NewGuid(), page.Controller.ViewTransform, page.Background,
+            page.Controller.Document.InkLayerCount, page.Controller.Document.Strokes.Select(stroke => stroke.Clone()).ToArray(),
+            page.Images.Select(image => image.Copy(copyData: false)).ToArray())
+        { SlideSize = page.Slide?.Size ?? default };
+}
 
 public interface IBoardFormatExtension
 {

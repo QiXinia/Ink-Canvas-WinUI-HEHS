@@ -14,6 +14,7 @@ public readonly record struct DrawingObject(InkStroke Stroke, ISelectionElement 
         get => Stroke is not null ? Stroke.LayerOrder : Element.LayerOrder;
         set { if (Stroke is not null) Stroke.LayerOrder = value; else Element.LayerOrder = value; }
     }
-    public long SortOrder => LayerOrder ?? (Stroke is not null ? long.MaxValue
+    public long SortOrder => Element is { IsPageBackground: true } ? long.MinValue :
+        LayerOrder ?? (Stroke is not null ? long.MaxValue
         : Element is IImageSelectionElement { ImageData: not null } ? long.MinValue : long.MinValue + 1);
 }

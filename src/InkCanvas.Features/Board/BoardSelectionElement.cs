@@ -23,6 +23,7 @@ public sealed class BoardSelectionElement : IImageSelectionElement
     { _board = board; _page = page ?? board.Current; Media = media; }
 
     public Guid Id => Image?.Id ?? Media.Id;
+    public bool IsPageBackground => Image?.IsPageBackground == true;
     public long? LayerOrder
     {
         get => Image is not null ? Image.LayerOrder : Media.LayerOrder;
@@ -51,7 +52,7 @@ public sealed class BoardSelectionElement : IImageSelectionElement
         get => Image?.Opacity ?? 1;
         set
         {
-            if (Image is null) return;
+            if (Image is null || IsPageBackground) return;
             Image.Opacity = Math.Clamp(value, 0, 1);
             Refresh();
         }
@@ -71,6 +72,7 @@ public sealed class BoardSelectionElement : IImageSelectionElement
 
     public void Restore(object snapshot)
     {
+        if (IsPageBackground) return;
         var state = (Geometry)snapshot;
         if (Image is not null)
         { Image.Left = state.Left; Image.Top = state.Top; Image.Width = state.Width; Image.Height = state.Height; Image.Transform = state.Transform?.ToArray(); Image.Opacity = state.Opacity; }
@@ -80,12 +82,14 @@ public sealed class BoardSelectionElement : IImageSelectionElement
     }
     public void Transform(Matrix3x2 delta)
     {
+        if (IsPageBackground) return;
         if (Image is not null) Image.Transform = BoardElementMath.Append(Image.Transform, delta);
         else Media.Transform = BoardElementMath.Append(Media.Transform, delta);
         Refresh();
     }
     public void TransformFrom(object snapshot, Matrix3x2 delta)
     {
+        if (IsPageBackground) return;
         var state = (Geometry)snapshot;
         var transform = BoardElementMath.Append(state.Transform, delta);
         if (Image is not null) Image.Transform = transform;
@@ -104,6 +108,7 @@ public sealed class BoardSelectionElement : IImageSelectionElement
     }
     public void SetPresent(bool present)
     {
+        if (IsPageBackground) return;
         if (!present && PresenceIndex is var index && index >= 0) _restoreIndex = index;
         if (Image is not null) _board.SetImagePresent(_page, Image, present, _restoreIndex);
         else _board.SetMediaPresent(_page, Media, present, _restoreIndex);

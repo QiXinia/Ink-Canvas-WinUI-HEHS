@@ -51,7 +51,7 @@ public sealed partial class InkController
         Selection.AddRange(Document.Strokes.Where(stroke => InActiveInkLayer(stroke) && !selected.Contains(stroke)
             && (stroke.ShapeSource is null || !selectedGroups.Contains(stroke.ShapeSource.GroupId))));
         if (ActiveInkLayer == 0 && GetSelectableElements is not null)
-            SelectedElements.AddRange(GetSelectableElements().Where(element => element.IsPresent && !elements.Contains(element.Id)));
+            SelectedElements.AddRange(GetSelectableElements().Where(element => element.CanEdit && !elements.Contains(element.Id)));
         ExpandShapeSelection();
         SelectionChanged?.Invoke(); Invalidated?.Invoke();
     }
@@ -103,7 +103,7 @@ public sealed partial class InkController
                     var selectedElements = SelectedElements.Select(element => element.Id).ToHashSet();
                     if (ActiveInkLayer == 0 && GetSelectableElements is not null)
                         foreach (var element in GetSelectableElements())
-                            if (element.IsPresent && !selectedElements.Contains(element.Id) && lasso.IntersectsFrame(element.Frame, _lassoViewAtStart))
+                            if (element.CanEdit && !selectedElements.Contains(element.Id) && lasso.IntersectsFrame(element.Frame, _lassoViewAtStart))
                                 SetGroupSelected(element, true);
                 }
                 else if (_lassoBounds.Width <= 4 && _lassoBounds.Height <= 4 && Matrix3x2.Invert(_lassoViewAtStart, out var inverse))
@@ -150,7 +150,7 @@ public sealed partial class InkController
         var incompleteGroups = new HashSet<string>();
         foreach (var element in GetSelectableElements())
         {
-            if (!element.IsPresent) continue;
+            if (!element.CanEdit) continue;
             var group = (element as IGroupedSelectionElement)?.SelectionGroupId;
             if (!string.IsNullOrEmpty(group) && incompleteGroups.Contains(group)) continue;
             if (region.ContainsFrame(element.Frame)) elements.Add(element);

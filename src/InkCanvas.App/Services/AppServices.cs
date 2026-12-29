@@ -220,13 +220,7 @@ public sealed class AppServices : IDisposable
         }
         var format = BoardFormatFor(path) ?? throw new InvalidOperationException(Loc.T("app.format.pluginRequired"));
         var indices = entireBoard ? Enumerable.Range(0, target.PageCount) : new[] { target.CurrentIndex };
-        var pages = indices.Select(index =>
-        {
-            var page = target.GetPageInfo(index);
-            return new BoardFormatPage(Guid.NewGuid(), page.Controller.ViewTransform, page.Background,
-                page.Controller.Document.InkLayerCount, page.Controller.Document.Strokes.Select(stroke => stroke.Clone()).ToArray(),
-                page.Images.Select(image => image.Copy(copyData: false)).ToArray());
-        }).ToArray();
+        var pages = indices.Select(index => BoardFormatPage.Capture(target.GetPageInfo(index))).ToArray();
         await format.WriteAsync(path, pages);
     }
 
@@ -235,7 +229,7 @@ public sealed class AppServices : IDisposable
         if (BoardFormatFor(path) is { } format)
         {
             var pages = await format.ReadAsync(path);
-            return target.PrepareInterchangePages(pages.Select(InterchangePage).ToArray(), entireBoard);
+            return target.PrepareInterchangeBoard(pages.Select(page => page.ToBoardPage()).ToArray(), entireBoard);
         }
         if (BoardFileType.Native.Matches(path))
         {
@@ -274,7 +268,7 @@ public sealed class AppServices : IDisposable
             var preview = new BoardService();
             try
             {
-                preview.PrepareInterchangePages(new[] { InterchangePage(pages[index]) }, entireBoard: false)();
+                preview.PrepareInterchangeBoard(new[] { pages[index].ToBoardPage() }, entireBoard: false)();
                 return (pages.Count, await BoardPreview.RenderAsync(preview, token: token).ConfigureAwait(false));
             }
             finally { foreach (var page in preview.Pages) page.Dispose(); }
@@ -289,9 +283,6 @@ public sealed class AppServices : IDisposable
 
     private IBoardFormatExtension BoardFormatFor(string path) => BoardFormatExtensions()
         .FirstOrDefault(format => Path.GetExtension(path).Equals(format.Extension, StringComparison.OrdinalIgnoreCase));
-
-    private static (IReadOnlyList<InkStroke>, IReadOnlyList<BoardImageAsset>, System.Numerics.Matrix3x2, BoardBackground, int)
-        InterchangePage(BoardFormatPage page) => (page.Strokes, page.Images, page.View, page.Background, page.LayerCount);
 
     public ExtensionPreferencesStore ExtensionStore { get; }
     public ExtensionPreferences ExtensionPreferences { get; }
