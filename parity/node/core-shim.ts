@@ -64,7 +64,7 @@ export { SseParser } from '../../harmony/core/src/main/ets/assistant/SseParser';
 export { PdfPageGeometry } from '../../harmony/core/src/main/ets/pdf/PdfLayout';
 export { PdfPagePlan } from '../../harmony/core/src/main/ets/pdf/PdfPagePlan';
 export { pdfHighlight, pdfSearchIndex } from '../../harmony/core/src/main/ets/pdf/PdfNavigation';
-export { decodePdfInkSummary, encodePdfInk } from '../../harmony/core/src/main/ets/pdf/PdfInkCodec';
+export { decodePdfInkSummary, encodePdfInk, encodePdfInkCooperatively } from '../../harmony/core/src/main/ets/pdf/PdfInkCodec';
 export { SmartScriptMode, smartScriptOptions, isHandwritingStroke, isRawSmartScriptInk, refineSmartScriptOnline,
   refineSmartScriptStrokes, adjustSmartScriptSpacing } from '../../harmony/core/src/main/ets/ink/SmartScriptEngine.ts';
 export { SMART_SCRIPT_ONLINE_STROKE_POINTS, refineStableSmartScriptBatch, calculateSmartScriptBatch,

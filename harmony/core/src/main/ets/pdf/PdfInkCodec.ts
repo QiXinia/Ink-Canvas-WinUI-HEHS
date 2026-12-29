@@ -233,7 +233,7 @@ export interface PdfInkSummary {
 }
 
 /** 编码为未压缩字节流（zlib 外壳由宿主套上：C# ZLibStream / node:zlib / @ohos.zlib）。 */
-export function encodePdfInk(strokes: InkStroke[]): Uint8Array {
+function startPdfInk(strokes: InkStroke[]): Writer {
   if (strokes === null || strokes.length > 100000) {
     throw new RangeError('Invalid PDF ink count.');
   }
@@ -248,57 +248,82 @@ export function encodePdfInk(strokes: InkStroke[]): Uint8Array {
     throw new RangeError('Invalid PDF ink count.');
   }
   const writer = new Writer();
-  const sourceBytes = { value: 0 };
   writer.int32(MAGIC);
   writer.int32(strokes.length);
+  return writer;
+}
+
+function writeStrokeHeader(writer: Writer, stroke: InkStroke, sourceBytes: { value: number }): void {
+  const a = stroke.Attributes;
+  encodeId(writer, stroke.FileId ?? stroke.Id);
+  writer.byte(stroke.LayerOrder !== null ? 1 : 0);
+  if (stroke.LayerOrder !== null) writer.int64(stroke.LayerOrder);
+  writer.byte(stroke.IsRecognizedShape ? 1 : 0);
+  writer.int32(a.Color.packedArgb() | 0);
+  writer.float(a.BaseWidth);
+  writer.byte(a.IsHighlighter ? 1 : 0);
+  writer.byte(a.HighlighterAlpha);
+  writer.int32(a.TaperKind);
+  writer.int32(a.Nib);
+  writer.float(a.NibRotation);
+  const wash = stroke.InkWash as Record<string, number> | null;
+  writer.float(wash?.['Dryness'] ?? 0.42);
+  writer.float(wash?.['Angle'] ?? 44);
+  writer.float(wash?.['Flatness'] ?? 0.44);
+  writer.int32(stroke.InkWashSeed);
+  const frame = stroke.exportObjectFrame();
+  writer.byte(frame !== null ? 1 : 0);
+  if (frame !== null) {
+    for (let i = 0; i < frame.length; i++) writer.float(frame[i]);
+  }
+  writer.byte(stroke.ShapeSource !== null ? 1 : 0);
+  if (stroke.ShapeSource !== null) {
+    writer.bytes(guidBytes(stroke.ShapeSource.GroupId));
+    writer.text(stroke.ShapeSource.Provider, 128, sourceBytes);
+    writer.text(stroke.ShapeSource.Definition, 16384, sourceBytes);
+  }
+  writer.int32(stroke.Count);
+}
+
+function writePoint(writer: Writer, p: InkPoint): void {
+  writer.float(p.X);
+  writer.float(p.Y);
+  writer.float(p.Pressure);
+  writer.float(p.Width);
+  writer.float(p.TimeMs);
+  writer.byte(p.HasPressure ? 1 : 0);
+  writer.float(p.TiltX);
+  writer.float(p.TiltY);
+}
+
+export function encodePdfInk(strokes: InkStroke[]): Uint8Array {
+  const writer = startPdfInk(strokes);
+  const sourceBytes = { value: 0 };
   for (let i = 0; i < strokes.length; i++) {
     const stroke = strokes[i];
-    const a = stroke.Attributes;
-    encodeId(writer, stroke.FileId ?? stroke.Id);
-    writer.byte(stroke.LayerOrder !== null ? 1 : 0);
-    if (stroke.LayerOrder !== null) {
-      writer.int64(stroke.LayerOrder);
-    }
-    writer.byte(stroke.IsRecognizedShape ? 1 : 0);
-    writer.int32(a.Color.packedArgb() | 0);
-    writer.float(a.BaseWidth);
-    writer.byte(a.IsHighlighter ? 1 : 0);
-    writer.byte(a.HighlighterAlpha);
-    writer.int32(a.TaperKind);
-    writer.int32(a.Nib);
-    writer.float(a.NibRotation);
-    const wash = stroke.InkWash as Record<string, number> | null;
-    writer.float(wash?.['Dryness'] ?? 0.42);
-    writer.float(wash?.['Angle'] ?? 44);
-    writer.float(wash?.['Flatness'] ?? 0.44);
-    writer.int32(stroke.InkWashSeed);
-    const frame = stroke.exportObjectFrame();
-    writer.byte(frame !== null ? 1 : 0);
-    if (frame !== null) {
-      for (let j = 0; j < frame.length; j++) {
-        writer.float(frame[j]);
-      }
-    }
-    writer.byte(stroke.ShapeSource !== null ? 1 : 0);
-    if (stroke.ShapeSource !== null) {
-      writer.bytes(guidBytes(stroke.ShapeSource.GroupId));
-      writer.text(stroke.ShapeSource.Provider, 128, sourceBytes);
-      writer.text(stroke.ShapeSource.Definition, 16384, sourceBytes);
-    }
-    writer.int32(stroke.Count);
-    for (let j = 0; j < stroke.Count; j++) {
-      const p = stroke.Points[j];
-      writer.float(p.X);
-      writer.float(p.Y);
-      writer.float(p.Pressure);
-      writer.float(p.Width);
-      writer.float(p.TimeMs);
-      writer.byte(p.HasPressure ? 1 : 0);
-      writer.float(p.TiltX);
-      writer.float(p.TiltY);
-    }
+    writeStrokeHeader(writer, stroke, sourceBytes);
+    for (let j = 0; j < stroke.Count; j++) writePoint(writer, stroke.Points[j]);
   }
   return writer.toBytes();
+}
+
+export async function encodePdfInkCooperatively(strokes: InkStroke[], active: () => boolean): Promise<Uint8Array | null> {
+  if (!active()) return null;
+  const writer = startPdfInk(strokes);
+  const sourceBytes = { value: 0 };
+  let work = 0;
+  for (const stroke of strokes) {
+    writeStrokeHeader(writer, stroke, sourceBytes);
+    work += 8;
+    for (let j = 0; j < stroke.Count; j++) {
+      writePoint(writer, stroke.Points[j]);
+      if (++work < 2048) continue;
+      work = 0;
+      await new Promise<void>(resolve => setTimeout(resolve, 0));
+      if (!active()) return null;
+    }
+  }
+  return active() ? writer.toBytes() : null;
 }
 
 export function decodePdfInkSummary(data: Uint8Array): PdfInkSummary[] {

@@ -95,7 +95,7 @@ export { documentPageIndex } from './src/main/ets/document/DocumentPage';
 export { pdfHighlight, pdfSearchIndex } from './src/main/ets/pdf/PdfNavigation';
 export type { PdfOutlineItem, PdfHighlight, PdfSearchHit } from './src/main/ets/pdf/PdfNavigation';
 export { PdfPageGeometry, PdfContinuousLayout, parsePdfPageRange, pdfGeometryProbe, pdfRangeProbe, pdfLayoutProbe } from './src/main/ets/pdf/PdfLayout';
-export { encodePdfInk, decodePdfInkSummary, PDF_INK_MAXIMUM_POINTS } from './src/main/ets/pdf/PdfInkCodec';
+export { encodePdfInk, encodePdfInkCooperatively, decodePdfInkSummary, PDF_INK_MAXIMUM_POINTS } from './src/main/ets/pdf/PdfInkCodec';
 export type { PdfPoint } from './src/main/ets/pdf/PdfLayout';
 export type { PdfInkSummary } from './src/main/ets/pdf/PdfInkCodec';
 export { svgLength, svgResolveSize } from './src/main/ets/imaging/SvgSize';

@@ -8,13 +8,16 @@ import { BoardBackground, boardPageDrawItems, boardPageRaster, editableBoardPdfL
 import type { BoardAsset, BoardNativeText, BoardPage, BoardPageDrawItem, BoardPageRaster } from '@inkcanvas/features';
 import { sceneCommandForStroke } from '@inkcanvas/ink';
 import { CanvasInkRenderer } from '@inkcanvas/platform';
-import { boardPdfInkTransform, boardPdfPageSize, buildPdfStamp, OfficePdfWriter, readCoursewareJpeg } from './OfficePdf';
+import { boardPdfInkTransform, boardPdfPageSize, buildPdfInkSnapshotCooperatively, buildPdfStamp, OfficePdfWriter, readCoursewareJpeg } from './OfficePdf';
 import type { PdfStamp } from './OfficePdf';
 import { transformPdfInk } from './PdfEditableInk';
 import { compressPdfStream } from './PdfCompression';
+import { prepareBoardPdfInk } from './BoardPdfStampTask';
 
 const MAX_DOCUMENT_OUTPUT = 96 * 1024 * 1024;
 const RASTER_EDGE = 2048;
+const PDF_TASK_STROKES = 128;
+const PDF_TASK_POINTS = 2048;
 const base64 = new util.Base64Helper();
 
 export interface BoardVisualPage {
@@ -188,21 +191,31 @@ export async function writeBoardDocumentPdf(path: string, pages: BoardVisualPage
       const items = boardPageDrawItems(page.page);
       const layers = editableBoardPdfLayers(items, plan);
       let stamp: PdfStamp | undefined;
+      let compressed = false;
       if (layers.Strokes.length > 0) {
         const transform = boardPdfInkTransform(plan.Bounds, paper);
         // A PDF imposes a one-point minimum extent. At extreme aspect ratios the
         // raster and stamp would have different stroke widths, so keep those marks together.
         if (Math.abs(transform.M11 - transform.M22) <= Math.max(transform.M11, transform.M22) * 1e-6) {
           try {
-            stamp = buildPdfStamp(layers.Strokes.map(stroke => transformPdfInk(stroke, transform)), paper, smooth);
+            const points = layers.Strokes.reduce((count, stroke) => count + stroke.Count, 0);
+            if (layers.Strokes.length >= PDF_TASK_STROKES || points >= PDF_TASK_POINTS) {
+              const snapshot = await buildPdfInkSnapshotCooperatively(layers.Strokes, active);
+              if (snapshot === null) return false;
+              stamp = await prepareBoardPdfInk(snapshot, plan.Bounds, paper, smooth, active);
+              compressed = stamp !== undefined;
+            } else {
+              stamp = buildPdfStamp(layers.Strokes.map(stroke => transformPdfInk(stroke, transform)), paper, smooth);
+            }
           } catch { /* An oversized or unsupported stamp falls back to the full visual page. */ }
         }
         if (stamp === undefined) flattened = true;
       }
+      if (!active()) return false;
       if (layers.Flattened) flattened = true;
       const data = await renderPage(page, plan, stamp === undefined ? items : layers.Raster, smooth, true, active);
       if (data === null || !active()) return false;
-      await writer.addBoardPage(readCoursewareJpeg(data), paper, stamp);
+      await writer.addBoardPage(readCoursewareJpeg(data), paper, stamp, compressed);
       await new Promise<void>((resolve) => setTimeout(resolve, 0));
     }
     if (!active()) return false;

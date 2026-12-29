@@ -1,6 +1,6 @@
 // Word and slide exports use the same page dimensions and editable Stamp as Android's
 // RasterPdfWriter. The platform supplies zlib and a file sink. No PDF Kit is needed to export.
-import { InkStroke, Matrix3x2, WASH_OPACITY, encodePdfInk } from '@inkcanvas/core';
+import { InkStroke, Matrix3x2, WASH_OPACITY, encodePdfInk, encodePdfInkCooperatively } from '@inkcanvas/core';
 import { sceneCommandForStroke } from '@inkcanvas/ink';
 import { transformPdfInk } from './PdfEditableInk';
 
@@ -116,17 +116,21 @@ function contourState(strokes: InkStroke[]): Uint8Array {
 }
 
 class StampAppearance {
-  private parts: string[] = [];
+  private parts: Uint8Array[] = [];
   private buffer: string = '';
   private length: number = 0;
+  private cancelled: () => boolean;
   alphas: Set<number> = new Set<number>();
+
+  constructor(cancelled: () => boolean) { this.cancelled = cancelled; }
 
   private emit(s: string): void {
     this.length += s.length;
     if (this.length > 32 * 1024 * 1024) throw new Error('PDF appearance too large');
     this.buffer += s;
     if (this.buffer.length >= 16384) {
-      this.parts.push(this.buffer);
+      if (this.cancelled()) throw new Error('PDF appearance cancelled');
+      this.parts.push(ascii(this.buffer));
       this.buffer = '';
     }
   }
@@ -150,6 +154,7 @@ class StampAppearance {
   render(strokes: InkStroke[], paper: PdfPageSize, smooth: boolean): Uint8Array {
     this.emit('q 0.75 0 0 -0.75 0 ' + paper.height + ' cm\n');
     for (const stroke of strokes) {
+      if (this.cancelled()) throw new Error('PDF appearance cancelled');
       const command = sceneCommandForStroke(stroke, smooth);
       const color = command.Color;
       const alpha = color >>> 24;
@@ -176,8 +181,13 @@ class StampAppearance {
       }
     }
     this.emit('Q\n');
-    this.parts.push(this.buffer);
-    const result = ascii(this.parts.join(''));
+    const result = new Uint8Array(this.length);
+    let at = 0;
+    for (const chunk of this.parts) {
+      result.set(chunk, at);
+      at += chunk.length;
+    }
+    result.set(ascii(this.buffer), at);
     this.parts = [];
     this.buffer = '';
     return result;
@@ -193,17 +203,39 @@ export interface PdfStamp {
   alphas: number[];
 }
 
-export function buildPdfStamp(strokes: InkStroke[], paper: PdfPageSize, smooth: boolean): PdfStamp {
-  const data = encodePdfInk(strokes);
+export interface PdfInkSnapshot {
+  data: Uint8Array;
+  layers: Uint8Array;
+  contours: Uint8Array;
+}
+
+function pdfInkLayers(strokes: InkStroke[]): Uint8Array {
   const layers = new Uint8Array(strokes.length);
   for (let i = 0; i < strokes.length; i++) {
     const layer = strokes[i].InkLayerIndex;
     if (!Number.isInteger(layer) || layer < 0 || layer >= 64) throw new Error('Invalid ink layer');
     layers[i] = layer;
   }
-  const drawing = new StampAppearance();
+  return layers;
+}
+
+export function buildPdfInkSnapshot(strokes: InkStroke[]): PdfInkSnapshot {
+  return { data: encodePdfInk(strokes), layers: pdfInkLayers(strokes), contours: contourState(strokes) };
+}
+
+export async function buildPdfInkSnapshotCooperatively(strokes: InkStroke[], active: () => boolean): Promise<PdfInkSnapshot | null> {
+  const data = await encodePdfInkCooperatively(strokes, active);
+  if (data === null || !active()) return null;
+  return { data: data, layers: pdfInkLayers(strokes), contours: contourState(strokes) };
+}
+
+export function buildPdfStamp(strokes: InkStroke[], paper: PdfPageSize, smooth: boolean,
+  cancelled: () => boolean = () => false): PdfStamp {
+  if (cancelled()) throw new Error('PDF appearance cancelled');
+  const snapshot = buildPdfInkSnapshot(strokes);
+  const drawing = new StampAppearance(cancelled);
   const appearance = drawing.render(strokes, paper, smooth);
-  return { data, layers, contours: contourState(strokes), appearance, alphas: Array.from(drawing.alphas) };
+  return { data: snapshot.data, layers: snapshot.layers, contours: snapshot.contours, appearance, alphas: Array.from(drawing.alphas) };
 }
 
 export class OfficePdfWriter {
@@ -241,13 +273,13 @@ export class OfficePdfWriter {
     this.imagePage(image, paper, rotation, annotation);
   }
 
-  async addBoardPage(image: CoursewareJpeg, paper: PdfPageSize, ink?: PdfStamp): Promise<void> {
+  async addBoardPage(image: CoursewareJpeg, paper: PdfPageSize, ink?: PdfStamp, compressed: boolean = false): Promise<void> {
     this.checkImage(image);
     if (!(paper.width >= 1 && paper.width <= 14400 && paper.height >= 1 && paper.height <= 14400)) {
       throw new Error('Invalid PDF page dimensions');
     }
     const size = paper.width + ' ' + paper.height;
-    const annotation = ink === undefined ? '' : '/Annots [' + await this.writeStamp(ink, size) + ' 0 R] ';
+    const annotation = ink === undefined ? '' : '/Annots [' + await this.writeStamp(ink, size, compressed) + ' 0 R] ';
     this.imagePage(image, paper, 0, annotation);
   }
 
@@ -267,22 +299,22 @@ export class OfficePdfWriter {
     this.index++;
   }
 
-  private async writeStamp(stamp: PdfStamp, size: string): Promise<number> {
-    const data = await this.flate(stamp.data);
+  private async writeStamp(stamp: PdfStamp, size: string, compressed: boolean = false): Promise<number> {
+    const data = await this.stampStream(stamp.data, '', compressed);
     const layers = stamp.layers;
     let metadata = '/InkCanvasVersion 1 /InkCanvasData ' + data + ' 0 R ';
     if (layers.some((n: number): boolean => n !== 0)) {
       metadata += '/InkCanvasLayers ' + this.stream(this.reserve(), layers, '') + ' 0 R ';
     }
     const rings = stamp.contours;
-    if (rings.length) metadata += '/InkCanvasContours ' + await this.flate(rings) + ' 0 R ';
+    if (rings.length) metadata += '/InkCanvasContours ' + await this.stampStream(rings, '', compressed) + ' 0 R ';
     const states: string[] = [];
     stamp.alphas.forEach((alpha: number): void => {
       const opacity = numberText(alpha / 255);
       states.push('/GS' + alpha + ' << /Type /ExtGState /ca ' + opacity + ' /CA ' + opacity + ' >>');
     });
-    const form = await this.flate(stamp.appearance, '/Type /XObject /Subtype /Form /FormType 1 /BBox [0 0 ' + size +
-      '] /Resources << /ExtGState << ' + states.join(' ') + ' >> >>');
+    const form = await this.stampStream(stamp.appearance, '/Type /XObject /Subtype /Form /FormType 1 /BBox [0 0 ' + size +
+      '] /Resources << /ExtGState << ' + states.join(' ') + ' >> >>', compressed);
     const id = this.reserve();
     this.object(id, '<< /Type /Annot /Subtype /Stamp /F 4 /Rect [0 0 ' + size + '] ' +
       '/Contents (Ink Canvas editable ink) /NM (InkCanvas-' + this.index + ') ' + metadata +
@@ -293,6 +325,10 @@ export class OfficePdfWriter {
   private reserve(): number {
     this.offsets.push(0);
     return this.offsets.length - 1;
+  }
+
+  private async stampStream(data: Uint8Array, attributes: string, compressed: boolean): Promise<number> {
+    return compressed ? this.stream(this.reserve(), data, attributes + ' /Filter /FlateDecode') : this.flate(data, attributes);
   }
 
   private async flate(data: Uint8Array, attributes: string = ''): Promise<number> {

@@ -146,6 +146,7 @@ const featuresCapture = new URL('../harmony/features/src/main/ets/board/BoardCap
 const featuresBoard = new URL('../harmony/features/src/main/ets/board/BoardDocument.ts', import.meta.url).href;
 const formulaModule = new URL('../harmony/core/src/main/ets/assistant/FormulaLayout.ts', import.meta.url).href;
 const coreShim = new URL('./node/core-shim.ts', import.meta.url).href;
+const arktsShim = new URL('./node/arkts-shim.mjs', import.meta.url).href;
 
 class TestCanvas {
   constructor(width, height, unit) {
@@ -172,13 +173,27 @@ test('Harmony native export entry points render distinct pages, preserve media b
   const formula = await loadAdapter(new URL('../harmony/controls/src/main/ets/FormulaPainter.ets', import.meta.url), {
     '@inkcanvas/core': `export { FormulaMarkKind } from '${formulaModule}';`
   });
-  const state = { canvases: [], parts: [], packed: [], events: [], deflateSync, ...renderer, ...formula };
+  const state = { canvases: [], parts: [], packed: [], events: [], deflateSync, tasks: 0, cancelled: 0, ...renderer, ...formula };
   globalThis.OffscreenCanvas = TestCanvas;
   globalThis.HarmonyBoardRaster = state;
   try {
     const { renderBoardPagePng, writeBoardDocumentPdf } = await loadAdapter(
       new URL('../harmony/entry/src/main/ets/pages/BoardVisualExport.ets', import.meta.url), {
         '@kit.ArkUI': 'export const LengthMetricsUnit = { PX: "px" };',
+        '@kit.ArkTS': `export { util } from '${arktsShim}';
+          const s = globalThis.HarmonyBoardRaster;
+          class Task { constructor(fn, ...args) { this.fn=fn; this.args=args; }
+            static isCanceled() { return s.running?.cancelled === true; }
+            setTransferList(buffers) { this.buffers=buffers; } }
+          export const taskpool = { Task, Priority: { MEDIUM: 0 },
+            cancel(task) { task.cancelled=true; s.cancelled++; }, async execute(task) {
+              const args=structuredClone(task.args,{transfer:task.buffers});
+              s.tasks++; s.running=task;
+              try {
+                if (s.delay) await new Promise(resolve=>setTimeout(resolve,65));
+                return await task.fn(...args);
+              } finally { s.running=null; }
+            } };`,
         '@kit.ImageKit': `const s = globalThis.HarmonyBoardRaster;
           export const image = {
             createImageSource: bytes => ({ getImageInfo: async () => ({ size: { width: 2, height: 2 } }),
@@ -260,6 +275,27 @@ test('Harmony native export entry points render distinct pages, preserve media b
     const before = state.packed.length;
     assert.equal(await writeBoardDocumentPdf('abandoned.pdf', pages, false, () => false), false);
     assert.equal(state.packed.length, before);
+    assert.equal(state.events.at(-1), 'close');
+
+    const large = pages[2];
+    for (let i = 0; i < 130; i++) {
+      large.page.Document.add(stroke(3, 20 + i, 20, 24 + i, 25));
+    }
+    state.parts.length = 0;
+    assert.ok(await writeBoardDocumentPdf('large.pdf', [large], false, () => true));
+    assert.equal(state.tasks, 1);
+    assert.match(Buffer.concat(state.parts).toString('latin1'), /\/InkCanvasData \d+ 0 R/);
+    assert.equal(state.canvases.at(-1).calls.some(([op]) => op === 'fill'), false);
+    state.parts.length = 0;
+    state.delay = true;
+    let allowed = true;
+    const packing = writeBoardDocumentPdf('cancel-large.pdf', [large], false, () => allowed);
+    await new Promise(resolve => setImmediate(resolve));
+    allowed = false;
+    assert.equal(await packing, false);
+    assert.equal(state.tasks, 2);
+    assert.equal(state.cancelled, 1);
+    assert.doesNotMatch(Buffer.concat(state.parts).toString('latin1'), /\/Type \/Page \/Parent/);
     assert.equal(state.events.at(-1), 'close');
   } finally {
     globalThis.OffscreenCanvas = previousCanvas;
