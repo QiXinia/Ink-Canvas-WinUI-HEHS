@@ -1,0 +1,80 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "case": "background-and-ink",
+      "paint": [
+        ["background", 0, 0, 320, 220],
+        ["ink", 20, 30, 200, 38],
+        ["ink", -14, -4, 64, 20]
+      ],
+      "merged": []
+    },
+    {
+      "case": "crossing-picture",
+      "paint": [
+        ["ink", 10, 30, 160, 40],
+        ["object", 90, 10, 140, 100],
+        ["ink", 12, 30, 158, 40]
+      ],
+      "merged": [0]
+    },
+    {
+      "case": "uncovered-low-ink",
+      "paint": [
+        ["ink", 10, 20, 55, 32],
+        ["ink", 240, 10, 280, 40],
+        ["object", 60, 10, 205, 40]
+      ],
+      "merged": []
+    },
+    {
+      "case": "overlap-chain",
+      "paint": [
+        ["ink", 0, 40, 45, 55],
+        ["ink", 40, 50, 85, 65],
+        ["ink", 80, 60, 135, 75],
+        ["object", 128, 20, 170, 90],
+        ["ink", 40, 50, 85, 65]
+      ],
+      "merged": [0, 1, 2]
+    },
+    {
+      "case": "shifted-negative-page",
+      "paint": [
+        ["ink", -140, -25, -64, -12],
+        ["object", -70, -100, -48, 0],
+        ["ink", -155, 2, -130, 11],
+        ["object", -15, -15, 80, 80]
+      ],
+      "merged": [0]
+    },
+    {
+      "case": "picture-between-strokes",
+      "paint": [
+        ["ink", 5, 8, 115, 35],
+        ["object", 80, 0, 130, 48],
+        ["ink", 20, 30, 36, 63],
+        ["ink", 38, 48, 74, 65],
+        ["object", 24, 58, 35, 80]
+      ],
+      "merged": [0, 2]
+    },
+    {
+      "case": "touching-bounds",
+      "paint": [
+        ["ink", 0, 0, 60, 50],
+        ["object", 60, 40, 95, 70]
+      ],
+      "merged": [0]
+    },
+    {
+      "case": "no-objects",
+      "paint": [
+        ["ink", 6, 2, 11, 9],
+        ["ink", 8, 8, 20, 15]
+      ],
+      "merged": []
+    }
+  ]
+}
