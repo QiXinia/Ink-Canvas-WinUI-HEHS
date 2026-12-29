@@ -207,7 +207,7 @@ class VisualizerTest {
             val safe = Rect(panel.paddingLeft, panel.paddingTop, w - panel.paddingRight, h - panel.paddingBottom)
             assertTrue(safe.contains(viewport(stage)))
             assertTrue(safe.contains(viewport(requireNotNull(button(panel, name(Contract.BACK))))))
-            if (w >= 320 && h >= 325) {
+            if (w >= 320) {
                 for (key in pack.frozen) {
                     val kind = VisualizerAction.fromControl(key)
                     val bounds = viewport(requireNotNull(button(panel, name(kind.label))))

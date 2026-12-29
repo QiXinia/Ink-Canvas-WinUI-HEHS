@@ -87,13 +87,13 @@ class LiveScanActivity : Activity(), SurfaceHolder.Callback, DisplayManager.Disp
                 onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) { leave() }
             }
             visualizer = stage
-            safeRegion = WorkspaceInsetsController(this, stage)
-            setContentView(stage)
-            configureVisualizerWindow()
         } else {
             view = LiveView(this, pending.labels, presentation = pending.preview != null, onAction = ::action)
-            setContentView(view)
         }
+        val content = visualizer ?: view
+        safeRegion = WorkspaceInsetsController(this, content)
+        setContentView(content)
+        configureCameraWindow()
         preview.holder.addCallback(this)
         if (cameraSelected && !granted()) {
             if (savedInstanceState == null) requestCamera()
@@ -112,7 +112,7 @@ class LiveScanActivity : Activity(), SurfaceHolder.Callback, DisplayManager.Disp
     }
 
     @Suppress("DEPRECATION")
-    private fun configureVisualizerWindow() {
+    private fun configureCameraWindow() {
         if (Build.VERSION.SDK_INT >= 30) {
             val light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
             window.insetsController?.setSystemBarsAppearance(0, light)

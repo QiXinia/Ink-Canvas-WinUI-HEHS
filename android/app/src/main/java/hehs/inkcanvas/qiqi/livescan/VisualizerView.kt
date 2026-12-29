@@ -125,6 +125,7 @@ internal class VisualizerView(
     private var sideways: Boolean? = null
     private var columns = 0
     private var railWidth = 0
+    private var shortRail = false
     private var nativeSize: FrameSize? = null
     private var cameraRotation = 0
     private var manualRotation = 0
@@ -244,7 +245,9 @@ internal class VisualizerView(
             else -> dp(160)
         }
         val sideWidth = innerWidth + rail.paddingLeft + rail.paddingRight
-        if (sideways != landscape || columns != count || railWidth != innerWidth) {
+        val compact = landscape && height < dp(276)
+        if (sideways != landscape || columns != count || railWidth != innerWidth || shortRail != compact) {
+            shortRail = compact
             sideways = landscape
             columns = count
             railWidth = innerWidth
@@ -301,8 +304,9 @@ internal class VisualizerView(
                 repeat(count) {
                     val kind = items[offset++]
                     line.addView(controls.getValue(kind), LayoutParams(
-                        (cell - 2 * dp(2)).coerceAtLeast(dp(44)), dp(62)).apply {
-                        setMargins(dp(2), dp(2), dp(2), dp(2))
+                        (cell - 2 * dp(2)).coerceAtLeast(dp(44)), dp(if (shortRail) 54 else 62)).apply {
+                        val gap = dp(if (shortRail) 1 else 2)
+                        setMargins(dp(2), gap, dp(2), gap)
                     })
                 }
                 rail.addView(line, MATCH_PARENT, WRAP_CONTENT)

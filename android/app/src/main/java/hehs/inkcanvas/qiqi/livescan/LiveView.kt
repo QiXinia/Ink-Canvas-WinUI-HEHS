@@ -8,7 +8,6 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
-import android.os.Build
 import android.os.SystemClock
 import android.text.TextUtils
 import android.view.Gravity
@@ -16,7 +15,6 @@ import android.view.SurfaceView
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
-import android.view.WindowInsets
 import android.widget.FrameLayout
 import android.widget.GridLayout
 import android.widget.LinearLayout
@@ -111,21 +109,6 @@ internal class LiveView(
         if (!presentation) panel.addView(buttons.getValue(Action.SHUTTER), context.dp(76), context.dp(76))
         addView(panel)
         state(null, false, false, 0, 1f)
-        respectInsets()
-    }
-
-    @Suppress("DEPRECATION")
-    private fun respectInsets() {
-        setOnApplyWindowInsetsListener { _, insets ->
-            if (Build.VERSION.SDK_INT >= 30) {
-                val area = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
-                setPadding(area.left, area.top, area.right, area.bottom)
-            } else {
-                setPadding(insets.systemWindowInsetLeft, insets.systemWindowInsetTop,
-                    insets.systemWindowInsetRight, insets.systemWindowInsetBottom)
-            }
-            insets
-        }
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {

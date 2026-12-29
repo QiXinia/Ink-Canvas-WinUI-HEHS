@@ -41,6 +41,14 @@ internal fun WindowInsets.workspaceGestureEdges(): SafeEdges {
     return SafeEdges(gestures.left, gestures.top, gestures.right, gestures.bottom)
 }
 
+/** Legacy windows can report an empty inset dispatch even while the status bar covers the view.
+ * Both rectangles use screen coordinates. Ignore the bottom edge because it can include a keyboard. */
+internal fun legacyVisibleEdges(pane: Rect, frame: Rect): SafeEdges {
+    if (pane.isEmpty || frame.isEmpty || !Rect.intersects(pane, frame)) return SafeEdges()
+    return SafeEdges((frame.left - pane.left).coerceAtLeast(0), (frame.top - pane.top).coerceAtLeast(0),
+        (pane.right - frame.right).coerceAtLeast(0))
+}
+
 /** A flat crease leaves the full work area usable. An occluding or separating hinge does not. */
 internal data class WorkspaceFold(val bounds: Rect, val vertical: Boolean)
 
@@ -87,21 +95,28 @@ internal fun Window.drawBehindSystemBars(cutouts: Boolean = true) {
 
 @Suppress("DEPRECATION")
 internal fun WindowInsets.workspaceEdges(): SafeEdges {
-    val bars = if (Build.VERSION.SDK_INT >= 30) {
+    var bars = if (Build.VERSION.SDK_INT >= 30) {
         val insets = getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()
             or WindowInsets.Type.mandatorySystemGestures())
         SafeEdges(insets.left, insets.top, insets.right, insets.bottom)
     } else {
-        var legacy = SafeEdges(stableInsetLeft, stableInsetTop, stableInsetRight, stableInsetBottom)
-        if (Build.VERSION.SDK_INT >= 28) displayCutout?.let { cutout ->
-            legacy = legacy.union(SafeEdges(cutout.safeInsetLeft, cutout.safeInsetTop,
-                cutout.safeInsetRight, cutout.safeInsetBottom))
-        }
+        // Some Android 10 decor views consume stable insets before dispatching to content.
+        // The bottom system inset can contain the IME and must not resize the drawing surface.
+        var legacy = SafeEdges(maxOf(stableInsetLeft, systemWindowInsetLeft), maxOf(stableInsetTop, systemWindowInsetTop),
+            maxOf(stableInsetRight, systemWindowInsetRight), stableInsetBottom)
         if (Build.VERSION.SDK_INT >= 29) {
             val mandatory = mandatorySystemGestureInsets
             legacy = legacy.union(SafeEdges(mandatory.left, mandatory.top, mandatory.right, mandatory.bottom))
         }
         legacy
+    }
+    if (Build.VERSION.SDK_INT >= 28) displayCutout?.let { cutout ->
+        bars = bars.union(SafeEdges(cutout.safeInsetLeft, cutout.safeInsetTop,
+            cutout.safeInsetRight, cutout.safeInsetBottom))
+        if (Build.VERSION.SDK_INT >= 30) {
+            val curved = cutout.waterfallInsets
+            bars = bars.union(SafeEdges(curved.left, curved.top, curved.right, curved.bottom))
+        }
     }
     if (Build.VERSION.SDK_INT < 31) return bars
     fun curve(edge: Int) = getRoundedCorner(edge)?.radius?.let { ceil(it * .293).toInt() } ?: 0
@@ -115,6 +130,9 @@ internal fun WindowInsets.workspaceEdges(): SafeEdges {
 
 internal class WorkspaceInsetsController(private val activity: Activity, private val root: View) {
     private var edges = SafeEdges()
+    private val location = IntArray(2)
+    private val visibleFrame = Rect()
+    private val onScreen = Rect()
     private var folds = emptyList<WorkspaceFold>()
     private var observation: Job? = null
 
@@ -126,7 +144,7 @@ internal class WorkspaceInsetsController(private val activity: Activity, private
             insets
         }
         root.addOnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
-            if (right - left != oldRight - oldLeft || bottom - top != oldBottom - oldTop) fit()
+            if (left != oldLeft || top != oldTop || right != oldRight || bottom != oldBottom) fit()
         }
     }
 
@@ -151,10 +169,36 @@ internal class WorkspaceInsetsController(private val activity: Activity, private
     }
 
     fun fit() {
-        if (root.width <= 0 || root.height <= 0) return
-        val area = workspaceRegion(root.width, root.height, edges, folds, root.layoutDirection == View.LAYOUT_DIRECTION_RTL)
-        if (root.paddingLeft != area.left || root.paddingTop != area.top ||
-            root.paddingRight != root.width - area.right || root.paddingBottom != root.height - area.bottom)
-            root.setPadding(area.left, area.top, root.width - area.right, root.height - area.bottom)
+        // Android may dispatch its only insets before the first measurement. Apply them now
+        // so a static launch screen never waits for a second layout or a touch to move its header.
+        if (root.width <= 0 || root.height <= 0) {
+            if (edges != SafeEdges()) applyPadding(edges)
+            return
+        }
+        // Recover only the part still overlapping this content view. An inset already applied
+        // by the decor or a parent pane must not create a second blank strip.
+        val window = root.rootView
+        val raw = root.rootWindowInsets
+        var safe = if (raw != null && window.width > 0 && window.height > 0) {
+            root.getLocationInWindow(location)
+            val pane = Rect(location[0], location[1], location[0] + root.width, location[1] + root.height)
+            edges.union(toolbarGestureMargins(Rect(0, 0, window.width, window.height), pane, raw.workspaceEdges()))
+        } else edges
+        if (Build.VERSION.SDK_INT < 30) {
+            root.getLocationOnScreen(location)
+            onScreen.set(location[0], location[1], location[0] + root.width, location[1] + root.height)
+            root.getWindowVisibleDisplayFrame(visibleFrame)
+            safe = safe.union(legacyVisibleEdges(onScreen, visibleFrame))
+        }
+        val area = workspaceRegion(root.width, root.height, safe, folds, root.layoutDirection == View.LAYOUT_DIRECTION_RTL)
+        applyPadding(SafeEdges(area.left, area.top, root.width - area.right, root.height - area.bottom))
+    }
+
+    private fun applyPadding(value: SafeEdges) {
+        if (root.paddingLeft == value.left && root.paddingTop == value.top &&
+            root.paddingRight == value.right && root.paddingBottom == value.bottom) return
+        root.setPadding(value.left, value.top, value.right, value.bottom)
+        // A child can already have been placed before its parent's layout change listener fires.
+        if (root.isInLayout) root.post { if (root.isAttachedToWindow) root.requestLayout() }
     }
 }

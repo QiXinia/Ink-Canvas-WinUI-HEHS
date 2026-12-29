@@ -7,10 +7,14 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.graphics.Insets
+import android.graphics.Rect
 import android.net.Uri
+import android.os.Build
 import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowInsets
 import hehs.inkcanvas.qiqi.ExchangeProvider
 import hehs.inkcanvas.qiqi.InkStrings
 import hehs.inkcanvas.qiqi.plugins.NativePluginRuntime
@@ -77,6 +81,38 @@ class VisualizerFlowTest {
         assertTrue(item.isEnabled)
         assertTrue(item.performClick())
         settle()
+    }
+
+    @Suppress("DEPRECATION")
+    @Test fun chooserBackAndStartActionsStayInsideSystemBarsAndCutouts() {
+        val owner = setup()
+        val host = owner.get()
+        try {
+            val group = host.findViewById<ViewGroup>(android.R.id.content)
+            val panel = group.getChildAt(0) as VisualizerView
+            val edges = Insets.of(28, 52, 13, 20)
+            val builder = WindowInsets.Builder()
+            if (Build.VERSION.SDK_INT >= 30) {
+                builder.setInsets(WindowInsets.Type.systemBars(), edges)
+            } else {
+                // The activity decor can consume the stable inset before dispatching the system insets.
+                builder.setStableInsets(Insets.NONE).setSystemWindowInsets(edges)
+                    .setMandatorySystemGestureInsets(Insets.of(0, 0, 0, 20))
+            }
+            panel.dispatchApplyWindowInsets(builder.build())
+            panel.measure(View.MeasureSpec.makeMeasureSpec(390, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(840, View.MeasureSpec.EXACTLY))
+            panel.layout(0, 0, 390, 840)
+            val safe = Rect(28, 52, 377, 820)
+            for (key in listOf(Contract.BACK, Contract.START, Contract.GALLERY)) {
+                val target = requireNotNull(panel.button(key))
+                val bounds = Rect(0, 0, target.width, target.height)
+                panel.offsetDescendantRectToMyCoords(target, bounds)
+                assertTrue("$key at $bounds", safe.contains(bounds))
+                assertTrue(target.height >= 48 && target.width >= 48)
+            }
+            assertNull(shadowOf(host).lastRequestedPermission)
+        } finally { owner.pause().stop().destroy() }
     }
 
     @Test fun missingOrDisabledReleaseIsRejectedBeforePrompting() {
