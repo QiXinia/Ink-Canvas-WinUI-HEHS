@@ -276,6 +276,8 @@
   "app.extensionStatus.updatedCount": "{0} plugins mis à jour",
   "app.extensionStatus.verifyingAndPreparing": "Vérification et préparation de {0}",
   "app.extensionStatus.verifyingSha": "Vérification du SHA256 du plugin…",
+  "app.files.recoveryCopyAction": "Enregistrer une copie de l’original sous",
+  "app.files.recoveryCopyMessage": "Impossible d’enregistrer le fichier. Une copie de l’original a été conservée et peut être enregistrée ailleurs.",
   "app.focusCapture.askAi": "Demander à l'IA",
   "app.focusCapture.paste": "Coller",
   "app.follow.presentationHint": "Présentez le même support de cours dans une application bureautique, puis sélectionnez la fenêtre de présentation. Les diapositives reconnues chargent les annotations de la page correspondante.",

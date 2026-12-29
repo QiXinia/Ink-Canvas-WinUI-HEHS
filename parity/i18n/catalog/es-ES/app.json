@@ -765,5 +765,7 @@
   "app.inkCast.pageBusy": "La pizarra está en uso. Espera un momento.",
   "app.inkCast.pageUnavailable": "Abre una pizarra en el ordenador primero.",
   "app.inkCast.pageConnect": "Conectar mando",
-  "app.inkCast.pageEnded": "Mando desconectado"
+  "app.inkCast.pageEnded": "Mando desconectado",
+  "app.files.recoveryCopyMessage": "No se ha podido guardar el archivo. Se conserva una copia del original que puedes guardar en otra ubicación.",
+  "app.files.recoveryCopyAction": "Guardar copia del original como"
 }

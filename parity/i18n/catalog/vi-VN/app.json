@@ -765,5 +765,7 @@
   "app.inkCast.pageBusy": "Bảng đang được sử dụng. Vui lòng chờ.",
   "app.inkCast.pageUnavailable": "Trước tiên, hãy mở bảng trên máy tính.",
   "app.inkCast.pageConnect": "Kết nối điều khiển",
-  "app.inkCast.pageEnded": "Đã ngắt kết nối điều khiển"
+  "app.inkCast.pageEnded": "Đã ngắt kết nối điều khiển",
+  "app.files.recoveryCopyMessage": "Không thể lưu tệp. Bản sao của tệp gốc vẫn được giữ lại và có thể lưu ở vị trí khác.",
+  "app.files.recoveryCopyAction": "Lưu bản sao tệp gốc vào nơi khác"
 }

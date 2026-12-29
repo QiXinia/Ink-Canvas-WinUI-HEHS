@@ -276,6 +276,8 @@
   "app.extensionStatus.updatedCount": "تم تحديث {0} إضافة",
   "app.extensionStatus.verifyingAndPreparing": "جارٍ التحقق من {0} وتجهيزه",
   "app.extensionStatus.verifyingSha": "جارٍ التحقق من SHA256 للإضافة…",
+  "app.files.recoveryCopyAction": "حفظ نسخة من الملف الأصلي باسم",
+  "app.files.recoveryCopyMessage": "تعذّر حفظ الملف. احتُفظ بنسخة من الملف الأصلي ويمكنك حفظها في مكان آخر.",
   "app.focusCapture.askAi": "اسأل الذكاء الاصطناعي",
   "app.focusCapture.paste": "لصق",
   "app.follow.presentationHint": "اعرض المادة التعليمية نفسها في تطبيق مكتبي، ثم حدّد نافذة العرض التقديمي. تُحمَّل تعليقات الصفحة المطابقة للشرائح القابلة للتعرّف عليها.",

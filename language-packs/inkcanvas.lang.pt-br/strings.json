@@ -276,6 +276,8 @@
   "app.extensionStatus.updatedCount": "{0} plug-ins atualizados",
   "app.extensionStatus.verifyingAndPreparing": "Verificando e preparando {0}",
   "app.extensionStatus.verifyingSha": "Verificando o SHA256 do plug-in…",
+  "app.files.recoveryCopyAction": "Salvar cópia do original como",
+  "app.files.recoveryCopyMessage": "Não foi possível salvar o arquivo. Uma cópia do original foi preservada e pode ser salva em outro local.",
   "app.focusCapture.askAi": "Perguntar à IA",
   "app.focusCapture.paste": "Colar",
   "app.follow.presentationHint": "Apresente o mesmo material didático em um aplicativo de escritório e selecione a janela de apresentação. Os slides reconhecíveis carregam a anotação da página correspondente.",

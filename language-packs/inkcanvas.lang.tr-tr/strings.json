@@ -276,6 +276,8 @@
   "app.extensionStatus.updatedCount": "{0} eklenti güncellendi",
   "app.extensionStatus.verifyingAndPreparing": "{0} doğrulanıyor ve hazırlanıyor",
   "app.extensionStatus.verifyingSha": "Eklenti SHA256 doğrulanıyor…",
+  "app.files.recoveryCopyAction": "Özgün dosyanın kopyasını farklı kaydet",
+  "app.files.recoveryCopyMessage": "Dosya kaydedilemedi. Özgün dosyanın bir kopyası saklandı. Bu kopyayı başka bir konuma kaydedebilirsiniz.",
   "app.focusCapture.askAi": "AI'ya sor",
   "app.focusCapture.paste": "Yapıştır",
   "app.follow.presentationHint": "Aynı ders materyalini bir ofis uygulamasında sunun, ardından sunum penceresini seçin. Tanınan slaytlar eşleşen sayfanın ek açıklamasını yükler.",

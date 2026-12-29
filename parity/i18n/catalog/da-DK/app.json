@@ -765,5 +765,7 @@
   "app.inkCast.pageBusy": "Tavlen er i brug. Vent lidt.",
   "app.inkCast.pageUnavailable": "Åbn først en tavle på computeren.",
   "app.inkCast.pageConnect": "Tilslut fjernbetjening",
-  "app.inkCast.pageEnded": "Fjernbetjeningen er afbrudt"
+  "app.inkCast.pageEnded": "Fjernbetjeningen er afbrudt",
+  "app.files.recoveryCopyMessage": "Filen kunne ikke gemmes. Du kan gemme den bevarede kopi af originalen et andet sted.",
+  "app.files.recoveryCopyAction": "Gem kopi af originalen som"
 }

@@ -765,5 +765,7 @@
   "app.inkCast.pageBusy": "Papan tulis sedang digunakan. Tunggu sebentar.",
   "app.inkCast.pageUnavailable": "Buka papan tulis di komputer terlebih dahulu.",
   "app.inkCast.pageConnect": "Hubungkan kendali",
-  "app.inkCast.pageEnded": "Kendali terputus"
+  "app.inkCast.pageEnded": "Kendali terputus",
+  "app.files.recoveryCopyMessage": "File gagal disimpan. Salinan file asli masih tersedia dan dapat disimpan di lokasi lain.",
+  "app.files.recoveryCopyAction": "Simpan salinan file asli sebagai"
 }

@@ -765,5 +765,7 @@
   "app.inkCast.pageBusy": "The whiteboard is in use. Please wait.",
   "app.inkCast.pageUnavailable": "Open a whiteboard on the computer first.",
   "app.inkCast.pageConnect": "Connect remote",
-  "app.inkCast.pageEnded": "Remote disconnected"
+  "app.inkCast.pageEnded": "Remote disconnected",
+  "app.files.recoveryCopyMessage": "Couldn’t save the file. A copy of the original is available to save elsewhere.",
+  "app.files.recoveryCopyAction": "Save a copy of the original as"
 }

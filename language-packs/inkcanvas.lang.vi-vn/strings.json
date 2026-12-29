@@ -276,6 +276,8 @@
   "app.extensionStatus.updatedCount": "Đã cập nhật {0} plugin",
   "app.extensionStatus.verifyingAndPreparing": "Đang xác minh và chuẩn bị {0}",
   "app.extensionStatus.verifyingSha": "Đang xác minh SHA256 của plugin…",
+  "app.files.recoveryCopyAction": "Lưu bản sao tệp gốc vào nơi khác",
+  "app.files.recoveryCopyMessage": "Không thể lưu tệp. Bản sao của tệp gốc vẫn được giữ lại và có thể lưu ở vị trí khác.",
   "app.focusCapture.askAi": "Hỏi AI",
   "app.focusCapture.paste": "Dán",
   "app.follow.presentationHint": "Hãy trình chiếu cùng học liệu trong ứng dụng văn phòng, sau đó chọn cửa sổ trình chiếu. Các trang chiếu nhận dạng được sẽ tải chú thích của trang tương ứng.",

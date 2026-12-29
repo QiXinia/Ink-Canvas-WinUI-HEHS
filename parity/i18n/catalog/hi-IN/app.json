@@ -765,5 +765,7 @@
   "app.inkCast.pageBusy": "बोर्ड का इस्तेमाल हो रहा है। कृपया प्रतीक्षा करें।",
   "app.inkCast.pageUnavailable": "पहले कंप्यूटर पर व्हाइटबोर्ड खोलें।",
   "app.inkCast.pageConnect": "रिमोट कनेक्ट करें",
-  "app.inkCast.pageEnded": "रिमोट डिस्कनेक्ट हो गया"
+  "app.inkCast.pageEnded": "रिमोट डिस्कनेक्ट हो गया",
+  "app.files.recoveryCopyMessage": "फ़ाइल सेव नहीं हो सकी। मूल फ़ाइल की एक कॉपी रखी गई है, जिसे आप दूसरी जगह सेव कर सकते हैं।",
+  "app.files.recoveryCopyAction": "मूल फ़ाइल की कॉपी अलग से सेव करें"
 }

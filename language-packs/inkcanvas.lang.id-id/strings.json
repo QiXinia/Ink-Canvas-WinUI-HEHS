@@ -276,6 +276,8 @@
   "app.extensionStatus.updatedCount": "Memperbarui {0} plugin",
   "app.extensionStatus.verifyingAndPreparing": "Memverifikasi dan menyiapkan {0}",
   "app.extensionStatus.verifyingSha": "Memverifikasi SHA256 plugin…",
+  "app.files.recoveryCopyAction": "Simpan salinan file asli sebagai",
+  "app.files.recoveryCopyMessage": "File gagal disimpan. Salinan file asli masih tersedia dan dapat disimpan di lokasi lain.",
   "app.focusCapture.askAi": "Tanya AI",
   "app.focusCapture.paste": "Tempel",
   "app.follow.presentationHint": "Presentasikan materi ajar yang sama di aplikasi office, lalu pilih jendela presentasi. Slide yang dapat dikenali memuat anotasi untuk halaman yang sesuai.",

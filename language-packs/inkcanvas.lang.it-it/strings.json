@@ -276,6 +276,8 @@
   "app.extensionStatus.updatedCount": "Aggiornati {0} plugin",
   "app.extensionStatus.verifyingAndPreparing": "Verifica e preparazione di {0}",
   "app.extensionStatus.verifyingSha": "Verifica SHA256 del plugin…",
+  "app.files.recoveryCopyAction": "Salva copia dell’originale con nome",
+  "app.files.recoveryCopyMessage": "Impossibile salvare il file. È stata conservata una copia dell’originale che puoi salvare altrove.",
   "app.focusCapture.askAi": "Chiedi all'AI",
   "app.focusCapture.paste": "Incolla",
   "app.follow.presentationHint": "Presenta lo stesso materiale didattico in un'app per ufficio, quindi seleziona la finestra di presentazione. Le diapositive riconoscibili caricano l'annotazione della pagina corrispondente.",

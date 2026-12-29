@@ -765,5 +765,7 @@
   "app.inkCast.pageBusy": "السبورة قيد الاستخدام. يرجى الانتظار.",
   "app.inkCast.pageUnavailable": "افتح سبورة على الكمبيوتر أولاً.",
   "app.inkCast.pageConnect": "توصيل جهاز التحكم",
-  "app.inkCast.pageEnded": "انتهى اتصال جهاز التحكم"
+  "app.inkCast.pageEnded": "انتهى اتصال جهاز التحكم",
+  "app.files.recoveryCopyMessage": "تعذّر حفظ الملف. احتُفظ بنسخة من الملف الأصلي ويمكنك حفظها في مكان آخر.",
+  "app.files.recoveryCopyAction": "حفظ نسخة من الملف الأصلي باسم"
 }

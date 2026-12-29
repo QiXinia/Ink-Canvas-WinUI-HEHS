@@ -765,5 +765,7 @@
   "app.inkCast.pageBusy": "Tavlan används. Vänta lite.",
   "app.inkCast.pageUnavailable": "Öppna först en tavla på datorn.",
   "app.inkCast.pageConnect": "Anslut fjärrkontroll",
-  "app.inkCast.pageEnded": "Fjärrkontrollen är frånkopplad"
+  "app.inkCast.pageEnded": "Fjärrkontrollen är frånkopplad",
+  "app.files.recoveryCopyMessage": "Det gick inte att spara filen. En kopia av originalet finns kvar och kan sparas på en annan plats.",
+  "app.files.recoveryCopyAction": "Spara en kopia av originalet som"
 }

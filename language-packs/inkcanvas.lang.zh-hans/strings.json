@@ -276,6 +276,8 @@
   "app.extensionStatus.updatedCount": "已更新 {0} 个插件",
   "app.extensionStatus.verifyingAndPreparing": "正在校验并准备 {0}",
   "app.extensionStatus.verifyingSha": "正在校验插件 SHA256…",
+  "app.files.recoveryCopyAction": "另存原文件副本",
+  "app.files.recoveryCopyMessage": "文件未能保存。原文件的副本已保留，可另存到新位置。",
   "app.focusCapture.askAi": "问 AI",
   "app.focusCapture.paste": "贴图",
   "app.follow.presentationHint": "在办公应用中放映同一份课件，再选择放映窗口。可识别的幻灯片会调用对应页的批注。",

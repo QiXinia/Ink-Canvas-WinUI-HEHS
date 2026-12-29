@@ -276,6 +276,8 @@
   "app.extensionStatus.updatedCount": "Opdaterede {0} plugins",
   "app.extensionStatus.verifyingAndPreparing": "Verificerer og forbereder {0}",
   "app.extensionStatus.verifyingSha": "Verificerer plugin-SHA256…",
+  "app.files.recoveryCopyAction": "Gem kopi af originalen som",
+  "app.files.recoveryCopyMessage": "Filen kunne ikke gemmes. Du kan gemme den bevarede kopi af originalen et andet sted.",
   "app.focusCapture.askAi": "Spørg AI",
   "app.focusCapture.paste": "Indsæt",
   "app.follow.presentationHint": "Præsenter det samme undervisningsmateriale i et Office-program, og vælg derefter præsentationsvinduet. Genkendelige slides indlæser annoteringen for den tilsvarende side.",

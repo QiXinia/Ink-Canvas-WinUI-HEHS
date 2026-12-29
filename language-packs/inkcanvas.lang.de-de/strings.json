@@ -276,6 +276,8 @@
   "app.extensionStatus.updatedCount": "{0} Plugins aktualisiert",
   "app.extensionStatus.verifyingAndPreparing": "{0} wird überprüft und vorbereitet",
   "app.extensionStatus.verifyingSha": "Plugin-SHA256 wird überprüft…",
+  "app.files.recoveryCopyAction": "Kopie des Originals speichern unter",
+  "app.files.recoveryCopyMessage": "Die Datei konnte nicht gespeichert werden. Eine Kopie des Originals ist erhalten und kann an einem anderen Ort gespeichert werden.",
   "app.focusCapture.askAi": "KI fragen",
   "app.focusCapture.paste": "Einfügen",
   "app.follow.presentationHint": "Präsentieren Sie dasselbe Unterrichtsmaterial in einer Office-App und wählen Sie dann das Präsentationsfenster aus. Erkennbare Folien laden die Anmerkung der passenden Seite.",

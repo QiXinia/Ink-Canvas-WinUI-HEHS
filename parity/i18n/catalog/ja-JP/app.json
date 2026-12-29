@@ -765,5 +765,7 @@
   "app.inkCast.pageBusy": "白板を操作中です。しばらくお待ちください。",
   "app.inkCast.pageUnavailable": "先にパソコンで白板を開いてください。",
   "app.inkCast.pageConnect": "リモコンを接続",
-  "app.inkCast.pageEnded": "リモコンの接続が終了しました"
+  "app.inkCast.pageEnded": "リモコンの接続が終了しました",
+  "app.files.recoveryCopyMessage": "ファイルを保存できませんでした。元のファイルのコピーが残っています。別の場所に保存できます。",
+  "app.files.recoveryCopyAction": "元のファイルのコピーを別名で保存"
 }

@@ -276,6 +276,8 @@
   "app.extensionStatus.updatedCount": "Se actualizaron {0} complementos",
   "app.extensionStatus.verifyingAndPreparing": "Verificando y preparando {0}",
   "app.extensionStatus.verifyingSha": "Verificando el SHA256 del complemento…",
+  "app.files.recoveryCopyAction": "Guardar copia del original como",
+  "app.files.recoveryCopyMessage": "No se ha podido guardar el archivo. Se conserva una copia del original que puedes guardar en otra ubicación.",
   "app.focusCapture.askAi": "Preguntar a la IA",
   "app.focusCapture.paste": "Pegar",
   "app.follow.presentationHint": "Presenta el mismo material didáctico en una aplicación ofimática y, después, selecciona la ventana de presentación. Las diapositivas reconocibles cargan la anotación de la página correspondiente.",

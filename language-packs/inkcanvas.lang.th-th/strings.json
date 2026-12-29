@@ -276,6 +276,8 @@
   "app.extensionStatus.updatedCount": "อัปเดตปลั๊กอินแล้ว {0} รายการ",
   "app.extensionStatus.verifyingAndPreparing": "กำลังตรวจสอบและเตรียม {0}",
   "app.extensionStatus.verifyingSha": "กำลังตรวจสอบ SHA256 ของปลั๊กอิน…",
+  "app.files.recoveryCopyAction": "บันทึกสำเนาต้นฉบับเป็น",
+  "app.files.recoveryCopyMessage": "บันทึกไฟล์ไม่สำเร็จ ระบบเก็บสำเนาต้นฉบับไว้ คุณสามารถบันทึกสำเนานี้ในตำแหน่งอื่นได้",
   "app.focusCapture.askAi": "ถาม AI",
   "app.focusCapture.paste": "วาง",
   "app.follow.presentationHint": "นำเสนอสื่อการสอนเดียวกันในแอปออฟฟิศ แล้วเลือกหน้าต่างการนำเสนอ สไลด์ที่จดจำได้จะโหลดคำอธิบายสำหรับหน้าที่ตรงกัน",

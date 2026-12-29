@@ -276,6 +276,8 @@
   "app.extensionStatus.updatedCount": "Updated {0} plugins",
   "app.extensionStatus.verifyingAndPreparing": "Verifying and preparing {0}",
   "app.extensionStatus.verifyingSha": "Verifying plugin SHA256…",
+  "app.files.recoveryCopyAction": "Save a copy of the original as",
+  "app.files.recoveryCopyMessage": "Couldn’t save the file. A copy of the original is available to save elsewhere.",
   "app.focusCapture.askAi": "Ask AI",
   "app.focusCapture.paste": "Paste",
   "app.follow.presentationHint": "Present the same courseware in an office app, then select the presentation window. Recognisable slides load the annotation for the matching page.",

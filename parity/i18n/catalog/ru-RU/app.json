@@ -765,5 +765,7 @@
   "app.inkCast.pageBusy": "Доска занята. Подождите.",
   "app.inkCast.pageUnavailable": "Сначала откройте доску на компьютере.",
   "app.inkCast.pageConnect": "Подключить пульт",
-  "app.inkCast.pageEnded": "Пульт отключён"
+  "app.inkCast.pageEnded": "Пульт отключён",
+  "app.files.recoveryCopyMessage": "Не удалось сохранить файл. Копию исходного файла можно сохранить в другом месте.",
+  "app.files.recoveryCopyAction": "Сохранить копию оригинала как"
 }

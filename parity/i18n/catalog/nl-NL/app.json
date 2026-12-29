@@ -765,5 +765,7 @@
   "app.inkCast.pageBusy": "Het bord is in gebruik. Even geduld.",
   "app.inkCast.pageUnavailable": "Open eerst een whiteboard op de computer.",
   "app.inkCast.pageConnect": "Afstandsbediening verbinden",
-  "app.inkCast.pageEnded": "Verbinding verbroken"
+  "app.inkCast.pageEnded": "Verbinding verbroken",
+  "app.files.recoveryCopyMessage": "Het bestand kon niet worden opgeslagen. Er is een kopie van het origineel bewaard die je ergens anders kunt opslaan.",
+  "app.files.recoveryCopyAction": "Kopie van origineel opslaan als"
 }

@@ -765,5 +765,7 @@
   "app.inkCast.pageBusy": "Le tableau est en cours d’utilisation. Patientez.",
   "app.inkCast.pageUnavailable": "Ouvrez d’abord un tableau sur l’ordinateur.",
   "app.inkCast.pageConnect": "Connecter la télécommande",
-  "app.inkCast.pageEnded": "Télécommande déconnectée"
+  "app.inkCast.pageEnded": "Télécommande déconnectée",
+  "app.files.recoveryCopyMessage": "Impossible d’enregistrer le fichier. Une copie de l’original a été conservée et peut être enregistrée ailleurs.",
+  "app.files.recoveryCopyAction": "Enregistrer une copie de l’original sous"
 }

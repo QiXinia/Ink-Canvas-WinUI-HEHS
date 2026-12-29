@@ -765,5 +765,7 @@
   "app.inkCast.pageBusy": "กำลังใช้งานไวท์บอร์ด โปรดรอสักครู่",
   "app.inkCast.pageUnavailable": "เปิดไวท์บอร์ดบนคอมพิวเตอร์ก่อน",
   "app.inkCast.pageConnect": "เชื่อมต่อรีโมต",
-  "app.inkCast.pageEnded": "ตัดการเชื่อมต่อรีโมตแล้ว"
+  "app.inkCast.pageEnded": "ตัดการเชื่อมต่อรีโมตแล้ว",
+  "app.files.recoveryCopyMessage": "บันทึกไฟล์ไม่สำเร็จ ระบบเก็บสำเนาต้นฉบับไว้ คุณสามารถบันทึกสำเนานี้ในตำแหน่งอื่นได้",
+  "app.files.recoveryCopyAction": "บันทึกสำเนาต้นฉบับเป็น"
 }

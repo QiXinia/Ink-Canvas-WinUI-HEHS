@@ -279,6 +279,8 @@ export const K = {
   App_ExtensionStatus_UpdatedCount: 'app.extensionStatus.updatedCount',
   App_ExtensionStatus_VerifyingAndPreparing: 'app.extensionStatus.verifyingAndPreparing',
   App_ExtensionStatus_VerifyingSha: 'app.extensionStatus.verifyingSha',
+  App_Files_RecoveryCopyAction: 'app.files.recoveryCopyAction',
+  App_Files_RecoveryCopyMessage: 'app.files.recoveryCopyMessage',
   App_FocusCapture_AskAi: 'app.focusCapture.askAi',
   App_FocusCapture_Paste: 'app.focusCapture.paste',
   App_Follow_PresentationHint: 'app.follow.presentationHint',

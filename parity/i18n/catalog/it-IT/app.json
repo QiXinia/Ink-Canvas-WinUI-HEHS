@@ -765,5 +765,7 @@
   "app.inkCast.pageBusy": "La lavagna è in uso. Attendi.",
   "app.inkCast.pageUnavailable": "Apri prima una lavagna sul computer.",
   "app.inkCast.pageConnect": "Collega telecomando",
-  "app.inkCast.pageEnded": "Telecomando disconnesso"
+  "app.inkCast.pageEnded": "Telecomando disconnesso",
+  "app.files.recoveryCopyMessage": "Impossibile salvare il file. È stata conservata una copia dell’originale che puoi salvare altrove.",
+  "app.files.recoveryCopyAction": "Salva copia dell’originale con nome"
 }

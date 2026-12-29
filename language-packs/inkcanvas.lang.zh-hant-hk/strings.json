@@ -276,6 +276,8 @@
   "app.extensionStatus.updatedCount": "已更新 {0} 個外掛",
   "app.extensionStatus.verifyingAndPreparing": "正在校驗並準備 {0}",
   "app.extensionStatus.verifyingSha": "正在校驗外掛 SHA256…",
+  "app.files.recoveryCopyAction": "另存原檔案副本",
+  "app.files.recoveryCopyMessage": "未能儲存檔案。已保留原檔案的副本，可另存到其他位置。",
   "app.focusCapture.askAi": "問 AI",
   "app.focusCapture.paste": "貼圖",
   "app.follow.presentationHint": "在辦公應用程式中放映同一份課件，然後選擇放映視窗。可識別的投影片會載入對應頁面的批註。",

@@ -276,6 +276,8 @@
   "app.extensionStatus.updatedCount": "Обновлено плагинов: {0}",
   "app.extensionStatus.verifyingAndPreparing": "Проверка и подготовка {0}",
   "app.extensionStatus.verifyingSha": "Проверка SHA256 плагина…",
+  "app.files.recoveryCopyAction": "Сохранить копию оригинала как",
+  "app.files.recoveryCopyMessage": "Не удалось сохранить файл. Копию исходного файла можно сохранить в другом месте.",
   "app.focusCapture.askAi": "Спросить ИИ",
   "app.focusCapture.paste": "Вставить фокус",
   "app.follow.presentationHint": "Покажите тот же учебный материал в офисном приложении, затем выберите окно презентации. Распознанные слайды загружают аннотацию для соответствующей страницы.",

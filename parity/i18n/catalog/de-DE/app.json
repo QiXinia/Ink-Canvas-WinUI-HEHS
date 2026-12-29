@@ -765,5 +765,7 @@
   "app.inkCast.pageBusy": "Das Whiteboard ist in Gebrauch. Bitte warten.",
   "app.inkCast.pageUnavailable": "Öffne zuerst ein Whiteboard am Computer.",
   "app.inkCast.pageConnect": "Fernbedienung verbinden",
-  "app.inkCast.pageEnded": "Verbindung getrennt"
+  "app.inkCast.pageEnded": "Verbindung getrennt",
+  "app.files.recoveryCopyMessage": "Die Datei konnte nicht gespeichert werden. Eine Kopie des Originals ist erhalten und kann an einem anderen Ort gespeichert werden.",
+  "app.files.recoveryCopyAction": "Kopie des Originals speichern unter"
 }

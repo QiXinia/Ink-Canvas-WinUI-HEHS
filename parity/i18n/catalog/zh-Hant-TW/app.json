@@ -765,5 +765,7 @@
   "app.inkCast.pageBusy": "電腦正在操作白板，請稍候",
   "app.inkCast.pageUnavailable": "請先在電腦上開啟白板",
   "app.inkCast.pageConnect": "連接翻頁器",
-  "app.inkCast.pageEnded": "翻頁連線已結束"
+  "app.inkCast.pageEnded": "翻頁連線已結束",
+  "app.files.recoveryCopyMessage": "無法儲存檔案。已保留原始檔案的副本，可另存到其他位置。",
+  "app.files.recoveryCopyAction": "另存原始檔案副本"
 }

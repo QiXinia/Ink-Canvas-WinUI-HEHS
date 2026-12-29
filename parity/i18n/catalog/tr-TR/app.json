@@ -765,5 +765,7 @@
   "app.inkCast.pageBusy": "Tahta kullanımda. Lütfen bekleyin.",
   "app.inkCast.pageUnavailable": "Önce bilgisayarda bir tahta açın.",
   "app.inkCast.pageConnect": "Kumandayı bağla",
-  "app.inkCast.pageEnded": "Kumanda bağlantısı kesildi"
+  "app.inkCast.pageEnded": "Kumanda bağlantısı kesildi",
+  "app.files.recoveryCopyMessage": "Dosya kaydedilemedi. Özgün dosyanın bir kopyası saklandı. Bu kopyayı başka bir konuma kaydedebilirsiniz.",
+  "app.files.recoveryCopyAction": "Özgün dosyanın kopyasını farklı kaydet"
 }

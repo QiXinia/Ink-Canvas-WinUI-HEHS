@@ -276,6 +276,8 @@
   "app.extensionStatus.updatedCount": "{0} प्लगइन अपडेट किए गए",
   "app.extensionStatus.verifyingAndPreparing": "{0} सत्यापित और तैयार किया जा रहा है",
   "app.extensionStatus.verifyingSha": "प्लगइन SHA256 सत्यापित हो रहा है…",
+  "app.files.recoveryCopyAction": "मूल फ़ाइल की कॉपी अलग से सेव करें",
+  "app.files.recoveryCopyMessage": "फ़ाइल सेव नहीं हो सकी। मूल फ़ाइल की एक कॉपी रखी गई है, जिसे आप दूसरी जगह सेव कर सकते हैं।",
   "app.focusCapture.askAi": "AI से पूछें",
   "app.focusCapture.paste": "चिपकाएँ",
   "app.follow.presentationHint": "एक ऑफ़िस ऐप में वही कोर्सवेयर प्रस्तुत करें, फिर प्रेज़ेंटेशन विंडो चुनें। पहचानी जा सकने वाली स्लाइडें मेल खाते पृष्ठ का एनोटेशन लोड करती हैं।",

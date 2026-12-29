@@ -765,5 +765,7 @@
   "app.inkCast.pageBusy": "A lousa está em uso. Aguarde.",
   "app.inkCast.pageUnavailable": "Primeiro abra uma lousa no computador.",
   "app.inkCast.pageConnect": "Conectar controle",
-  "app.inkCast.pageEnded": "Controle desconectado"
+  "app.inkCast.pageEnded": "Controle desconectado",
+  "app.files.recoveryCopyMessage": "Não foi possível salvar o arquivo. Uma cópia do original foi preservada e pode ser salva em outro local.",
+  "app.files.recoveryCopyAction": "Salvar cópia do original como"
 }

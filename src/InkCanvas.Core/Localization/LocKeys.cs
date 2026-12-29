@@ -283,6 +283,8 @@ public static class LocKeys
     public const string App_ExtensionStatus_UpdatedCount = "app.extensionStatus.updatedCount";
     public const string App_ExtensionStatus_VerifyingAndPreparing = "app.extensionStatus.verifyingAndPreparing";
     public const string App_ExtensionStatus_VerifyingSha = "app.extensionStatus.verifyingSha";
+    public const string App_Files_RecoveryCopyAction = "app.files.recoveryCopyAction";
+    public const string App_Files_RecoveryCopyMessage = "app.files.recoveryCopyMessage";
     public const string App_FocusCapture_AskAi = "app.focusCapture.askAi";
     public const string App_FocusCapture_Paste = "app.focusCapture.paste";
     public const string App_Follow_PresentationHint = "app.follow.presentationHint";

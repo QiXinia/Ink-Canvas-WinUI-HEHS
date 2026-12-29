@@ -276,6 +276,8 @@
   "app.extensionStatus.updatedCount": "Uppdaterade {0} plugin",
   "app.extensionStatus.verifyingAndPreparing": "Verifierar och förbereder {0}",
   "app.extensionStatus.verifyingSha": "Verifierar pluginets SHA256…",
+  "app.files.recoveryCopyAction": "Spara en kopia av originalet som",
+  "app.files.recoveryCopyMessage": "Det gick inte att spara filen. En kopia av originalet finns kvar och kan sparas på en annan plats.",
   "app.focusCapture.askAi": "Fråga AI",
   "app.focusCapture.paste": "Klistra in",
   "app.follow.presentationHint": "Presentera samma kursmaterial i en kontorsapp och välj sedan presentationsfönstret. Igenkännbara bilder läser in annoteringen för motsvarande sida.",
