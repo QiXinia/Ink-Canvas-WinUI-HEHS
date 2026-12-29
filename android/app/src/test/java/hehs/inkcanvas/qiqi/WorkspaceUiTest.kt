@@ -439,6 +439,99 @@ class WorkspaceUiTest {
         } finally { controller.pause().stop().destroy() }
     }
 
+    @Test
+    @Config(sdk = [29, 35])
+    fun settingsExposeHeldShapeGroupsAndRememberTheFiftyMillisecondStep() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val host = controller.get()
+        try {
+            host.preferences.edit().putString("locale", "zh-Hans").commit()
+            host.reloadAppearance()
+            host.menus.restorePreferences()
+            layout(host, 360, 725)
+            host.menus.settings()
+            settle()
+            val query = measuredSheet().walk().filterIsInstance<android.widget.EditText>().single()
+            val cube = host.str("settings.canvas.cube.title")
+            query.setText(cube)
+            settle()
+            measuredSheet().tap(cube)
+            val pane = measuredSheet()
+            fun control(id: String) = pane.walk().filterIsInstance<android.widget.Switch>().single {
+                it.isShown && it.text == host.str("settings.canvas.$id.title")
+            }
+            val axes = control("axes")
+            val round = control("roundShapes")
+            val polygons = control("polygons")
+            assertTrue(axes.isChecked && round.isChecked && polygons.isChecked && control("inkToShape").isChecked)
+            assertTrue(control("cube").performClick())
+            assertFalse(host.board.inkToShape.cube)
+            assertTrue(host.board.inkToShape.axes)
+            assertFalse(control("autoAlign").isChecked)
+            assertTrue(control("autoAlign").performClick())
+            assertTrue(host.board.inkToShape.autoAlign)
+            val bars = pane.walk().filterIsInstance<android.widget.SeekBar>().filter { it.isShown }.toList()
+            val hold = bars.single { it.contentDescription == host.str("settings.canvas.holdDelay.title") }
+            assertEquals(24, hold.max)
+            assertEquals(3, hold.progress)
+            val angle = bars.single { it.contentDescription == host.str("settings.canvas.alignAngle.title") }
+            assertEquals(11, angle.max)
+            assertEquals(4, angle.progress)
+            hold.requestRectangleOnScreen(Rect(0, 0, hold.width, hold.height), true)
+            settle()
+            assertTrue(hold.onKeyDown(android.view.KeyEvent.KEYCODE_DPAD_RIGHT,
+                android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_DPAD_RIGHT)))
+            settle()
+            assertEquals(500, host.board.inkToShape.holdMillis)
+            screenshot(measuredSheet(), "phone-shape-settings")
+            measuredSheet().tap(host.str("dialogs.common.back"))
+            assertEquals(cube, query.text.toString())
+            dialog().dismiss()
+            host.board.inkToShape = hehs.inkcanvas.qiqi.board.InkToShapeOptions()
+            host.menus.restorePreferences()
+            assertFalse(host.board.inkToShape.cube)
+            assertTrue(host.board.inkToShape.autoAlign)
+            assertEquals(500, host.board.inkToShape.holdMillis)
+            layout(host, 1024, 768)
+            host.menus.settings()
+            settle()
+            measuredSheet().tap(host.str("settings.nav.canvas"))
+            val tablet = measuredSheet()
+            assertEquals(1, tablet.walk().filterIsInstance<android.widget.Switch>().count { it.text == cube && !it.isChecked })
+            screenshot(tablet, "tablet-shape-settings")
+        } finally { controller.pause().stop().destroy() }
+    }
+
+    @Test
+    @Config(sdk = [29, 35])
+    fun shortLandscapeQuickToolCaptionsFitAboveThePaneEdgeAfterRotation() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val host = controller.get()
+        try {
+            host.preferences.edit().putString("locale", "zh-Hans").commit()
+            host.reloadAppearance()
+            layout(host, 360, 725)
+            host.menus.more()
+            settle()
+            val original = dialog()
+            for ((w, h) in listOf(640 to 336, 360 to 725, 640 to 336)) {
+                layout(host, w, h)
+                assertSame(original, dialog())
+                val root = measuredSheet()
+                for (key in listOf("app.module.visualizer", "board.file.insertPdf", "app.desktopToolbar.inkWindowTitle",
+                        "board.more.laser", "modules.infinite.command.pan", "board.toolbar.undo", "board.toolbar.redo")) {
+                    val label = host.str(key)
+                    root.assertTarget(label, host)
+                    val title = root.walk().filterIsInstance<android.widget.TextView>().single { it.isShown && it.text == label }
+                    val bounds = Rect()
+                    assertTrue("Hidden caption $label / $w", title.getGlobalVisibleRect(bounds))
+                    assertEquals("Clipped $label / $w", title.height, bounds.height())
+                }
+                if (w > h) screenshot(root, "phone-quick-short-fit")
+            }
+        } finally { controller.pause().stop().destroy() }
+    }
+
     @Test fun settingsSearchNavigatesActualRowsAndRestoresTheQueryOnBack() {
         val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
         val host = controller.get()

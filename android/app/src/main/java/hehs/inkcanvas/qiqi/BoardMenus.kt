@@ -83,6 +83,7 @@ internal class BoardMenus(internal val host: MainActivity) {
         }
         board.fingerDraw = prefs.getBoolean("finger", true)
         board.requireFullRegionSelection = prefs.getBoolean("requireFullRegionSelection", true)
+        board.inkToShape = prefs.inkToShapeOptions()
         board.eraseWholeStroke = prefs.getBoolean("whole", board.eraseWholeStroke)
         board.eraseLasso = prefs.getBoolean("lassoErase", false)
         board.speedEraser = prefs.getBoolean("speedEraser", false)

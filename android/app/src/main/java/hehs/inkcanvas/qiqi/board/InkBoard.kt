@@ -21,8 +21,17 @@ import kotlin.random.Random
 class InkBoard @JvmOverloads constructor(context: Context, attrs: AttributeSet? = null) : View(context, attrs) {
     internal val editor = BoardEngine()
     private val renderer = BoardRenderer(::postInvalidateOnAnimation)
-    internal fun useTransparentPaper() { renderer.transparentPaper = true; invalidate() }
+    internal fun useTransparentPaper() {
+        renderer.transparentPaper = true
+        inkToShape = inkToShape.copy(enabled = false)
+        invalidate()
+    }
     private val input = BoardInput(this, editor, renderer)
+    internal var inkToShape = InkToShapeOptions()
+        set(value) {
+            if (field != value) input.cancel()
+            field = value
+        }
     internal var requireFullRegionSelection = true
     internal fun cancelSelectionGesture(): Boolean = input.cancelSelectionGesture()
     internal val smartPreview = SmartScriptPreview(::postInvalidateOnAnimation)

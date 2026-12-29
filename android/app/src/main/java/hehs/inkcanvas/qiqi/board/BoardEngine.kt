@@ -227,6 +227,30 @@ internal class BoardEngine {
         return change(file.changing(page.copy(elements = page.elements + additions)))
     }
 
+    /** Commit the complete replacement once. Undo exposes the last freehand stroke before
+     * removing it, and restores any other pen lines used for axes or a cube in their old order. */
+    fun commitRecognition(ink: Stroke, sources: List<Stroke>, shapes: List<Stroke>): Boolean {
+        val elements = page.elements
+        if (shapes.isEmpty() || sources.size > 12 || sources.size > elements.size ||
+            shapes.any { !it.shape || it.samples.size < 2 || it.samples.any { p -> !p.pos.valid() } }) return false
+        if (sources.indices.any { index ->
+                val source = sources[index]
+                elements[elements.size - sources.size + index] !== source || source.shape ||
+                    source.style.highlighter || source.layer != page.layer || source.style.displayColor != ink.style.displayColor
+            }) return false
+        val original = ink.copy(layer = page.layer, order = page.nextOrder)
+        val before = file.changing(page.copy(elements = elements + original))
+        val order = page.nextOrder.coerceAtMost(Long.MAX_VALUE - shapes.lastIndex)
+        val added = shapes.mapIndexed { i, shape -> shape.copy(layer = page.layer, order = order + i) }
+        val after = file.changing(page.copy(elements = elements.dropLast(sources.size) + added))
+        if (!before.withinLimits() || !after.withinLimits()) return false
+        // Keep the raw ink in history only. Observers and autosave see the final shape exclusively.
+        undo.addLast(State(file, token))
+        file = before
+        token = ++revision
+        return change(after)
+    }
+
     /** Automatic refinement completes the append's undo entry. A user-requested edit adds its own entry. */
     fun replaceHandwriting(refined: Map<String, Stroke>, automatic: Boolean,
                            transition: ((List<Stroke>) -> Unit)? = null): Boolean {

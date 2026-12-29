@@ -90,6 +90,7 @@ internal class InkSheet(
     var preferredWidth: Int? = null
     private var keyboardVisible = false
     private var currentBounds = layout
+    private var workspaceTiles: MutableList<LinearLayout>? = null
     private var allowSideBySide = false
     private var landscapePanes = false
     private val header = ui.row()
@@ -540,6 +541,7 @@ internal class InkSheet(
                 reveal = button
             }
             button.minimumHeight = context.dp(62)
+            workspaceTiles?.add(button)
             (button.getChildAt(button.childCount - 1) as? TextView)?.apply {
                 textSize = 13f
                 maxLines = 2
@@ -562,6 +564,7 @@ internal class InkSheet(
             layoutDirection = ui.strings.direction
             background = ui.round(ui.card, 9)
         }
+        val tiles = mutableListOf<LinearLayout>()
         val belowHeader = ui.row().apply {
             setPaddingRelative(context.dp(12), context.dp(6), context.dp(12), 0)
         }
@@ -570,6 +573,15 @@ internal class InkSheet(
             val compact = currentBounds.height < 400
             val container = if (compact) header else belowHeader
             if (buttons.parent !== container) {
+                // Keep all four quick-tool rows above the lower edge on 360 dp landscapes.
+                // Large labels can still expand their own row and the content remains scrollable.
+                for (button in tiles) {
+                    val caption = button.getChildAt(button.childCount - 1) as? TextView
+                    button.minimumHeight = context.dp(if (compact) 50 else 62)
+                    val inset = context.dp(if (compact) 2 else 4)
+                    button.setPaddingRelative(button.paddingStart, inset, button.paddingEnd, inset)
+                    caption?.setPadding(0, context.dp(if (compact) 2 else 4), 0, 0)
+                }
                 (buttons.parent as? ViewGroup)?.removeView(buttons)
                 if (compact) {
                     header.addView(buttons, 2, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
@@ -612,7 +624,8 @@ internal class InkSheet(
         val deck = FrameLayout(context).apply { setMeasureAllChildren(true) }
         for ((index, build) in groups.withIndex()) {
             val page = pages[index]
-            rows(page, build)
+            workspaceTiles = tiles
+            try { rows(page, build) } finally { workspaceTiles = null }
             deck.addView(page, MATCH_PARENT, WRAP_CONTENT)
         }
         add(deck)
@@ -818,18 +831,20 @@ internal class InkSheet(
     }
 
     fun slider(title: String, value: Int, range: IntRange, suffix: String = "", inline: Boolean = false,
-               changed: (Int) -> Unit): (Int) -> Unit {
+               step: Int = 1, changed: (Int) -> Unit): (Int) -> Unit {
+        require(step > 0 && (range.last - range.first) % step == 0)
+        fun tick(value: Int) = (value.coerceIn(range) - range.first + step / 2) / step
         val row = ui.row()
-        val current = value.coerceIn(range)
+        val current = range.first + tick(value) * step
         val number = ui.label(ui.strings.number(current) + suffix, 14f, ui.accent, true)
         val slider = SeekBar(context).apply {
-            max = range.last - range.first
-            progress = current - range.first
+            max = (range.last - range.first) / step
+            progress = tick(current)
             contentDescription = title
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(seekBar: SeekBar, progress: Int, fromUser: Boolean) {
                     if (!fromUser) return
-                    val result = progress + range.first
+                    val result = progress * step + range.first
                     number.text = ui.strings.number(result) + suffix
                     changed(result)
                 }
@@ -851,8 +866,8 @@ internal class InkSheet(
             content.addView(slider, MATCH_PARENT, context.dp(48))
         }
         return { value ->
-            val shown = value.coerceIn(range)
-            slider.progress = shown - range.first
+            val shown = range.first + tick(value) * step
+            slider.progress = tick(shown)
             number.text = ui.strings.number(shown) + suffix
         }
     }

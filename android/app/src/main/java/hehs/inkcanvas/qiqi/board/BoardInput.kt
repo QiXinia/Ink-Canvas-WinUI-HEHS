@@ -106,6 +106,7 @@ internal class BoardInput(
     private var tool = InkTool.PEN
     private var style = InkStyle()
     private var brush: BrushDynamics? = null
+    private val shapeHold = BoardShapeHold(board)
     private data class ShapeDraft(val tool: InkTool, val start: Vec, val end: Vec, val page: BoardPage)
     private var shapeDraft: ShapeDraft? = null
     private var from = Vec(0f, 0f)
@@ -139,6 +140,7 @@ internal class BoardInput(
     private val selectionArea get() = editor.selectionFrame?.let { FrameOutline(it.bounds, it.transform.then(screen), dp) }
 
     fun cancel() {
+        shapeHold.clear(forgetInk = true)
         board.smartPreview.clear()
         visibleSelection = null
         labTap = null
@@ -150,12 +152,13 @@ internal class BoardInput(
     }
 
     fun cancelSelectionGesture(): Boolean {
-        if (mode !in setOf(Mode.LASSO, Mode.ERASE_LASSO, Mode.BOX, Mode.MOVE, Mode.SCALE, Mode.ROTATE, Mode.RESIZE)) return false
+        if (!(mode == Mode.PEN && shapeHold.held) && mode !in setOf(Mode.LASSO, Mode.ERASE_LASSO, Mode.BOX, Mode.MOVE, Mode.SCALE, Mode.ROTATE, Mode.RESIZE)) return false
         cancel()
         return true
     }
 
     private fun reset() {
+        shapeHold.clear()
         mode = Mode.IDLE
         dragOffset = Vec(0f, 0f)
         resizeHandle = null
@@ -236,6 +239,7 @@ internal class BoardInput(
                 board.tool !in listOf(InkTool.SELECT, InkTool.LASSO) -> InkTool.HAND
             else -> board.tool
         }
+        if (tool != InkTool.PEN) shapeHold.clear(forgetInk = true)
         when (tool) {
             InkTool.PEN, InkTool.PENCIL, InkTool.INK_WASH, InkTool.HIGHLIGHTER -> Unit
             else -> board.smartPreview.clear()
@@ -270,6 +274,7 @@ internal class BoardInput(
                 if (tool.isShape) mode = Mode.SHAPE else {
                     mode = Mode.PEN
                     brush = BrushDynamics(style).also { it.add(packet(event, index, event.historySize, from)) }
+                    if (tool == InkTool.PEN) shapeHold.start(from, startedAt, style)
                 }
             }
         }
@@ -326,6 +331,11 @@ internal class BoardInput(
         when (mode) {
             Mode.PEN -> {
                 val active = brush ?: return
+                if (tool == InkTool.PEN && shapeHold.move(point,
+                        if (history == event.historySize) event.eventTime else event.getHistoricalEventTime(history))) {
+                    last = point
+                    return
+                }
                 val packet = packet(event, index, history, point)
                 if (distance > .15f || (packet.hasPressure && event.actionMasked == MotionEvent.ACTION_MOVE &&
                     abs(active.lastInputPressure - packet.pressure) > .025f)) active.add(packet)
@@ -386,6 +396,7 @@ internal class BoardInput(
         if (first < 0) return
         board.smartPreview.clear()
         secondary = event.getPointerId(index)
+        shapeHold.clear(forgetInk = true)
         brush = null
         erasing = null
         eraserMotion = null
@@ -431,13 +442,14 @@ internal class BoardInput(
     private fun finish(event: MotionEvent, index: Int) {
         val tapSlop = 4f * dp
         val tracedLasso = mode == Mode.LASSO && lasso.any { screen(it).distance(origin) > tapSlop }
-        val tap = secondary < 0 && mode != Mode.ERASE_LASSO && !tracedLasso &&
+        val tap = secondary < 0 && mode != Mode.ERASE_LASSO && !tracedLasso && !shapeHold.held &&
             origin.distance(event.position(index)) <= tapSlop
         var shapeCommitted = false
         when (mode) {
             Mode.PEN -> brush?.let {
                 it.complete()
-                board.commitInk(Stroke(it.samples.toList(), style))
+                val stroke = Stroke(it.samples.toList(), style)
+                if (tool == InkTool.PEN) shapeHold.finish(stroke, event.eventTime) else board.commitInk(stroke)
             }
             Mode.SHAPE -> if (!tap) {
                 val draft = shapeDraft
@@ -523,12 +535,15 @@ internal class BoardInput(
 
     fun draw(canvas: Canvas) {
         val preview = board.smartPreview.frame()
-        renderer.draw(canvas, erasing ?: editor.page, screen, selected = editor.selection, delta = delta,
+        renderer.draw(canvas, erasing ?: shapeHold.previewPage ?: editor.page, screen, selected = editor.selection, delta = delta,
             preview = preview)
         val depth = canvas.save()
         canvas.concat(screen.androidMatrix())
         val draft = shapeDraft?.takeIf { it.page === editor.page }
-        if (mode == Mode.PEN) brush?.let { renderer.ink.drawLive(canvas, it) }
+        if (mode == Mode.PEN) {
+            if (shapeHold.previewPage != null) shapeHold.draw(canvas, renderer.ink)
+            else brush?.let { renderer.ink.drawLive(canvas, it) }
+        }
         val liveShape = if (mode == Mode.SHAPE) currentShape(draft) else emptyList()
         if (liveShape.isNotEmpty()) {
             for (path in liveShape) renderer.ink.drawPreview(canvas, style, shapeSamples(path, style.width))
