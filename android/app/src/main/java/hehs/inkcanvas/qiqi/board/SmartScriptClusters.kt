@@ -202,6 +202,8 @@ internal object SmartScriptClusters {
             farRight = maxOf(farRight, bounds.right)
         }
 
+        if (cjkLine && optimizeCjk) SmartScriptCrossbars.merge(groups)
+
         val body = groups.toList()
         val middle = body.map { it.bounds.center.y }.smartMedian(0f)
         for (dot in dots) {

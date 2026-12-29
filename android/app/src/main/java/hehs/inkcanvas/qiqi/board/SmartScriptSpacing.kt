@@ -16,15 +16,15 @@ internal object SmartScriptSpacing {
             val safe = maxOf(1.5f, cell * if (glyphs[i - 1].script == HandwritingScript.LATIN &&
                 glyphs[i].script == HandwritingScript.LATIN) .045f else .06f)
             val minimumStep = .12f * cell
-            val blended = if (manual) {
-                // Manual spacing has an exact 100% reset to the original gap.
+            val next = if (gap <= -safe) gap else if (manual) {
+                // Width overlap is intentional here. Manual spacing still has an exact 100% reset.
                 maxOf(minOf(gap, 1.5f), gap + (spacing - 1f) * maxOf(gap, minimumStep))
             } else {
                 val optical = pairGap(glyphs[i - 1], glyphs[i], gap, cell, latin, 1f, safe)
                 val baseline = gap + (optical - gap) * opticalWeight
-                baseline + (spacing - 1f) * maxOf(baseline, minimumStep) * adjustmentWeight
+                val blended = baseline + (spacing - 1f) * maxOf(baseline, minimumStep) * adjustmentWeight
+                if (spacing >= .95f) maxOf(blended, safe) else blended
             }
-            val next = if (!manual && spacing >= .95f) maxOf(blended, safe) else blended
             shift += next - gap
             if (abs(shift) >= .0001f) glyphs[i].apply(Affine.translate(Vec(shift, 0f)))
         }
