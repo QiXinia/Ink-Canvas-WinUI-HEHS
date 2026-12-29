@@ -1238,6 +1238,61 @@ class WorkspaceUiTest {
         } finally { controller.pause().stop().destroy() }
     }
 
+    @Suppress("DEPRECATION")
+    @Test fun visualizerBackRestoresItsSourceAndSuccessfulSharingDoesNotReopenMenus() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val host = controller.get()
+        try {
+            host.preferences.edit().putString("locale", "zh-Hans").apply()
+            host.reloadAppearance()
+            layout(host, 360, 760)
+            val shadow = shadowOf(host)
+            val original = host.board.revision
+            fun tap(key: String) = measuredSheet().tap(host.str(key))
+            fun back() { dialog().onBackPressed(); settle() }
+            fun active(key: String) = measuredSheet().walk().any {
+                it.isShown && it.isSelected && it.contentDescription == host.str(key)
+            }
+            host.menus.more(false)
+            settle()
+            tap("app.module.visualizer")
+            measuredSheet().assertTarget(host.str("dialogs.common.back"), host)
+            back()
+            assertTrue(active("board.more.quickTools"))
+            tap("board.more.subjectsAndExtensions")
+            tap("app.module.visualizer")
+            tap("dialogs.common.back")
+            assertTrue(active("board.more.subjectsAndExtensions"))
+            tap("settings.nav.modules")
+            tap("app.module.visualizer")
+            tap("app.extensions.mobileInstallBundled")
+            await { host.hasLivePresentation() }
+            tap("dialogs.common.open")
+            val opened = requireNotNull(shadow.nextStartedActivityForResult)
+            shadow.receiveResult(opened.intent, Activity.RESULT_CANCELED, null)
+            settle()
+            measuredSheet().assertTarget(host.str("dialogs.common.open"), host)
+            back()
+            back()
+            assertTrue(active("board.more.subjectsAndExtensions"))
+            tap("app.module.visualizer")
+            val direct = requireNotNull(shadow.nextStartedActivityForResult)
+            shadow.receiveResult(direct.intent, Activity.RESULT_CANCELED, null)
+            settle()
+            assertTrue(active("board.more.subjectsAndExtensions"))
+            tap("dialogs.common.close")
+            var shared = false
+            host.openVisualizer({ file -> assertNull(file); shared = true }, { fail("Sharing restored a menu") })
+            shadow.receiveResult(requireNotNull(shadow.nextStartedActivityForResult).intent,
+                hehs.inkcanvas.qiqi.plugins.livescan.LiveScanContract.REQUEST_SHARE, null)
+            settle()
+            assertTrue(shared)
+            assertFalse(ShadowDialog.getLatestDialog().isShowing)
+            assertNull(shadow.lastRequestedPermission)
+            assertEquals(original, host.board.revision)
+        } finally { controller.pause().stop().destroy() }
+    }
+
     @Test fun visualizerCanBeInstalledDisabledAndRemovedWithoutStartingTheCamera() {
         val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
         val host = controller.get()
@@ -1294,9 +1349,8 @@ class WorkspaceUiTest {
             search.setText("视频展台")
             settle()
             val title = host.str("app.module.visualizer")
-            val results = measuredSheet().walk().filter { it.contentDescription == title && it.isClickable }.toList()
-            assertTrue("Module search result missing", results.isNotEmpty())
-            results.last().performClick()
+            val installResult = title + ", " + host.str("settings.nav.modules")
+            measuredSheet().tap(installResult)
             settle()
             val modules = measuredSheet()
             assertTrue(modules.walk().any { it.tag == "inkcanvas.visualizer" && it.isShown })

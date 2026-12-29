@@ -39,7 +39,7 @@ private fun BoardMenus.insertMenu(back: () -> Unit) {
         anchor = SheetAnchor.FILE
         parent(back)
         command(option("modules.other.visualizer.toolbar.capture", "Camera") { host.capture() })
-        command(option("app.module.visualizer", "Video") { host.features.showVisualizer() })
+        command(option("app.module.visualizer", "Video") { host.features.showVisualizer { insertMenu(back) } })
         command(option("board.more.insertImage", "ImageExport") { files.chooseImage() })
         command(option("board.file.insertPdf", "PDF") { files.choosePdf() })
         command(option("board.file.insertVideo", "Play") { files.chooseVideo() })
@@ -77,7 +77,7 @@ private fun BoardMenus.share(back: (() -> Unit)?) {
     }
 }
 
-private fun BoardMenus.extensionsFor(sheet: InkSheet) {
+private fun BoardMenus.extensionsFor(sheet: InkSheet, back: () -> Unit) {
     val actions = host.features.actions
     sheet.toolTiles(actions.map { action ->
         val glyph = when (action.id) {
@@ -94,7 +94,14 @@ private fun BoardMenus.extensionsFor(sheet: InkSheet) {
             "plugins" -> "Settings"
             else -> "SyncFolder"
         }
-        InkChoice(action.title, glyph) { sheet.dismiss(); action.run() }
+        InkChoice(action.title, glyph) {
+            sheet.dismiss()
+            when (action.id) {
+                "visualizer" -> host.features.showVisualizer(back)
+                "plugins" -> pluginDirectory(back)
+                else -> action.run()
+            }
+        }
     }, columns = 3)
 }
 
@@ -116,7 +123,7 @@ internal fun BoardMenus.more(extensions: Boolean = host.layout.tablet) {
             }
             toolTiles(listOf(
                 option("modules.other.visualizer.toolbar.capture", "Camera") { host.capture() },
-                option("app.module.visualizer", "Video") { host.features.showVisualizer() },
+                option("app.module.visualizer", "Video") { host.features.showVisualizer(::reopen) },
                 option("board.more.insertImage", "ImageExport") { files.chooseImage() },
                 option("board.file.insertPdf", "PDF") { files.choosePdf() },
                 option("board.file.insertVideo", "Play") { files.chooseVideo() },
@@ -151,7 +158,7 @@ internal fun BoardMenus.more(extensions: Boolean = host.layout.tablet) {
                     add(option("board.toolbar.redo", "Redo", enabled = board.canRedo) { board.redo() })
                 })
             }
-        }, { extensionsFor(this) }) { second = it }
+        }, { extensionsFor(this, ::reopen) }) { second = it }
         actions(top = false) {
             divider()
             shortcuts(

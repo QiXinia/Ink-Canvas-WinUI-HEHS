@@ -22,8 +22,8 @@ internal interface FeatureHost {
     /** Private in-app capture. Cancellation never starts a second camera. */
     fun hasLiveScan(): Boolean = false
     fun captureLiveScan(result: (File?) -> Unit) = result(null)
-    fun openVisualizer(share: (File?) -> Unit) {}
-    fun offerVisualizerInstall() = message(str("app.extensions.mobilePackageHint"))
+    fun openVisualizer(share: (File?) -> Unit, onCancel: (() -> Unit)? = null) {}
+    fun offerVisualizerInstall(back: (() -> Unit)? = null) = message(str("app.extensions.mobilePackageHint"))
     fun hasLivePresentation(): Boolean = false
     fun startLivePresentation(frame: (ByteArray) -> Unit, finished: () -> Unit) = finished()
     fun stopLivePresentation() {}

@@ -59,7 +59,7 @@ internal class FeatureSet(private val host: FeatureHost) : AutoCloseable {
         get() = listOf(
             FeatureAction("courseware", "Word / PowerPoint", ::chooseOffice),
             FeatureAction("scanner", host.str("app.scan.title"), ::scan),
-            FeatureAction("visualizer", host.str("app.module.visualizer"), ::showVisualizer),
+            FeatureAction("visualizer", host.str("app.module.visualizer")) { showVisualizer() },
             FeatureAction("assistant", host.str("controls.assistant.title"), assistant::open),
             FeatureAction("geometry", host.str("app.construction.title")) {
                 if (enabled(NativePluginRuntime.GEOMETRY)) geometry.open() else disabled()
@@ -117,13 +117,13 @@ internal class FeatureSet(private val host: FeatureHost) : AutoCloseable {
         }
     }
 
-    fun showVisualizer() {
+    fun showVisualizer(back: (() -> Unit)? = null) {
         if (closed) return
-        if (!nativePlugins.ready(NativePluginRuntime.VISUALIZER)) { host.offerVisualizerInstall(); return }
-        host.openVisualizer { file ->
+        if (!nativePlugins.ready(NativePluginRuntime.VISUALIZER)) { host.offerVisualizerInstall(back); return }
+        host.openVisualizer({ file ->
             if (nativePlugins.ready(NativePluginRuntime.INKCAST)) plugins.openVisualizerShare(file)
             else { file?.delete(); disabled() }
-        }
+        }, back)
     }
 
     fun openLab(editing: BoardObject? = null) {

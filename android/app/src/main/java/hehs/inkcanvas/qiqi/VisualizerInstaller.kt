@@ -32,7 +32,7 @@ internal fun MainActivity.visualizerPanel(back: (() -> Unit)? = null, checkVersi
             text(str("app.extensions.mobilePackageInstalled", VisualizerRelease.version))
             command(InkChoice(str("dialogs.common.open"), "Video", enabled = state.ready) {
                 dismiss()
-                features.showVisualizer()
+                features.showVisualizer(::reopen)
             })
         } else {
             text(str("app.extensions.mobilePackageHint"))

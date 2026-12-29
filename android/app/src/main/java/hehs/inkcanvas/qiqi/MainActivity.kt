@@ -402,13 +402,13 @@ internal open class MainActivity : Activity(), FeatureHost {
 
     override fun hasLivePresentation() = features.nativePlugins.ready(NativePluginRuntime.VISUALIZER)
 
-    override fun offerVisualizerInstall() {
-        if (!closed && !isFinishing) visualizerPanel()
+    override fun offerVisualizerInstall(back: (() -> Unit)?) {
+        if (!closed && !isFinishing) visualizerPanel(back)
     }
 
-    override fun openVisualizer(share: (File?) -> Unit) {
+    override fun openVisualizer(share: (File?) -> Unit, onCancel: (() -> Unit)?) {
         if (closed || working || capturing) return
-        if (!hasLivePresentation()) return offerVisualizerInstall()
+        if (!hasLivePresentation()) return offerVisualizerInstall(onCancel)
         val target = target()
         val uri = runCatching { ExchangeProvider.create(this, "jpg") }.getOrElse {
             message(str("mobile.unavailable"))
@@ -422,7 +422,9 @@ internal open class MainActivity : Activity(), FeatureHost {
         }
         launchPicker(LiveScanContract.requestVisualizer(uri, ::str), uri) { source ->
             visualizerCommand = null
-            files.acceptVisualizer(source, target)
+            if (source != null) files.acceptVisualizer(source, target)
+            else if (!closed && !isFinishing && !isDestroyed && pendingDocument == null && pendingPhotos == null &&
+                activeSheet?.showing != true && this.target() == target) onCancel?.invoke()
         }
     }
 
@@ -635,19 +637,21 @@ internal open class MainActivity : Activity(), FeatureHost {
         }
         if (requestCode == PICK_REQUEST) {
             val command = visualizerCommand
-            if (command != null && resultCode == LiveScanContract.REQUEST_SHARE_STILL) {
-                val still = captureUri
+            if (command != null && (resultCode == LiveScanContract.REQUEST_SHARE_STILL ||
+                    resultCode == LiveScanContract.REQUEST_SHARE)) {
+                val still = captureUri.takeIf { resultCode == LiveScanContract.REQUEST_SHARE_STILL }
                 visualizerCommand = null
+                // Sharing hands control to the pairing flow. It must not also reopen the launch menu.
                 pickerResult = null
                 deliverResult(still)
-                if (still != null) acceptPhoto(still) { file -> if (file != null) command(resultCode, file) }
+                if (resultCode == LiveScanContract.REQUEST_SHARE) command(resultCode, null)
+                else if (still != null) acceptPhoto(still) { file -> if (file != null) command(resultCode, file) }
                 return
             }
             val source = if (resultCode != RESULT_OK) null else captureUri ?: data?.data?.takeIf {
                 acceptsDocument(it)
             }
             deliverResult(source)
-            if (command != null && resultCode == LiveScanContract.REQUEST_SHARE) command(resultCode, null)
         } else super.onActivityResult(requestCode, resultCode, data)
     }
 

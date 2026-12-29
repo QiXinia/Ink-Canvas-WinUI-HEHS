@@ -133,7 +133,7 @@ internal fun BoardMenus.settingsRows(state: SettingsState, reopen: () -> Unit) =
     shortcut("back", "dialogs.common.back", "Esc")
     shortcut("findSettings", "settings.search.placeholder", "Ctrl+F")
 
-    link(PRESENTATION, "app.module.visualizer", "Video") { host.features.showVisualizer() }
+    link(PRESENTATION, "app.module.visualizer", "Video") { host.features.showVisualizer(reopen) }
     link(PRESENTATION, "app.inkCast.title", "Share") { host.features.actions.first { it.id == "inkcast" }.run() }
     link(PRESENTATION, "app.presentation.cloud", "Slideshow") {
         host.features.actions.first { it.id == "cloud-presentation" }.run()
