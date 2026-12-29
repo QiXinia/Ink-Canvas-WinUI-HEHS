@@ -51,7 +51,10 @@ export function mobileLayout(width: number, height: number, mode: string, pdf: b
 export function mobileToolSection(id: string): string {
   if (['tools', 'settings', 'toggleCollapse'].includes(id)) return 'footer';
   if (['assistantSelection', 'aiLibrary', 'explain', 'geometryConstruction', 'inkCast',
-    'pen', 'highlighter', 'laser', 'shapes', 'select', 'eraserOptions', 'undo', 'redo'].includes(id)) return 'extensions';
+    'pen', 'highlighter', 'laser', 'shapes', 'select', 'eraserOptions', 'undo', 'redo', 'boardCloud', 'toolPresets',
+    'replay', 'formulaPlot', 'countdown', 'lottery', 'scoreboard', 'calculator', 'aiCapture', 'aiCaptureFormula',
+    'aiNotes', 'aiSnap', 'screenshot', 'desmos', 'guide', 'update', 'changelog', 'renderHud', 'detachDesktopToolbar',
+    'desktopScreenCapture', 'follow', 'desktopWebAnnotation', 'desktopMcp'].includes(id)) return 'extensions';
   if (['pages', 'layers', 'paper', 'boardSide', 'boardNavigator', 'mouse', 'board', 'exit', 'clear', 'slides', 'reading',
     'zoomOut', 'zoomIn', 'fitPage', 'cover', 'gutter', 'fullscreen', 'pptExit'].includes(id)) return 'view';
   return 'quick';

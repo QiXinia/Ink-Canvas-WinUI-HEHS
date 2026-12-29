@@ -83,6 +83,9 @@ export struct PhoneWorkspace {
   @Prop reading: number = 0;
   @Prop selectedInk: string = '#FF0078D4';
   @Prop hasSelection: boolean = false;
+  @Prop desktopTools: boolean = false;
+  @Prop extendedDesktopTools: boolean = false;
+  @Prop diagnosticsOpen: boolean = false;
   preview: (index: number, width: number, height: number) => BoardPreview =
     (index: number, _width: number, _height: number): BoardPreview =>
       ({ name: (index + 1).toString(), paper: '#FFFFFFFF', paths: [], items: [] });
@@ -180,6 +183,7 @@ export struct PhoneWorkspace {
         new PhoneTool('exportBoardPng', t('modules.infinite.command.exportContentPng'), WindowsGlyph.InsertMedia),
         new PhoneTool('openBoardPage', t('app.menu.openPage'), WindowsGlyph.AddPage),
         new PhoneTool('saveBoardPage', t('app.menu.savePage'), WindowsGlyph.SaveStrokes),
+        new PhoneTool('saveUink', t('app.menu.saveUink'), WindowsGlyph.SaveStrokes),
         new PhoneTool('insertImage', t('board.more.insertImage'), WindowsGlyph.InsertMedia),
         new PhoneTool('insertVideo', t('board.file.insertVideo'), WindowsGlyph.Video)
       ];
@@ -298,8 +302,37 @@ export struct PhoneWorkspace {
     tools.push(new PhoneTool('mouse', t('modules.infinite.command.pan'), WindowsGlyph.Hand));
     tools.push(new PhoneTool('eraserOptions', t('board.toolbar.eraser'), WindowsGlyph.Eraser));
     tools.push(new PhoneTool('redo', t('board.toolbar.redo'), WindowsGlyph.Redo));
-    tools.push(new PhoneTool('tools', t('app.desktopToolbar.moreTools'), WindowsGlyph.Tools));
     tools.push(new PhoneTool('settings', t('board.more.settings'), WindowsGlyph.Settings));
+    tools.push(new PhoneTool('pptWps', t('app.menu.openInOffice'), WindowsGlyph.Document));
+    tools.push(new PhoneTool('boardCloud', t('app.module.cloudSync'), WindowsGlyph.Library));
+    tools.push(new PhoneTool('toolPresets', t('app.module.toolProfiles'), WindowsGlyph.PenWpf));
+    tools.push(new PhoneTool('replay', t('app.menu.replay'), WindowsGlyph.ReplayWpf));
+    tools.push(new PhoneTool('formulaPlot', t('app.menu.formulaPlot'), WindowsGlyph.ShapesWpf));
+    tools.push(new PhoneTool('countdown', t('app.menu.countdown'), WindowsGlyph.TimerWpf));
+    tools.push(new PhoneTool('lottery', t('app.lottery.title'), WindowsGlyph.Agent));
+    tools.push(new PhoneTool('scoreboard', t('app.classroom.scoreboard'), WindowsGlyph.SlideList));
+    tools.push(new PhoneTool('calculator', t('app.classroom.calculator'), WindowsGlyph.Calculator));
+    tools.push(new PhoneTool('aiCapture', t('app.menu.aiCapture'), WindowsGlyph.Assistant));
+    tools.push(new PhoneTool('aiCaptureFormula', t('app.menu.aiCaptureFormula'), WindowsGlyph.Assistant));
+    tools.push(new PhoneTool('aiNotes', t('app.menu.aiNotes'), WindowsGlyph.GuideWpf));
+    tools.push(new PhoneTool('aiSnap', t('app.menu.aiSnap'), WindowsGlyph.ShapesWpf));
+    tools.push(new PhoneTool('screenshot', t('app.menu.screenshot'), WindowsGlyph.Camera));
+    tools.push(new PhoneTool('desmos', 'Desmos', WindowsGlyph.Calculator));
+    tools.push(new PhoneTool('guide', t('app.menu.guide'), WindowsGlyph.GuideWpf));
+    tools.push(new PhoneTool('update', t('settings.common.checkUpdate'), WindowsGlyph.Add));
+    tools.push(new PhoneTool('changelog', t('settings.about.changelog.title'), WindowsGlyph.Document));
+    tools.push(new PhoneTool('renderHud', t(this.diagnosticsOpen ? 'app.menu.closeRenderDiagnostics' :
+      'app.menu.renderDiagnostics'), WindowsGlyph.Settings));
+    if (this.desktopTools) {
+      tools.push(new PhoneTool('detachDesktopToolbar', t(this.extendedDesktopTools ? 'app.menu.detachDesktopToolbar' :
+        'app.menu.detachFloatingToolbar'), WindowsGlyph.LRSwitch));
+    }
+    if (this.extendedDesktopTools) {
+      tools.push(new PhoneTool('desktopScreenCapture', t('app.menu.desktopScreenCapture'), WindowsGlyph.Camera));
+      tools.push(new PhoneTool('follow', t('app.menu.followWindow'), WindowsGlyph.Cursor));
+      tools.push(new PhoneTool('desktopWebAnnotation', t('settings.classroom.webAnnotation.title'), WindowsGlyph.Document));
+      tools.push(new PhoneTool('desktopMcp', t('app.module.mcp'), WindowsGlyph.Agent));
+    }
     if (this.layout().compact) tools.push(new PhoneTool('toggleCollapse', t('board.toolbar.collapse'), WindowsGlyph.FoldWpf));
     if (this.mode === 'board' && !this.sideBoard) tools.push(new PhoneTool('exit', t('board.dock.exitBoard'), WindowsGlyph.ExitBoard));
     if (this.mode === 'annotate') tools.push(new PhoneTool('fingerMode', t('floatingBar.fingerMode.label'), WindowsGlyph.Gesture));
@@ -308,7 +341,7 @@ export struct PhoneWorkspace {
       tools.push(new PhoneTool('clearPage', t('app.board.clearPage'), WindowsGlyph.Delete));
     }
     return tools.filter((tool: PhoneTool) => !this.unavailableTools.includes(tool.id) && (this.allowInkCommands || !isInkEditingCommand(tool.id)) &&
-      (this.allowShare || tool.id !== 'shareCanvas') && !shown.includes(tool.id));
+      (this.allowShare || (tool.id !== 'shareCanvas' && tool.id !== 'screenshot')) && !shown.includes(tool.id));
   }
 
   private readingItem(): PhoneTool {
@@ -624,7 +657,7 @@ export struct PhoneWorkspace {
         new PhoneTool(id, t('app.presentation.labTitle'), WindowsGlyph.TimerWpf));
   }
 
-  private toolsInMenuHeader(): boolean { return this.sheet === 'more' && this.heightVp < 360; }
+  private settingsInMenuHeader(): boolean { return this.sheet === 'more' && this.heightVp < 360; }
 
   @Builder
   private BoardShortcuts() {
@@ -689,7 +722,7 @@ export struct PhoneWorkspace {
     Divider().color(themeTokens(this.dark).stroke).margin({ top: 4, bottom: 4 })
     Row({ space: 4 }) {
       ForEach(this.sections().filter((tool: PhoneTool) => mobileToolSection(tool.id) === 'footer' &&
-        (tool.id !== 'tools' || !this.toolsInMenuHeader())), (item: PhoneTool) => {
+        (tool.id !== 'settings' || !this.settingsInMenuHeader())), (item: PhoneTool) => {
         Button({ type: ButtonType.Normal }) {
           Column({ space: 3 }) {
             this.Glyph(item.glyph, item.text)
@@ -827,8 +860,8 @@ export struct PhoneWorkspace {
         }
         Text(this.title()).layoutWeight(1).fontSize(19)
           .fontWeight(FontWeight.Medium).fontColor(themeTokens(this.dark).textPrimary).maxLines(2)
-        if (this.toolsInMenuHeader()) {
-          this.ButtonItem('tools', t('app.desktopToolbar.moreTools'), WindowsGlyph.Tools)
+        if (this.settingsInMenuHeader()) {
+          this.ButtonItem('settings', t('board.more.settings'), WindowsGlyph.Settings)
         }
         this.ButtonItem('dismiss', t('dialogs.common.close'), WindowsGlyph.Close)
       }.width('100%').padding({ left: this.canGoUp ? 0 : 8 })

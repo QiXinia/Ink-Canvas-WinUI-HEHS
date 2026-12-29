@@ -2,20 +2,8 @@ import { t } from '@inkcanvas/core';
 import { IconGlyph } from './IconGlyph';
 import { themeTokens } from './ThemeTokens';
 import { WindowsGlyph } from './WindowsGlyphs';
-
-export enum SettingsPage {
-  General,
-  Writing,
-  Canvas,
-  Touch,
-  Appearance,
-  Presentation,
-  Lottery,
-  Extensions,
-  Backup,
-  Storage,
-  About
-}
+import { SettingsPage } from './SettingsSearch';
+import type { SettingsSearchItem } from './SettingsSearch';
 
 interface SettingsCategory {
   titleKey: string;
@@ -35,8 +23,13 @@ const categories: SettingsCategory[] = [
   { titleKey: 'settings.nav.modules', glyph: 0xF4DD, groupKey: 'settings.nav.groupClassroom', keywordsKey: 'settings.nav.modules.keywords' },
   { titleKey: 'settings.nav.archive', glyph: 0xF68A, groupKey: 'settings.nav.groupData', keywordsKey: 'settings.nav.archive.keywords' },
   { titleKey: 'settings.nav.storage', glyph: 0xF41D, groupKey: 'settings.nav.groupData', keywordsKey: 'settings.nav.storage.keywords' },
-  { titleKey: 'settings.nav.about', glyph: 0xF4AB, groupKey: 'settings.nav.groupData', keywordsKey: 'settings.nav.about.keywords' }
+  { titleKey: 'settings.nav.about', glyph: 0xF4AB, groupKey: 'settings.nav.groupData', keywordsKey: 'settings.nav.about.keywords' },
+  { titleKey: 'settings.nav.shortcuts', glyph: 0xF4C3, groupKey: 'settings.nav.groupUsage', keywordsKey: 'settings.nav.shortcuts.keywords' }
 ];
+
+const navigationOrder: SettingsPage[] = [SettingsPage.General, SettingsPage.Writing, SettingsPage.Canvas,
+  SettingsPage.Touch, SettingsPage.Appearance, SettingsPage.Shortcuts, SettingsPage.Presentation, SettingsPage.Lottery,
+  SettingsPage.Extensions, SettingsPage.Backup, SettingsPage.Storage, SettingsPage.About];
 
 export function settingsPageTitle(page: SettingsPage): string {
   return t(categories[page].titleKey);
@@ -58,8 +51,7 @@ export struct SettingsNavigation {
   }
 
   private pages(query: string): SettingsPage[] {
-    return categories.map((_: SettingsCategory, index: number) => index as SettingsPage)
-      .filter((page: SettingsPage) => this.matches(categories[page], query));
+    return navigationOrder.filter((page: SettingsPage) => this.matches(categories[page], query));
   }
 
   build() {
@@ -119,5 +111,34 @@ export struct SettingsNavigation {
     .height('100%')
     .align(Alignment.TopStart)
     .scrollBar(BarState.Auto)
+  }
+}
+
+@Component
+export struct SettingsSearchResults {
+  @Prop items: SettingsSearchItem[] = [];
+  @Prop dark: boolean = false;
+  label: (key: string) => string = (key: string) => t(key);
+  onSelect: (item: SettingsSearchItem) => void = () => {};
+
+  build() {
+    Scroll() {
+      Column({ space: 4 }) {
+        ForEach(this.items, (item: SettingsSearchItem) => {
+          Button({ type: ButtonType.Normal }) {
+            Column({ space: 3 }) {
+              Text(this.label(item.titleKey)).fontSize(14).fontColor(themeTokens(this.dark).textPrimary)
+                .maxLines(3).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
+              Text(settingsPageTitle(item.page) + (item.chord ? ' · ' + item.chord : ''))
+                .fontSize(12).fontColor(themeTokens(this.dark).textSecondary).width('100%')
+            }.width('100%').alignItems(HorizontalAlign.Start)
+          }.width('100%').constraintSize({ minHeight: 52 }).padding({ left: 12, right: 10, top: 5, bottom: 5 })
+            .borderRadius(8).backgroundColor(themeTokens(this.dark).surfaceAlt)
+            .id('settings-result-' + item.id)
+            .accessibilityText(this.label(item.titleKey) + ' · ' + settingsPageTitle(item.page))
+            .onClick(() => this.onSelect(item))
+        }, (item: SettingsSearchItem) => item.id)
+      }.width('100%')
+    }.width('100%').height('100%').align(Alignment.TopStart).scrollBar(BarState.Auto)
   }
 }

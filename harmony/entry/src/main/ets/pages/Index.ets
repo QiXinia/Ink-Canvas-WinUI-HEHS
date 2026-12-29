@@ -117,12 +117,18 @@ import {
   DocumentViewport,
   BoardNavigator,
   SettingsNavigation,
+  SettingsSearchResults,
   SettingsChoice,
   SettingsSwitch,
   SettingsPage,
   settingsPageTitle,
+  findSettingsItems,
+  mobileShortcutItems,
+  settingItemId,
+  settingControlId,
   setIconStyleRegular
 } from '@inkcanvas/controls';
+import type { SettingsSearchItem } from '@inkcanvas/controls';
 import {
   InkController,
   PointerKind,
@@ -602,6 +608,8 @@ struct Index {
   @State storedHistoryCount: number = 0;
   @State storedInkCount: number = 0;
   private settingsScroller: Scroller = new Scroller();
+  @State private settingsFocusItem: string = '';
+  private settingsRevealRequest: number = 0;
   @State boardOpen: boolean = false;
   @State shareBusy: boolean = false;
   @State inkCastPanelOpen: boolean = false;
@@ -745,6 +753,7 @@ struct Index {
   @State private boardPdfRendererMounted: boolean = false;
   @StorageProp('inkcanvasBoardPdfTiles') private boardPdfDiagnostics: boolean = false;
   private boardPdfReported = new WeakSet<image.PixelMap>();
+  private boardPdfObservation: number = -1;
   private boardPdfWorkBusy: boolean = false;
   private boardPdfBridge: OfficePageSource = new OfficePageSource();
   private boardPdfTiles: BoardPdfTileCache = new BoardPdfTileCache();
@@ -1084,7 +1093,7 @@ struct Index {
     this.mediaCache = new StorageService(getContext(this).cacheDir);
     this.boardPdfTiles.initialize(getContext(this).cacheDir, () => {
       if (this.boardOpen && !this.scanBackground) this.refreshScene();
-    });
+    }, () => DEBUG && this.boardPdfDiagnostics);
     // 语言必须在其后任何 t() 之前装载：先读 Settings.json，再初始化助手库等文本。
     const settingsText = this.storage.readText('Settings.json');
     if (settingsText !== null) {
@@ -3751,6 +3760,8 @@ struct Index {
           nextAnimation: this.pptStage < this.pptStages, hasNotes: this.officeNotes.length > 0,
           hasMedia: this.pptMedia.length > 0, selectedInk: '#' + (this.currentPacked >>> 0).toString(16).padStart(8, '0'),
           hasSelection: this.selectionToolbarOpen,
+          desktopTools: is2in1() || supportsTabletToolbar(), extendedDesktopTools: is2in1(),
+          diagnosticsOpen: this.renderHudOpen,
           onCommand: (id: string) => this.handleMobileCommand(id)
         }).zIndex(this.mobileSheet ? 19 : 0)
           .accessibilityLevel(this.yesNoOpen ? 'no-hide-descendants' : 'auto')
@@ -4251,6 +4262,8 @@ struct Index {
   }
 
   private selectSettingsPage(page: SettingsPage): void {
+    this.settingsRevealRequest++;
+    this.settingsFocusItem = '';
     if (this.settingsCategoryOpen || this.windowWidth >= SETTINGS_WIDE_MIN_WIDTH) {
       this.settingsScroller.scrollEdge(Edge.Top);
     }
@@ -4268,6 +4281,8 @@ struct Index {
   }
 
   private closeSettingsPage(): void {
+    this.settingsRevealRequest++;
+    this.settingsFocusItem = '';
     if (this.settingsSearching) {
       this.settingsSearching = false;
       this.settingsQuery = '';
@@ -4276,6 +4291,54 @@ struct Index {
     } else {
       this.settingsOpen = false;
     }
+  }
+
+  private settingsItemTitle(key: string): string {
+    if (key === 'settings.archive.retentionDays.title') {
+      return t(key, this.settings.automation.autoDelSavedFilesDaysThreshold);
+    }
+    if (key === 'settings.storage.library.title') return t(key, this.storedBoardCount, this.storedHistoryCount);
+    if (key === 'settings.appearance.toolbar.desktop' && !is2in1()) return t('settings.appearance.toolbar.floating');
+    return t(key);
+  }
+
+  private matchingSettings(): SettingsSearchItem[] {
+    return findSettingsItems(this.settingsQuery, (key: string) => this.settingsItemTitle(key),
+      (capability: string): boolean => {
+        if (capability === 'desktopToolbar') return is2in1() || supportsTabletToolbar();
+        return true;
+      });
+  }
+
+  private focusSetting(item: SettingsSearchItem): void {
+    this.selectSettingsPage(item.page);
+    if (item.page === SettingsPage.Writing) this.writingSection = item.section;
+    this.settingsFocusItem = item.id;
+    const request = ++this.settingsRevealRequest;
+    setTimeout(() => this.scrollToSetting(request, 0), 0);
+  }
+
+  private scrollToSetting(request: number, attempt: number): void {
+    if (!this.settingsOpen || this.settingsRevealRequest !== request || !this.settingsFocusItem) return;
+    try {
+      const ui = this.getUIContext();
+      const components = ui.getComponentUtils();
+      const compactScript = this.settingsPage === SettingsPage.Writing && this.writingSection === 2 &&
+        this.shortWritingSettings().previewWidth > 0;
+      const scroll = components.getRectangleById(compactScript ? 'smart-script-content-scroll' : 'settings-content-scroll');
+      const item = components.getRectangleById(settingControlId(this.settingsFocusItem));
+      if (scroll.size.height > 0 && item.size.height > 0) {
+        const offset = this.settingsScroller.currentOffset().yOffset;
+        const difference = ui.px2vp(item.windowOffset.y - scroll.windowOffset.y);
+        this.settingsScroller.scrollTo({ xOffset: 0, yOffset: Math.max(0, offset + difference - 12), animation: false });
+        return;
+      }
+    } catch {}
+    if (attempt < 7) setTimeout(() => this.scrollToSetting(request, attempt + 1), 25);
+  }
+
+  private settingBorder(key: string): number {
+    return this.settingsFocusItem === settingItemId(key) ? 2 : 0;
   }
 
   onPageHide(): void {
@@ -4539,6 +4602,10 @@ struct Index {
             .accessibilityText(t('settings.search.placeholder'))
             .onAppear(() => { this.getUIContext().getFocusController().requestFocus('settingsQuery'); })
             .onChange((value: string) => { this.settingsQuery = value; })
+            .onSubmit(() => {
+              const first = this.matchingSettings()[0];
+              if (first !== undefined) this.focusSetting(first);
+            })
         }.width('100%').height(48)
       } else {
         Button({ type: ButtonType.Normal }) {
@@ -4554,10 +4621,15 @@ struct Index {
           .accessibilityText(t('settings.search.placeholder')).onClick(() => { this.settingsSearching = true; })
       }
       Column() {
-        SettingsNavigation({ page: this.settingsPage, query: this.settingsQuery, dark: this.dark,
-          compact: this.windowWidth < SETTINGS_WIDE_MIN_WIDTH,
-          useIconFont: this.iconFontReady, regular: this.settings.appearance.isIconRegularStyle,
-          onSelect: (page: SettingsPage) => this.selectSettingsPage(page) })
+        if (this.settingsSearching && this.matchingSettings().length > 0) {
+          SettingsSearchResults({ dark: this.dark, items: this.matchingSettings(),
+            label: (key: string) => this.settingsItemTitle(key), onSelect: (item: SettingsSearchItem) => this.focusSetting(item) })
+        } else {
+          SettingsNavigation({ page: this.settingsPage, query: this.settingsQuery, dark: this.dark,
+            compact: this.windowWidth < SETTINGS_WIDE_MIN_WIDTH,
+            useIconFont: this.iconFontReady, regular: this.settings.appearance.isIconRegularStyle,
+            onSelect: (page: SettingsPage) => this.selectSettingsPage(page) })
+        }
       }
       .layoutWeight(1)
     }
@@ -4609,6 +4681,8 @@ struct Index {
           this.SettingsAdvanced()
         } else if (this.settingsPage === SettingsPage.Appearance) {
           this.SettingsAppearance()
+        } else if (this.settingsPage === SettingsPage.Shortcuts) {
+          this.SettingsShortcuts()
         } else if (this.settingsPage === SettingsPage.Presentation) {
           this.SettingsBehavior()
         } else if (this.settingsPage === SettingsPage.Lottery) {
@@ -4625,7 +4699,7 @@ struct Index {
       }.width('100%').constraintSize({ maxWidth: 780 })
         .padding({ left: 18, right: 18, top: this.settingsPage === SettingsPage.Writing ? 0 : 16, bottom: 20 })
         .alignItems(HorizontalAlign.Start)
-    }.width('100%').layoutWeight(1).align(Alignment.Top).scrollBar(BarState.Auto)
+    }.width('100%').layoutWeight(1).align(Alignment.Top).scrollBar(BarState.Auto).id('settings-content-scroll')
   }
 
   @Builder
@@ -4653,7 +4727,7 @@ struct Index {
             .backgroundColor(themeTokens(this.dark).surfaceAlt)
           Divider().vertical(true).width(1).height('100%').color(themeTokens(this.dark).stroke)
           Column() { this.SettingsContent() }.layoutWeight(1).height('100%')
-        } else if (this.settingsCategoryOpen) {
+        } else if (this.settingsCategoryOpen && !this.settingsSearching) {
           this.SettingsContent()
         } else {
           this.SettingsSidebar()
@@ -4683,8 +4757,10 @@ struct Index {
   }
 
   @Builder
-  SettingToggle(label: string, isOn: () => boolean, onChanged: (value: boolean) => void) {
-    SettingsSwitch({ dark: this.dark, label: label, checked: isOn(), onChanged: onChanged })
+  SettingToggle(key: string, isOn: () => boolean, onChanged: (value: boolean) => void) {
+    SettingsSwitch({ dark: this.dark, label: this.settingsItemTitle(key), checked: isOn(), onChanged: onChanged })
+      .id(settingControlId(settingItemId(key))).border({ width: this.settingBorder(key), radius: 8,
+        color: themeTokens(this.dark).accent })
   }
 
   @Builder
@@ -4714,11 +4790,11 @@ struct Index {
   }
 
   @Builder
-  SettingSlider(label: string, value: () => number, min: number, max: number, step: number,
+  SettingSlider(key: string, value: () => number, min: number, max: number, step: number,
     onChanged: (value: number) => void, unit: string = '', onPreview?: (value: number) => void) {
     Column() {
       Row({ space: 12 }) {
-        Text(label).fontSize(14).fontColor(themeTokens(this.dark).textPrimary).layoutWeight(1)
+        Text(this.settingsItemTitle(key)).fontSize(14).fontColor(themeTokens(this.dark).textPrimary).layoutWeight(1)
         Text((step < 1 ? value().toFixed(2) : Math.round(value()).toString()) + unit)
           .fontSize(14).fontColor(themeTokens(this.dark).accent).fontWeight(FontWeight.Medium)
       }.width('100%')
@@ -4726,25 +4802,29 @@ struct Index {
         .width('100%').height(44).trackThickness(4)
         .trackColor(this.dark ? '#40FFFFFF' : '#28000000').selectedColor(themeTokens(this.dark).accent)
         .blockColor(themeTokens(this.dark).accent).blockSize({ width: 16, height: 16 })
-        .accessibilityText(label)
+        .accessibilityText(this.settingsItemTitle(key))
         .onChange((v: number, mode: SliderChangeMode) => {
           if (mode === SliderChangeMode.End || mode === SliderChangeMode.Click) onChanged(v);
           else onPreview?.(v);
         })
     }.width('100%').padding({ left: 14, right: 14, top: 12 })
       .borderRadius(8).backgroundColor(themeTokens(this.dark).surfaceAlt)
+      .id(settingControlId(settingItemId(key))).border({ width: this.settingBorder(key), radius: 8,
+        color: themeTokens(this.dark).accent })
   }
 
   @Builder
-  SettingOptions(label: () => string, options: string[], selected: () => number, onPick: (index: number) => void) {
-    SettingsChoice({ dark: this.dark, label: label(), options: options, selected: selected(), onPick: onPick,
-      useIconFont: this.iconFontReady })
+  SettingOptions(key: string, options: string[], selected: () => number, onPick: (index: number) => void) {
+    SettingsChoice({ dark: this.dark, label: this.settingsItemTitle(key), options: options, selected: selected(),
+      onPick: onPick, useIconFont: this.iconFontReady })
+      .id(settingControlId(settingItemId(key))).border({ width: this.settingBorder(key), radius: 8,
+        color: themeTokens(this.dark).accent })
   }
 
   @Builder
-  SettingButton(label: string, buttonLabel: string, onTap: () => void, enabled: () => boolean = () => true) {
+  SettingButton(key: string, buttonLabel: string, onTap: () => void, enabled: () => boolean = () => true) {
     Row({ space: 12 }) {
-      Text(label).fontSize(14).fontColor(themeTokens(this.dark).textPrimary).layoutWeight(1)
+      Text(this.settingsItemTitle(key)).fontSize(14).fontColor(themeTokens(this.dark).textPrimary).layoutWeight(1)
       Button({ type: ButtonType.Normal }) {
         Text(buttonLabel).fontSize(14).textAlign(TextAlign.Center).fontColor(themeTokens(this.dark).accent)
       }.padding({ left: 12, right: 12, top: 6, bottom: 6 }).backgroundColor(themeTokens(this.dark).accentSoft)
@@ -4753,6 +4833,26 @@ struct Index {
     }.width('100%').constraintSize({ minHeight: 54 })
       .padding({ left: 14, right: 8, top: 5, bottom: 5 })
       .borderRadius(8).backgroundColor(themeTokens(this.dark).surfaceAlt)
+      .id(settingControlId(settingItemId(key))).border({ width: this.settingBorder(key), radius: 8,
+        color: themeTokens(this.dark).accent })
+  }
+
+  @Builder
+  private SettingsShortcuts() {
+    ForEach([0, 1, 2], (section: number) => {
+      this.SettingSection(t(section === 0 ? 'settings.shortcuts.section.edit' :
+        section === 1 ? 'settings.shortcuts.section.window' : 'settings.nav.presentation'))
+      ForEach(mobileShortcutItems.filter((item: SettingsSearchItem) => item.section === section),
+        (item: SettingsSearchItem) => {
+          Row({ space: 12 }) {
+            Text(t(item.titleKey)).fontSize(14).fontColor(themeTokens(this.dark).textPrimary).layoutWeight(1)
+            Text(item.chord ?? '').textAlign(TextAlign.End).fontSize(13).fontFamily('monospace')
+              .fontColor(themeTokens(this.dark).accent).constraintSize({ maxWidth: '48%' })
+          }.width('100%').constraintSize({ minHeight: 48 }).padding(12).borderRadius(8)
+            .backgroundColor(themeTokens(this.dark).surfaceAlt).id(settingControlId(item.id))
+            .border({ width: this.settingsFocusItem === item.id ? 2 : 0, radius: 8, color: themeTokens(this.dark).accent })
+        }, (item: SettingsSearchItem) => item.id)
+    }, (section: number) => section.toString())
   }
 
   @Builder
@@ -4766,17 +4866,17 @@ struct Index {
   @Builder
   SettingsStartup() {
     this.SettingSection(t('settings.general.section.startup'))
-    this.SettingToggle(t('settings.general.foldAtStartup.title'), () => this.settings.startup.isFoldAtStartup, (v: boolean) => {
+    this.SettingToggle('settings.general.foldAtStartup.title', () => this.settings.startup.isFoldAtStartup, (v: boolean) => {
       this.settings.startup.isFoldAtStartup = v;
       this.touchSettings();
     })
-    this.SettingToggle(t('settings.general.confirmExit.title'), () => this.settings.advanced.isSecondConfimeWhenShutdownApp, (v: boolean) => {
+    this.SettingToggle('settings.general.confirmExit.title', () => this.settings.advanced.isSecondConfimeWhenShutdownApp, (v: boolean) => {
       this.settings.advanced.isSecondConfimeWhenShutdownApp = v;
       this.touchSettings();
     })
     this.SettingSection(t('settings.general.section.appManagement'))
-    this.SettingButton(t('settings.general.resetRecommended.title'), t('dialogs.common.reset'), () => { void this.resetSettingsFromPanel(); })
-    this.SettingButton(t('settings.general.endSession.title'), t('settings.general.exitSession.action'), () => {
+    this.SettingButton('settings.general.resetRecommended.title', t('dialogs.common.reset'), () => { void this.resetSettingsFromPanel(); })
+    this.SettingButton('settings.general.endSession.title', t('settings.general.exitSession.action'), () => {
       this.settingsOpen = false;
       this.requestExit();
     })
@@ -4785,35 +4885,35 @@ struct Index {
   @Builder
   SettingsCanvas() {
     this.SettingSection(t('settings.canvas.section.board'))
-    this.SettingToggle(t('settings.canvas.compress.title'), () => this.settings.canvas.isCompressPicturesUploaded, (v: boolean) => {
+    this.SettingToggle('settings.canvas.compress.title', () => this.settings.canvas.isCompressPicturesUploaded, (v: boolean) => {
       this.settings.canvas.isCompressPicturesUploaded = v;
       this.touchSettings();
     })
-    this.SettingToggle(t('settings.writing.cursor.title'), () => this.settings.canvas.isShowCursor, (v: boolean) => {
-      this.settings.canvas.isShowCursor = v;
-      if (!v) {
-        this.cursorVisible = false;
-      }
-      this.touchSettings();
-    })
-    this.SettingToggle(t('settings.canvas.hideInk.title'), () => this.settings.canvas.hideStrokeWhenSelecting, (v: boolean) => {
+    this.SettingToggle('settings.canvas.hideInk.title', () => this.settings.canvas.hideStrokeWhenSelecting, (v: boolean) => {
       this.settings.canvas.hideStrokeWhenSelecting = v;
       this.touchSettings();
       this.refreshScene();
     })
-    this.SettingToggle(t('settings.canvas.smoothInk.title'), () => this.inkSmoothEnabled, (value: boolean) => {
+    this.SettingToggle('settings.canvas.smoothInk.title', () => this.inkSmoothEnabled, (value: boolean) => {
       this.inkSmoothEnabled = value;
       this.persistUiPrefs();
       this.refreshScene();
     })
-    this.SettingToggle(t('settings.canvas.whiteboard.title'), () => this.settings.canvas.usingWhiteboard, (v: boolean) => {
+    this.SettingToggle('settings.canvas.whiteboard.title', () => this.settings.canvas.usingWhiteboard, (v: boolean) => {
       this.settings.canvas.usingWhiteboard = v;
       this.board.Background = v ? BoardBackground.White : BoardBackground.Black;
       if (this.boardOpen) this.setBoardPaper(this.board.Background);
       this.touchSettings();
     })
-    this.SettingToggle(t('settings.canvas.autoClear.title'), () => this.settings.automation.isAutoClearWhenExitingWritingMode, (v: boolean) => {
+    this.SettingToggle('settings.canvas.autoClear.title', () => this.settings.automation.isAutoClearWhenExitingWritingMode, (v: boolean) => {
       this.settings.automation.isAutoClearWhenExitingWritingMode = v;
+      this.touchSettings();
+    })
+    this.SettingSection(t('settings.canvas.section.selection'))
+    this.SettingToggle('settings.canvas.fullRegion.title', () => this.selectFullyEnclosed, (value: boolean) => {
+      this.selectFullyEnclosed = value;
+      this.controller.RequireFullRegionSelection = value;
+      this.settings.canvas.requireFullRegionSelection = value;
       this.touchSettings();
     })
   }
@@ -4928,16 +5028,23 @@ struct Index {
           this.controller.CurrentAttributes.TaperKind = toTaperKind(index);
           this.applyPenWidths();
           this.touchSettings();
-        } })
+        } }).id(settingControlId('writing.inkStyle')).border({ width: this.settingBorder('settings.writing.inkStyle.title'),
+          radius: 8, color: themeTokens(this.dark).accent })
       PenNibRow({ dark: this.dark, penNib: this.settings.canvas.penNib, onNib: (i: number) => {
         this.settings.canvas.penNib = i;
         this.controller.CurrentAttributes.Nib = i;
         this.touchSettings();
-      } })
+      } }).id(settingControlId('writing.penNib')).border({ width: this.settingBorder('settings.writing.penNib.title'),
+        radius: 8, color: themeTokens(this.dark).accent })
     }.width('100%').padding(12).borderRadius(8).backgroundColor(themeTokens(this.dark).surfaceAlt)
-    this.SettingSlider(t('controls.boardPenPalette.penWidth'), () => this.widthMenu, 1, 30, 1, (v: number) => {
+    this.SettingSlider('controls.boardPenPalette.penWidth', () => this.widthMenu, 1, 30, 1, (v: number) => {
       this.widthMenu = v;
       this.applyPenWidths();
+      this.touchSettings();
+    })
+    this.SettingToggle('settings.writing.cursor.title', () => this.settings.canvas.isShowCursor, (value: boolean) => {
+      this.settings.canvas.isShowCursor = value;
+      if (!value) this.cursorVisible = false;
       this.touchSettings();
     })
     this.SettingsInkWashAndHighlighter()
@@ -4965,7 +5072,8 @@ struct Index {
       active: this.settings.canvas.strokePathMode ?? 0, onPick: (mode: number) => {
         this.settings.canvas.strokePathMode = mode;
         this.savePenDynamics();
-      } })
+      } }).id(settingControlId('writing.pathMode')).border({ width: this.settingBorder('settings.writing.pathMode.title'),
+        radius: 8, color: themeTokens(this.dark).accent })
     WritingChoices({ dark: this.dark, label: t('settings.writing.pressureCurve.title'), columns: this.windowWidth >= 350 ? 3 : 2,
       labels: [t('settings.writing.pressureCurve.linear'), t('settings.writing.pressureCurve.const'),
         t('settings.writing.pressureCurve.sqrt'), t('settings.writing.pressureCurve.cbrt'),
@@ -4973,34 +5081,36 @@ struct Index {
       active: this.settings.canvas.pressureCurve ?? 0, onPick: (curve: number) => {
         this.settings.canvas.pressureCurve = curve;
         this.savePenDynamics();
-      } })
-    this.SettingToggle(t('settings.writing.hardwarePressure.title'), () => this.settings.canvas.UseHardwarePressure, (v: boolean) => {
+      } }).id(settingControlId('writing.pressureCurve')).border({
+        width: this.settingBorder('settings.writing.pressureCurve.title'), radius: 8, color: themeTokens(this.dark).accent
+      })
+    this.SettingToggle('settings.writing.hardwarePressure.title', () => this.settings.canvas.UseHardwarePressure, (v: boolean) => {
       this.settings.canvas.UseHardwarePressure = v;
       this.touchSettings();
     })
-    this.SettingToggle(t('settings.writing.penTilt.title'), () => this.settings.canvas.UsePenTilt, (v: boolean) => {
+    this.SettingToggle('settings.writing.penTilt.title', () => this.settings.canvas.UsePenTilt, (v: boolean) => {
       this.settings.canvas.UsePenTilt = v;
       this.touchSettings();
     })
-    this.SettingSlider(t('settings.writing.pressureSensitivity.title'), () => (this.settings.canvas.pressureSensitivity ?? 1) * 100,
+    this.SettingSlider('settings.writing.pressureSensitivity.title', () => (this.settings.canvas.pressureSensitivity ?? 1) * 100,
       50, 180, 5, (value: number) => {
         this.settings.canvas.pressureSensitivity = Math.abs(value - 100) < 0.5 ? null : value / 100;
         this.writingPreview = null;
         this.savePenDynamics();
       }, '%', (value: number) => this.previewPressure('sensitivity', value))
-    this.SettingSlider(t('settings.writing.pressureMin.title'), () => (this.settings.canvas.pressureMinimum ?? 0) * 100,
+    this.SettingSlider('settings.writing.pressureMin.title', () => (this.settings.canvas.pressureMinimum ?? 0) * 100,
       0, 35, 5, (value: number) => {
         this.settings.canvas.pressureMinimum = value <= 0.5 ? null : value / 100;
         this.writingPreview = null;
         this.savePenDynamics();
       }, '%', (value: number) => this.previewPressure('minimum', value))
-    this.SettingSlider(t('settings.writing.pressureMax.title'), () => (this.settings.canvas.pressureMaximum ?? 1) * 100,
+    this.SettingSlider('settings.writing.pressureMax.title', () => (this.settings.canvas.pressureMaximum ?? 1) * 100,
       60, 100, 5, (value: number) => {
         this.settings.canvas.pressureMaximum = value >= 99.5 ? null : value / 100;
         this.writingPreview = null;
         this.savePenDynamics();
       }, '%', (value: number) => this.previewPressure('maximum', value))
-    this.SettingToggle(t('settings.writing.repairLift.title'), () => this.settings.canvas.RepairLiftHook === true, (v: boolean) => {
+    this.SettingToggle('settings.writing.repairLift.title', () => this.settings.canvas.RepairLiftHook === true, (v: boolean) => {
       this.settings.canvas.RepairLiftHook = v;
       this.controller.RepairLiftHook = v;
       this.touchSettings();
@@ -5027,7 +5137,7 @@ struct Index {
           this.SmartScriptAdjustments()
           this.SettingInfo(() => t('settings.writing.smartScript.note'))
         }.width('100%').padding({ bottom: 12, right: 3 })
-      }.layoutWeight(1).height('100%').align(Alignment.Top).scrollBar(BarState.Auto)
+      }.layoutWeight(1).height('100%').align(Alignment.Top).scrollBar(BarState.Auto).id('smart-script-content-scroll')
     }.width('100%').constraintSize({ maxWidth: 780 }).layoutWeight(1).alignItems(VerticalAlign.Top)
       .padding({ left: 12, right: 12, bottom: 8 })
   }
@@ -5036,6 +5146,8 @@ struct Index {
   private SmartScriptStrength(columns: number) {
     WritingChoices({ dark: this.dark, active: this.settings.canvas.smartScript ?? 0, columns,
       labels: this.smartScriptStrengthLabels(), onPick: (mode: number) => this.setSmartScriptMode(mode) })
+      .id(settingControlId('writing.smartScript')).border({ width: this.settingBorder('settings.writing.smartScript.title'),
+        radius: 8, color: themeTokens(this.dark).accent })
   }
 
   @Builder
@@ -5048,27 +5160,27 @@ struct Index {
 
   @Builder
   private SmartScriptAdjustments() {
-    this.SettingSlider(t('settings.writing.smartScript.characterSpacing'), () => (this.settings.canvas.smartScriptCharacterSpacing ?? 1) * 100,
+    this.SettingSlider('settings.writing.smartScript.characterSpacing', () => (this.settings.canvas.smartScriptCharacterSpacing ?? 1) * 100,
       60, 180, 5, (value: number) => {
         this.settings.canvas.smartScriptCharacterSpacing = value / 100;
         this.saveSmartScriptSettings();
       }, '%', (value: number) => this.previewHandwritingSpacing(value, true))
-    this.SettingSlider(t('settings.writing.smartScript.lineSpacing'), () => (this.settings.canvas.smartScriptLineSpacing ?? 1) * 100,
+    this.SettingSlider('settings.writing.smartScript.lineSpacing', () => (this.settings.canvas.smartScriptLineSpacing ?? 1) * 100,
       80, 200, 5, (value: number) => {
         this.settings.canvas.smartScriptLineSpacing = value / 100;
         this.saveSmartScriptSettings();
       }, '%', (value: number) => this.previewHandwritingSpacing(value, false))
-    this.SettingToggle(t('settings.writing.smartScript.straightenStrokes'), () => this.settings.canvas.smartScriptStraightenStrokes !== false,
+    this.SettingToggle('settings.writing.smartScript.straightenStrokes', () => this.settings.canvas.smartScriptStraightenStrokes !== false,
       (value: boolean) => {
         this.settings.canvas.smartScriptStraightenStrokes = value;
         this.saveSmartScriptSettings();
       })
-    this.SettingToggle(t('settings.writing.smartScript.optimizeCjk'), () => this.settings.canvas.smartScriptOptimizeCjk !== false,
+    this.SettingToggle('settings.writing.smartScript.optimizeCjk', () => this.settings.canvas.smartScriptOptimizeCjk !== false,
       (value: boolean) => {
         this.settings.canvas.smartScriptOptimizeCjk = value;
         this.saveSmartScriptSettings();
       })
-    this.SettingToggle(t('settings.writing.smartScript.alignLines'), () => this.settings.canvas.smartScriptAlignLines !== false,
+    this.SettingToggle('settings.writing.smartScript.alignLines', () => this.settings.canvas.smartScriptAlignLines !== false,
       (value: boolean) => {
         this.settings.canvas.smartScriptAlignLines = value;
         this.saveSmartScriptSettings();
@@ -5080,40 +5192,40 @@ struct Index {
     this.SettingSection(t('settings.writing.section.inkWash'))
     InkWashPreview({ brushWidth: this.settings.canvas.InkWashWidth, dryness: this.settings.canvas.InkWash.Dryness,
       angle: this.settings.canvas.InkWash.Angle, flatness: this.settings.canvas.InkWash.Flatness, dark: this.dark })
-    this.SettingSlider(t('settings.writing.inkWashWidth.title'), () => this.settings.canvas.InkWashWidth, 1, 120, 1, (v: number) => {
+    this.SettingSlider('settings.writing.inkWashWidth.title', () => this.settings.canvas.InkWashWidth, 1, 120, 1, (v: number) => {
       this.settings.canvas.InkWashWidth = v;
       this.applyPenWidths();
       this.touchSettings();
     })
-    this.SettingSlider(t('settings.writing.inkWashDryness.title'), () => this.settings.canvas.InkWash.Dryness * 100, 0, 100, 1, (v: number) => {
+    this.SettingSlider('settings.writing.inkWashDryness.title', () => this.settings.canvas.InkWash.Dryness * 100, 0, 100, 1, (v: number) => {
       this.settings.canvas.InkWash.Dryness = v / 100;
       this.applyPenWidths();
       this.touchSettings();
     })
-    this.SettingSlider(t('settings.writing.inkWashAngle.title'), () => this.settings.canvas.InkWash.Angle, -180, 180, 1, (v: number) => {
+    this.SettingSlider('settings.writing.inkWashAngle.title', () => this.settings.canvas.InkWash.Angle, -180, 180, 1, (v: number) => {
       this.settings.canvas.InkWash.Angle = v;
       this.applyPenWidths();
       this.touchSettings();
     })
-    this.SettingSlider(t('settings.writing.inkWashFlatness.title'), () => this.settings.canvas.InkWash.Flatness * 100, 0, 90, 1, (v: number) => {
+    this.SettingSlider('settings.writing.inkWashFlatness.title', () => this.settings.canvas.InkWash.Flatness * 100, 0, 90, 1, (v: number) => {
       this.settings.canvas.InkWash.Flatness = v / 100;
       this.applyPenWidths();
       this.touchSettings();
     })
     this.SettingSection(t('settings.writing.section.highlighter'))
-    this.SettingToggle(t('settings.writing.highlighterFollow.title'), () => typeof this.settings.canvas.highlighterWidth !== 'number', (v: boolean) => {
+    this.SettingToggle('settings.writing.highlighterFollow.title', () => typeof this.settings.canvas.highlighterWidth !== 'number', (v: boolean) => {
       this.settings.canvas.highlighterWidth = v ? null : this.widthMenu / 2;
       this.applyPenWidths();
       this.touchSettings();
     })
     if (typeof this.settings.canvas.highlighterWidth === 'number') {
-      this.SettingSlider(t('settings.writing.highlighterWidth.title'), () => (this.settings.canvas.highlighterWidth ?? this.widthMenu / 2) * 2, 1, 120, 1, (v: number) => {
+      this.SettingSlider('settings.writing.highlighterWidth.title', () => (this.settings.canvas.highlighterWidth ?? this.widthMenu / 2) * 2, 1, 120, 1, (v: number) => {
         this.settings.canvas.highlighterWidth = v / 2;
         this.applyPenWidths();
         this.touchSettings();
       })
     }
-    this.SettingSlider(t('settings.writing.highlighterOpacity.title'), () => this.alpha, 20, 240, 20, (v: number) => {
+    this.SettingSlider('settings.writing.highlighterOpacity.title', () => this.alpha, 20, 240, 20, (v: number) => {
       this.alpha = v;
       this.controller.CurrentAttributes.HighlighterAlpha = v;
       this.touchSettings();
@@ -5122,21 +5234,21 @@ struct Index {
 
   @Builder
   private SettingsEraser() {
-    this.SettingToggle(t('settings.writing.speedEraser.title'), () => this.settings.canvas.SpeedEraser === true, (v: boolean) => {
+    this.SettingToggle('settings.writing.speedEraser.title', () => this.settings.canvas.SpeedEraser === true, (v: boolean) => {
       this.settings.canvas.SpeedEraser = v;
       this.controller.SpeedEraserEnabled = v;
       this.touchSettings();
     })
-    this.SettingSlider(t('settings.writing.eraserDiameter.title'), () => this.activeEraserDiameter(),
+    this.SettingSlider('settings.writing.eraserDiameter.title', () => this.activeEraserDiameter(),
       10, 200, 1, (value: number) => this.changeEraserDiameter(value))
-    this.SettingOptions(() => t('settings.writing.eraserSize.title'), [t('settings.inkOptions.eraserSize.small'), t('settings.inkOptions.eraserSize.smaller'), t('settings.inkOptions.eraserSize.medium'), t('settings.inkOptions.eraserSize.larger'), t('settings.inkOptions.eraserSize.large')],
+    this.SettingOptions('settings.writing.eraserSize.title', [t('settings.inkOptions.eraserSize.small'), t('settings.inkOptions.eraserSize.smaller'), t('settings.inkOptions.eraserSize.medium'), t('settings.inkOptions.eraserSize.larger'), t('settings.inkOptions.eraserSize.large')],
       () => [45, 72, 90, 112.5, 162].indexOf(this.activeEraserDiameter()), (i: number) => {
         this.settings.canvas.eraserSize = i;
         this.settings.canvas.eraserDiameter = null;
         this.controller.EraserRadius = this.eraserRadiusForSize(i);
         this.touchSettings();
       })
-    this.SettingOptions(() => t('settings.writing.eraserMode.title'), [t('settings.inkOptions.eraserMode.icon'), t('settings.inkOptions.eraserMode.area'), t('settings.inkOptions.eraserMode.stroke')],
+    this.SettingOptions('settings.writing.eraserMode.title', [t('settings.inkOptions.eraserMode.icon'), t('settings.inkOptions.eraserMode.area'), t('settings.inkOptions.eraserMode.stroke')],
       () => this.settings.canvas.eraserType, (i: number) => {
         this.settings.canvas.eraserType = i;
         if (this.controller.Tool === InkTool.Eraser) {
@@ -5149,12 +5261,12 @@ struct Index {
   @Builder
   SettingsGesture() {
     this.SettingSection(t('settings.touch.section.transform'))
-    this.SettingToggle(t('settings.touch.penPriority.title'), () => this.settings.gesture.PenHasPriority, (v: boolean) => {
+    this.SettingToggle('settings.touch.penPriority.title', () => this.settings.gesture.PenHasPriority, (v: boolean) => {
       this.settings.gesture.PenHasPriority = v;
       this.controller.Palm.PenHasPriority = v;
       this.touchSettings();
     })
-    this.SettingOptions(() => t('settings.touch.palm.title'), [t('settings.touch.palm.eraseWhileWriting'), t('settings.touch.palm.globalLock'), t('settings.touch.palm.rejectOnly'), t('settings.touch.palm.off')],
+    this.SettingOptions('settings.touch.palm.title', [t('settings.touch.palm.eraseWhileWriting'), t('settings.touch.palm.globalLock'), t('settings.touch.palm.rejectOnly'), t('settings.touch.palm.off')],
       () => this.settings.gesture.PalmTouchMode ?? (this.settings.gesture.PalmErases ? PalmTouchMode.ExclusiveErase : PalmTouchMode.Reject),
       (i: number) => {
         this.settings.gesture.PalmTouchMode = i;
@@ -5163,53 +5275,53 @@ struct Index {
         this.controller.PalmErases = this.settings.gesture.PalmErases;
         this.touchSettings();
       })
-    this.SettingToggle(t('settings.touch.reconnect.title'), () => this.settings.gesture.ReconnectTouch === true, (v: boolean) => {
+    this.SettingToggle('settings.touch.reconnect.title', () => this.settings.gesture.ReconnectTouch === true, (v: boolean) => {
       this.controller.FlushTouchLift();
       this.settings.gesture.ReconnectTouch = v;
       this.controller.ReconnectTouchEnabled = v;
       this.touchSettings();
     })
-    this.SettingOptions(() => t('settings.touch.transformCenter.title'), [t('settings.touch.transformCenter.canvas'), t('settings.touch.transformCenter.content'), t('settings.touch.transformCenter.gesture')],
+    this.SettingOptions('settings.touch.transformCenter.title', [t('settings.touch.transformCenter.canvas'), t('settings.touch.transformCenter.content'), t('settings.touch.transformCenter.gesture')],
       () => this.settings.gesture.matrixTransformCenterPoint, (i: number) => {
         this.settings.gesture.matrixTransformCenterPoint = i;
         this.controller.TransformCenterOption = i;
         this.touchSettings();
       })
-    this.SettingToggle(t('board.more.oneFingerPan'), () => this.settings.gesture.singleFingerPan === true,
+    this.SettingToggle('board.more.oneFingerPan', () => this.settings.gesture.singleFingerPan === true,
       (v: boolean) => this.changeFingerPan(v))
-    this.SettingToggle(t('settings.touch.autoTwoFinger.title'), () => this.settings.gesture.AutoSwitchTwoFingerGesture, (v: boolean) => {
+    this.SettingToggle('settings.touch.autoTwoFinger.title', () => this.settings.gesture.AutoSwitchTwoFingerGesture, (v: boolean) => {
       this.settings.gesture.AutoSwitchTwoFingerGesture = v;
       this.applyGestures();
       this.touchSettings();
     })
-    this.SettingToggle(t('settings.touch.twoFingerRotateSelection.title'), () => this.settings.gesture.isEnableTwoFingerRotationOnSelection, (v: boolean) => {
+    this.SettingToggle('settings.touch.twoFingerRotateSelection.title', () => this.settings.gesture.isEnableTwoFingerRotationOnSelection, (v: boolean) => {
       this.settings.gesture.isEnableTwoFingerRotationOnSelection = v;
       this.controller.GesturesTargetSelection = v;
       this.touchSettings();
     })
-    this.SettingToggle(t('settings.touch.multiTouch.title'), () => this.settings.gesture.isEnableMultiTouchMode, (v: boolean) => {
+    this.SettingToggle('settings.touch.multiTouch.title', () => this.settings.gesture.isEnableMultiTouchMode, (v: boolean) => {
       this.settings.gesture.isEnableMultiTouchMode = v;
       this.applyGestures();
       this.touchSettings();
     })
     this.SettingInfo(() => t('settings.touch.multiTouch.note'))
     this.SettingSection(t('settings.touch.section.twoFinger'))
-    this.SettingToggle(t('settings.touch.twoFingerZoom.title'), () => this.settings.gesture.isEnableTwoFingerZoom, (v: boolean) => {
+    this.SettingToggle('settings.touch.twoFingerZoom.title', () => this.settings.gesture.isEnableTwoFingerZoom, (v: boolean) => {
       this.settings.gesture.isEnableTwoFingerZoom = v;
       this.applyGestures();
       this.touchSettings();
     })
-    this.SettingToggle(t('settings.touch.twoFingerTranslate.title'), () => this.settings.gesture.isEnableTwoFingerTranslate, (v: boolean) => {
+    this.SettingToggle('settings.touch.twoFingerTranslate.title', () => this.settings.gesture.isEnableTwoFingerTranslate, (v: boolean) => {
       this.settings.gesture.isEnableTwoFingerTranslate = v;
       this.applyGestures();
       this.touchSettings();
     })
-    this.SettingToggle(t('settings.touch.twoFingerRotate.title'), () => this.settings.gesture.isEnableTwoFingerRotation, (v: boolean) => {
+    this.SettingToggle('settings.touch.twoFingerRotate.title', () => this.settings.gesture.isEnableTwoFingerRotation, (v: boolean) => {
       this.settings.gesture.isEnableTwoFingerRotation = v;
       this.applyGestures();
       this.touchSettings();
     })
-    this.SettingToggle(t('settings.touch.stylusGesture.title'), () => this.settings.gesture.isEnableStylusGesture, (v: boolean) => {
+    this.SettingToggle('settings.touch.stylusGesture.title', () => this.settings.gesture.isEnableStylusGesture, (v: boolean) => {
       this.settings.gesture.isEnableStylusGesture = v;
       if (v) {
         this.setupStylusGesture();
@@ -5223,34 +5335,34 @@ struct Index {
   @Builder
   SettingsInkToShape() {
     this.SettingSection(t('settings.canvas.section.recognition'))
-    this.SettingToggle(t('settings.canvas.inkToShape.title'), () => this.settings.inkToShape.isInkToShapeEnabled, (v: boolean) => {
+    this.SettingToggle('settings.canvas.inkToShape.title', () => this.settings.inkToShape.isInkToShapeEnabled, (v: boolean) => {
       this.settings.inkToShape.isInkToShapeEnabled = v;
       this.applyRecognitionSettings();
       this.touchSettings();
     })
-    this.SettingSlider(t('settings.canvas.holdDelay.title'), () => this.settings.inkToShape.HoldMilliseconds, 300, 1500, 50, (v: number) => {
+    this.SettingSlider('settings.canvas.holdDelay.title', () => this.settings.inkToShape.HoldMilliseconds, 300, 1500, 50, (v: number) => {
       this.settings.inkToShape.HoldMilliseconds = v;
       this.applyRecognitionSettings();
       this.touchSettings();
     })
-    this.SettingToggle(t('settings.canvas.roundShapes.title'), () => this.settings.inkToShape.RecognizeRoundShapes, (v: boolean) => {
+    this.SettingToggle('settings.canvas.roundShapes.title', () => this.settings.inkToShape.RecognizeRoundShapes, (v: boolean) => {
       this.settings.inkToShape.RecognizeRoundShapes = v;
       this.applyRecognitionSettings();
       this.touchSettings();
     })
-    this.SettingToggle(t('settings.canvas.polygons.title'), () => this.settings.inkToShape.RecognizePolygons, (v: boolean) => {
+    this.SettingToggle('settings.canvas.polygons.title', () => this.settings.inkToShape.RecognizePolygons, (v: boolean) => {
       this.settings.inkToShape.RecognizePolygons = v;
       this.applyRecognitionSettings();
       this.touchSettings();
     })
     this.SettingSection(t('settings.canvas.section.autoAlign'))
-    this.SettingToggle(t('settings.canvas.autoAlign.title'), () => this.settings.inkToShape.AutoAlign, (v: boolean) => {
+    this.SettingToggle('settings.canvas.autoAlign.title', () => this.settings.inkToShape.AutoAlign, (v: boolean) => {
       this.settings.inkToShape.AutoAlign = v;
       this.applyRecognitionSettings();
       this.touchSettings();
     })
     if (this.settings.inkToShape.AutoAlign) {
-      this.SettingSlider(t('settings.canvas.alignAngle.title'), () => this.settings.inkToShape.AlignmentAngle, 1, 12, 1, (v: number) => {
+      this.SettingSlider('settings.canvas.alignAngle.title', () => this.settings.inkToShape.AlignmentAngle, 1, 12, 1, (v: number) => {
         this.settings.inkToShape.AlignmentAngle = v;
         this.applyRecognitionSettings();
         this.touchSettings();
@@ -5289,18 +5401,19 @@ struct Index {
       WritingLayoutPicker({ topBar: this.settings.appearance.useTabletWritingBar === true, dark: this.dark,
         useIconFont: this.iconFontReady, choose: (top: boolean) => this.switchWritingBar(top) })
     }
-    this.SettingOptions(() => t('settings.appearance.language.title'), this.languageOptionLabels(),
+    this.SettingOptions('settings.appearance.language.title', this.languageOptionLabels(),
       () => this.languageOptionIndex(), (i: number) => { this.pickLanguage(i); })
     this.SettingInfo(() => t('settings.appearance.language.note'))
     this.SettingSection(t('settings.appearance.section.theme'))
     if (is2in1() || supportsTabletToolbar()) {
-      this.SettingButton(is2in1() ? t('settings.appearance.toolbar.desktop') : t('settings.appearance.toolbar.floating'), this.desktopToolbarOpen ? t('settings.appearance.toolbar.fold') : t('settings.appearance.toolbar.detach'), () => {
+      this.SettingButton('settings.appearance.toolbar.desktop', this.desktopToolbarOpen ?
+        t('settings.appearance.toolbar.fold') : t('settings.appearance.toolbar.detach'), () => {
         this.settingsOpen = false;
         if (this.desktopToolbarOpen) desktopToolbar.close();
         else this.openDesktopToolbar();
       })
     }
-    this.SettingOptions(() => t('settings.appearance.colorTheme.title'), [t('settings.inkOptions.theme.light'), t('settings.inkOptions.theme.dark'), t('settings.inkOptions.theme.system')],
+    this.SettingOptions('settings.appearance.colorTheme.title', [t('settings.inkOptions.theme.light'), t('settings.inkOptions.theme.dark'), t('settings.inkOptions.theme.system')],
       () => this.settings.appearance.theme === 1 ? 0 : (this.settings.appearance.theme === 2 ? 1 : 2),
       (i: number) => {
         const values: number[] = [1, 2, 0];
@@ -5308,70 +5421,70 @@ struct Index {
         this.dark = this.resolveDark();
         this.touchSettings();
       })
-    this.SettingToggle(t('settings.appearance.floatBarText.title'), () => this.settings.appearance.isEnableDisPlayFloatBarText, (v: boolean) => {
+    this.SettingToggle('settings.appearance.floatBarText.title', () => this.settings.appearance.isEnableDisPlayFloatBarText, (v: boolean) => {
       this.settings.appearance.isEnableDisPlayFloatBarText = v;
       this.touchSettings();
     })
-    this.SettingToggle(t('settings.appearance.floatBarColor.title'), () => this.settings.appearance.isColorfulViewboxFloatingBar, (v: boolean) => {
+    this.SettingToggle('settings.appearance.floatBarColor.title', () => this.settings.appearance.isColorfulViewboxFloatingBar, (v: boolean) => {
       this.settings.appearance.isColorfulViewboxFloatingBar = v;
       this.touchSettings();
     })
-    this.SettingSlider(t('settings.appearance.bottomMargin.title'), () => this.settings.appearance.floatingBarBottomMargin, 0, 200, 1, (v: number) => {
+    this.SettingSlider('settings.appearance.bottomMargin.title', () => this.settings.appearance.floatingBarBottomMargin, 0, 200, 1, (v: number) => {
       this.settings.appearance.floatingBarBottomMargin = v;
       this.touchSettings();
     })
-    this.SettingSlider(t('settings.appearance.floatBarScale.title'), () => this.settings.appearance.enableViewboxFloatingBarScaleTransform, 50, 150, 1, (v: number) => {
+    this.SettingSlider('settings.appearance.floatBarScale.title', () => this.settings.appearance.enableViewboxFloatingBarScaleTransform, 50, 150, 1, (v: number) => {
       this.settings.appearance.enableViewboxFloatingBarScaleTransform = v;
       this.touchSettings();
     })
-    this.SettingSlider(t('settings.appearance.boardScale.title'), () => this.settings.appearance.enableViewboxBlackBoardScaleTransform, 50, 200, 5, (v: number) => {
+    this.SettingSlider('settings.appearance.boardScale.title', () => this.settings.appearance.enableViewboxBlackBoardScaleTransform, 50, 200, 5, (v: number) => {
       this.settings.appearance.enableViewboxBlackBoardScaleTransform = v;
       this.touchSettings();
     })
-    this.SettingToggle(t('settings.appearance.transparentBackground.title'), () => this.settings.appearance.isTransparentButtonBackground, (v: boolean) => {
+    this.SettingToggle('settings.appearance.transparentBackground.title', () => this.settings.appearance.isTransparentButtonBackground, (v: boolean) => {
       this.settings.appearance.isTransparentButtonBackground = v;
       this.touchSettings();
     })
-    this.SettingToggle(t('settings.appearance.regularIcons.title'), () => this.settings.appearance.isIconRegularStyle, (v: boolean) => {
+    this.SettingToggle('settings.appearance.regularIcons.title', () => this.settings.appearance.isIconRegularStyle, (v: boolean) => {
       this.settings.appearance.isIconRegularStyle = v;
       setIconStyleRegular(v);
       this.touchSettings();
       this.refreshScene();
     })
-    this.SettingToggle(t('settings.appearance.exitButton.title'), () => this.settings.appearance.isShowExitButton, (v: boolean) => {
+    this.SettingToggle('settings.appearance.exitButton.title', () => this.settings.appearance.isShowExitButton, (v: boolean) => {
       this.settings.appearance.isShowExitButton = v;
       this.touchSettings();
     })
-    this.SettingToggle(t('settings.appearance.eraserButton.title'), () => this.settings.appearance.isShowEraserButton, (v: boolean) => {
+    this.SettingToggle('settings.appearance.eraserButton.title', () => this.settings.appearance.isShowEraserButton, (v: boolean) => {
       this.settings.appearance.isShowEraserButton = v;
       this.touchSettings();
     })
-    this.SettingToggle(t('settings.appearance.hideButton.title'), () => this.settings.appearance.isShowHideControlButton, (v: boolean) => {
+    this.SettingToggle('settings.appearance.hideButton.title', () => this.settings.appearance.isShowHideControlButton, (v: boolean) => {
       this.settings.appearance.isShowHideControlButton = v;
       this.touchSettings();
     })
-    this.SettingToggle(t('settings.appearance.lrSwitch.title'), () => this.settings.appearance.isShowLRSwitchButton, (v: boolean) => {
+    this.SettingToggle('settings.appearance.lrSwitch.title', () => this.settings.appearance.isShowLRSwitchButton, (v: boolean) => {
       this.settings.appearance.isShowLRSwitchButton = v;
       this.touchSettings();
     })
-    this.SettingToggle(t('settings.appearance.fingerModeButton.title'), () => this.settings.appearance.isShowModeFingerToggleSwitch, (v: boolean) => {
+    this.SettingToggle('settings.appearance.fingerModeButton.title', () => this.settings.appearance.isShowModeFingerToggleSwitch, (v: boolean) => {
       this.settings.appearance.isShowModeFingerToggleSwitch = v;
       this.touchSettings();
     })
-    this.SettingToggle(t('settings.appearance.nibModeToggler.title'), () => this.settings.appearance.isEnableDisPlayNibModeToggler, (v: boolean) => {
+    this.SettingToggle('settings.appearance.nibModeToggler.title', () => this.settings.appearance.isEnableDisPlayNibModeToggler, (v: boolean) => {
       this.settings.appearance.isEnableDisPlayNibModeToggler = v;
       this.touchSettings();
     })
-    this.SettingToggle(t('settings.appearance.reduceMotion.title'), () => this.reduceMotion, (v: boolean) => {
+    this.SettingToggle('settings.appearance.reduceMotion.title', () => this.reduceMotion, (v: boolean) => {
       this.reduceMotion = v;
       this.persistUiPrefs();
     })
     this.SettingSection(t('settings.appearance.section.material'))
-    this.SettingToggle(t('settings.appearance.glass.title'), () => this.glassEnabled, (v: boolean) => {
+    this.SettingToggle('settings.appearance.glass.title', () => this.glassEnabled, (v: boolean) => {
       this.glassEnabled = v;
       this.persistUiPrefs();
     })
-    this.SettingSlider(t('settings.appearance.glassIntensity.title'), () => this.glassIntensity, 0, 100, 1, (v: number) => {
+    this.SettingSlider('settings.appearance.glassIntensity.title', () => this.glassIntensity, 0, 100, 1, (v: number) => {
       this.glassIntensity = v;
       this.persistUiPrefs();
     })
@@ -5382,7 +5495,7 @@ struct Index {
       ? t('settings.appearance.motion.info.reduced')
       : t('settings.appearance.motion.info.manual'))
     this.SettingSection(t('settings.appearance.section.annotation'))
-    this.SettingToggle(t('settings.appearance.transparentAnnotate.title'), () => this.transparentAnnotate, (v: boolean) => {
+    this.SettingToggle('settings.appearance.transparentAnnotate.title', () => this.transparentAnnotate, (v: boolean) => {
       this.transparentAnnotate = v;
       this.persistUiPrefs();
       this.applyWindowTransparency();
@@ -5408,32 +5521,32 @@ struct Index {
   @Builder
   SettingsBehavior() {
     this.SettingSection(t('settings.presentation.section.navigation'))
-    this.SettingToggle(t('settings.presentation.bottomPanel.title'), () => this.settings.behavior.isShowBottomPPTNavigationPanel, (v: boolean) => {
+    this.SettingToggle('settings.presentation.bottomPanel.title', () => this.settings.behavior.isShowBottomPPTNavigationPanel, (v: boolean) => {
       this.settings.behavior.isShowBottomPPTNavigationPanel = v;
       this.touchSettings();
     })
-    this.SettingToggle(t('settings.presentation.bottomPage.title'), () => this.settings.behavior.isShowPPTNavigationBottom, (v: boolean) => {
+    this.SettingToggle('settings.presentation.bottomPage.title', () => this.settings.behavior.isShowPPTNavigationBottom, (v: boolean) => {
       this.settings.behavior.isShowPPTNavigationBottom = v;
       this.touchSettings();
     })
-    this.SettingToggle(t('settings.presentation.sidePanel.title'), () => this.settings.behavior.isShowSidePPTNavigationPanel, (v: boolean) => {
+    this.SettingToggle('settings.presentation.sidePanel.title', () => this.settings.behavior.isShowSidePPTNavigationPanel, (v: boolean) => {
       this.settings.behavior.isShowSidePPTNavigationPanel = v;
       this.touchSettings();
     })
-    this.SettingToggle(t('settings.presentation.sidePage.title'), () => this.settings.behavior.isShowPPTNavigationSides, (v: boolean) => {
+    this.SettingToggle('settings.presentation.sidePage.title', () => this.settings.behavior.isShowPPTNavigationSides, (v: boolean) => {
       this.settings.behavior.isShowPPTNavigationSides = v;
       this.touchSettings();
     })
     this.SettingSection(t('settings.presentation.section.presentation'))
-    this.SettingToggle(t('settings.presentation.wpsSupport.title'), () => this.settings.behavior.isSupportWPS, (v: boolean) => {
+    this.SettingToggle('settings.presentation.wpsSupport.title', () => this.settings.behavior.isSupportWPS, (v: boolean) => {
       this.settings.behavior.isSupportWPS = v;
       this.touchSettings();
     })
-    this.SettingToggle(t('settings.presentation.fingerSlideNav.title'), () => this.settings.behavior.isEnableFingerGestureSlideShowControl, (v: boolean) => {
+    this.SettingToggle('settings.presentation.fingerSlideNav.title', () => this.settings.behavior.isEnableFingerGestureSlideShowControl, (v: boolean) => {
       this.settings.behavior.isEnableFingerGestureSlideShowControl = v;
       this.touchSettings();
     })
-    this.SettingToggle(t('settings.presentation.saveInk.title'), () => this.settings.behavior.isAutoSaveStrokesInPowerPoint, (v: boolean) => {
+    this.SettingToggle('settings.presentation.saveInk.title', () => this.settings.behavior.isAutoSaveStrokesInPowerPoint, (v: boolean) => {
       this.settings.behavior.isAutoSaveStrokesInPowerPoint = v;
       if (v) this.scheduleCoursewareCheckpoint();
       else {
@@ -5442,13 +5555,13 @@ struct Index {
       }
       this.touchSettings();
     })
-    this.SettingToggle(t('settings.presentation.noClearOnSelect.title'), () => this.settings.behavior.isNoClearStrokeOnSelectWhenInPowerPoint, (v: boolean) => {
+    this.SettingToggle('settings.presentation.noClearOnSelect.title', () => this.settings.behavior.isNoClearStrokeOnSelectWhenInPowerPoint, (v: boolean) => {
       this.settings.behavior.isNoClearStrokeOnSelectWhenInPowerPoint = v;
       this.settings.behavior.isShowStrokeOnSelectInPowerPoint = v;
       this.touchSettings();
       this.refreshScene();
     })
-    this.SettingToggle(t('settings.presentation.showInkOnSelect.title'), () => this.settings.behavior.isShowStrokeOnSelectInPowerPoint, (v: boolean) => {
+    this.SettingToggle('settings.presentation.showInkOnSelect.title', () => this.settings.behavior.isShowStrokeOnSelectInPowerPoint, (v: boolean) => {
       this.settings.behavior.isShowStrokeOnSelectInPowerPoint = v;
       this.touchSettings();
       this.refreshScene();
@@ -5458,58 +5571,58 @@ struct Index {
   @Builder
   SettingsAdvanced() {
     this.SettingSection(t('settings.touch.section.adaptation'))
-    this.SettingToggle(t('settings.touch.nibMode.title'), () => this.settings.startup.isEnableNibMode, (v: boolean) => {
+    this.SettingToggle('settings.touch.nibMode.title', () => this.settings.startup.isEnableNibMode, (v: boolean) => {
       this.settings.startup.isEnableNibMode = v;
       this.controller.Palm.NibMode = v;
       this.touchSettings();
     })
     this.SettingInfo(() => t('settings.touch.specialScreen.note'))
-    this.SettingToggle(t('settings.touch.specialScreen.title'), () => this.settings.advanced.isSpecialScreen, (v: boolean) => {
+    this.SettingToggle('settings.touch.specialScreen.title', () => this.settings.advanced.isSpecialScreen, (v: boolean) => {
       this.settings.advanced.isSpecialScreen = v;
       this.applySettings();
       this.touchSettings();
     })
-    this.SettingSlider(t('settings.touch.touchMultiplier.title'), () => this.settings.advanced.touchMultiplier, 0, 5, 0.01, (v: number) => {
+    this.SettingSlider('settings.touch.touchMultiplier.title', () => this.settings.advanced.touchMultiplier, 0, 5, 0.01, (v: number) => {
       this.settings.advanced.touchMultiplier = v;
       this.applySettings();
       this.touchSettings();
     })
-    this.SettingButton(t('settings.touch.calibrationPanel.title'), t('settings.touch.calibrationPanel.open'), () => {
+    this.SettingButton('settings.touch.calibrationPanel.title', t('settings.touch.calibrationPanel.open'), () => {
       this.settingsOpen = false;
       this.calibrationSamples = [];
       this.calibrationOpen = true;
     })
-    this.SettingSlider(t('settings.touch.nibBounds.title'), () => this.settings.advanced.nibModeBoundsWidth, 1, 50, 1, (v: number) => {
+    this.SettingSlider('settings.touch.nibBounds.title', () => this.settings.advanced.nibModeBoundsWidth, 1, 50, 1, (v: number) => {
       this.settings.advanced.nibModeBoundsWidth = v;
       this.applySettings();
       this.touchSettings();
     })
-    this.SettingSlider(t('settings.touch.fingerBounds.title'), () => this.settings.advanced.fingerModeBoundsWidth, 1, 50, 1, (v: number) => {
+    this.SettingSlider('settings.touch.fingerBounds.title', () => this.settings.advanced.fingerModeBoundsWidth, 1, 50, 1, (v: number) => {
       this.settings.advanced.fingerModeBoundsWidth = v;
       this.applySettings();
       this.touchSettings();
     })
-    this.SettingSlider(t('settings.touch.nibThreshold.title'), () => this.settings.advanced.nibModeBoundsWidthThresholdValue, 0, 10, 0.01, (v: number) => {
+    this.SettingSlider('settings.touch.nibThreshold.title', () => this.settings.advanced.nibModeBoundsWidthThresholdValue, 0, 10, 0.01, (v: number) => {
       this.settings.advanced.nibModeBoundsWidthThresholdValue = v;
       this.applySettings();
       this.touchSettings();
     })
-    this.SettingSlider(t('settings.touch.fingerThreshold.title'), () => this.settings.advanced.fingerModeBoundsWidthThresholdValue, 0, 10, 0.01, (v: number) => {
+    this.SettingSlider('settings.touch.fingerThreshold.title', () => this.settings.advanced.fingerModeBoundsWidthThresholdValue, 0, 10, 0.01, (v: number) => {
       this.settings.advanced.fingerModeBoundsWidthThresholdValue = v;
       this.applySettings();
       this.touchSettings();
     })
-    this.SettingSlider(t('settings.touch.nibEraserSize.title'), () => this.settings.advanced.nibModeBoundsWidthEraserSize, 0.01, 10, 0.01, (v: number) => {
+    this.SettingSlider('settings.touch.nibEraserSize.title', () => this.settings.advanced.nibModeBoundsWidthEraserSize, 0.01, 10, 0.01, (v: number) => {
       this.settings.advanced.nibModeBoundsWidthEraserSize = v;
       this.applySettings();
       this.touchSettings();
     })
-    this.SettingSlider(t('settings.touch.fingerEraserSize.title'), () => this.settings.advanced.fingerModeBoundsWidthEraserSize, 0.01, 10, 0.01, (v: number) => {
+    this.SettingSlider('settings.touch.fingerEraserSize.title', () => this.settings.advanced.fingerModeBoundsWidthEraserSize, 0.01, 10, 0.01, (v: number) => {
       this.settings.advanced.fingerModeBoundsWidthEraserSize = v;
       this.applySettings();
       this.touchSettings();
     })
-    this.SettingToggle(t('settings.touch.quadIr.title'), () => this.settings.advanced.isQuadIR, (v: boolean) => {
+    this.SettingToggle('settings.touch.quadIr.title', () => this.settings.advanced.isQuadIR, (v: boolean) => {
       this.settings.advanced.isQuadIR = v;
       this.applySettings();
       this.touchSettings();
@@ -5519,31 +5632,31 @@ struct Index {
   @Builder
   SettingsAutomation() {
     this.SettingSection(t('settings.archive.section.inkScreenshots'))
-    this.SettingToggle(t('settings.archive.clearSaveInk.title'), () => this.settings.automation.isAutoSaveStrokesAtClear, (v: boolean) => {
+    this.SettingToggle('settings.archive.clearSaveInk.title', () => this.settings.automation.isAutoSaveStrokesAtClear, (v: boolean) => {
       this.settings.automation.isAutoSaveStrokesAtClear = v;
       this.touchSettings();
       this.rebuildAutoSave();
     })
-    this.SettingToggle(t('settings.archive.shotDateFolders.title'), () => this.settings.automation.isSaveScreenshotsInDateFolders, (v: boolean) => {
+    this.SettingToggle('settings.archive.shotDateFolders.title', () => this.settings.automation.isSaveScreenshotsInDateFolders, (v: boolean) => {
       this.settings.automation.isSaveScreenshotsInDateFolders = v;
       this.touchSettings();
     })
-    this.SettingToggle(t('settings.archive.shotSaveInk.title'), () => this.settings.automation.isAutoSaveStrokesAtScreenshot, (v: boolean) => {
+    this.SettingToggle('settings.archive.shotSaveInk.title', () => this.settings.automation.isAutoSaveStrokesAtScreenshot, (v: boolean) => {
       this.settings.automation.isAutoSaveStrokesAtScreenshot = v;
       this.touchSettings();
     })
-    this.SettingSlider(t('settings.archive.minStrokes.title'), () => this.settings.automation.minimumAutomationStrokeNumber, 0, 10, 1, (v: number) => {
+    this.SettingSlider('settings.archive.minStrokes.title', () => this.settings.automation.minimumAutomationStrokeNumber, 0, 10, 1, (v: number) => {
       this.settings.automation.minimumAutomationStrokeNumber = Math.round(v);
       this.touchSettings();
     })
     this.SettingInfo(() => t('settings.archive.strokesLocation.info'))
     this.SettingSection(t('settings.archive.section.retention'))
-    this.SettingToggle(t('settings.archive.autoDelete.title'), () => this.settings.automation.autoDelSavedFiles, (v: boolean) => {
+    this.SettingToggle('settings.archive.autoDelete.title', () => this.settings.automation.autoDelSavedFiles, (v: boolean) => {
       this.settings.automation.autoDelSavedFiles = v;
       this.touchSettings();
       this.rebuildAutoSave();
     })
-    this.SettingOptions(() => t('settings.archive.retentionDays.title', this.settings.automation.autoDelSavedFilesDaysThreshold),
+    this.SettingOptions('settings.archive.retentionDays.title',
       ['1', '3', '5', '7', '15', '30', '60', '100', '365'],
       () => [1, 3, 5, 7, 15, 30, 60, 100, 365].indexOf(this.settings.automation.autoDelSavedFilesDaysThreshold),
       (i: number) => {
@@ -5557,13 +5670,13 @@ struct Index {
   @Builder
   SettingsRand() {
     this.SettingSection(t('settings.lottery.section.sampling'))
-    this.SettingSlider(t('settings.lottery.drawCount.title'), () => this.settings.randSettings.peopleCount, 1, 200, 1, (v: number) => {
+    this.SettingSlider('settings.lottery.drawCount.title', () => this.settings.randSettings.peopleCount, 1, 200, 1, (v: number) => {
       this.settings.randSettings.peopleCount = Math.round(v);
       this.lottery.PeopleCount = Math.round(v);
       this.lotteryRemaining = -1;
       this.touchSettings();
     })
-    this.SettingToggle(t('settings.lottery.noRepeat.title'), () => this.settings.randSettings.isNotRepeatName, (v: boolean) => {
+    this.SettingToggle('settings.lottery.noRepeat.title', () => this.settings.randSettings.isNotRepeatName, (v: boolean) => {
       this.settings.randSettings.isNotRepeatName = v;
       this.lotteryNoRepeat = v;
       this.lottery.NoRepeat = v;
@@ -5571,7 +5684,7 @@ struct Index {
       this.touchSettings();
     })
     this.SettingSection(t('settings.lottery.section.roster'))
-    this.SettingButton(t('settings.lottery.openPanel.title'), t('dialogs.common.open'), () => {
+    this.SettingButton('settings.lottery.openPanel.title', t('dialogs.common.open'), () => {
       this.settingsOpen = false;
       this.handleAction('lottery');
     })
@@ -5584,35 +5697,35 @@ struct Index {
       this.MobilePluginSetting(plugin)
     }, (plugin: MobilePlugin) => plugin.id)
     this.SettingSection(t('settings.classroom.section.tools'))
-    this.SettingToggle(t('app.module.interactionHints'), () => this.interactionHints, (enabled: boolean) => {
+    this.SettingToggle('app.module.interactionHints', () => this.interactionHints, (enabled: boolean) => {
       if (this.storage?.writeTextAtomic('interaction-hints.json', JSON.stringify(enabled))) {
         this.interactionHints = enabled;
         desktopToolbar.interactionHints = enabled;
         if (!enabled) this.dismissBoardEdgeHint();
       }
     })
-    this.SettingButton(t('app.module.geometry'), t('dialogs.common.open'), () => {
+    this.SettingButton('app.module.geometry', t('dialogs.common.open'), () => {
       this.settingsOpen = false;
       this.handleAction('formulaPlot');
     })
-    this.SettingButton(t('settings.classroom.cloudBoard.title'), t('dialogs.common.open'), () => {
+    this.SettingButton('settings.classroom.cloudBoard.title', t('dialogs.common.open'), () => {
       this.settingsOpen = false;
       this.handleAction('boardCloud');
     }, () => this.mobilePluginReady(PLUGIN_CLOUD))
-    this.SettingButton(t('app.presentation.cloudWatch'), t('dialogs.common.open'), () => {
+    this.SettingButton('app.presentation.cloudWatch', t('dialogs.common.open'), () => {
       this.handleAction('watchCloudPresentation');
     }, () => this.cloudWatchAvailable())
-    this.SettingButton(t('app.presentation.cloudPublish'), t('dialogs.common.open'), () => {
+    this.SettingButton('app.presentation.cloudPublish', t('dialogs.common.open'), () => {
       this.settingsOpen = false;
       this.handleAction('publishCloudScreen');
     }, () => this.cloudScreenAvailable())
     if (is2in1()) {
       this.SettingSection(t('settings.classroom.desktop.section'))
-      this.SettingButton(t('settings.classroom.webAnnotation.title'), t('dialogs.common.open'), () => {
+      this.SettingButton('settings.classroom.webAnnotation.title', t('dialogs.common.open'), () => {
         this.settingsOpen = false;
         this.handleAction('desktopWebAnnotation');
       })
-      this.SettingButton(t('app.module.mcp'), t('dialogs.common.open'), () => {
+      this.SettingButton('app.module.mcp', t('dialogs.common.open'), () => {
         this.settingsOpen = false;
         this.handleAction('desktopMcp');
       })
@@ -5634,7 +5747,7 @@ struct Index {
     SettingsSwitch({ dark: this.dark, label: this.mobilePluginLabel(plugin), checked: !this.disabledMobilePlugins.includes(plugin.id),
       isEnabled: this.canChangeMobilePlugin(plugin), onChanged: (value: boolean) => this.setMobilePlugin(plugin, value) })
     if (plugin.id === PLUGIN_EASYTIER && !this.easyTierVpnAvailable) {
-      this.SettingButton(t('app.easyTier.mobileNoTunnel'), t('modules.library.window.refresh'), () => {
+      this.SettingButton('app.easyTier.mobileNoTunnel', t('modules.library.window.refresh'), () => {
         void this.refreshEasyTierNetworks();
       }, () => !this.easyTierVpnChecking)
     } else if (this.unavailableMobilePlugins().includes(plugin.id)) {
@@ -5660,32 +5773,31 @@ struct Index {
   @Builder
   SettingsStorage() {
     this.SettingSection(t('settings.storage.section.application'))
-    this.SettingButton(t('settings.storage.library.title', this.storedBoardCount, this.storedHistoryCount), t('dialogs.common.open'), () => {
+    this.SettingButton('settings.storage.library.title', t('dialogs.common.open'), () => {
       this.settingsOpen = false;
       this.openLibrary();
     })
     this.SettingInfo(() => t('settings.storage.autoSaved.title', this.storedInkCount))
     this.SettingSection(t('settings.storage.section.backup'))
     this.SettingInfo(() => t('settings.storage.backup.info'))
-    this.SettingButton(t('settings.storage.backup.save.title'), t('dialogs.common.export'), () => { void this.exportSettingsFile(); }, () => !this.settingsFileBusy)
-    this.SettingButton(t('settings.storage.backup.restore.title'), t('dialogs.common.import'), () => { void this.importSettingsFile(); }, () => !this.settingsFileBusy)
+    this.SettingButton('settings.storage.backup.save.title', t('dialogs.common.export'), () => { void this.exportSettingsFile(); }, () => !this.settingsFileBusy)
+    this.SettingButton('settings.storage.backup.restore.title', t('dialogs.common.import'), () => { void this.importSettingsFile(); }, () => !this.settingsFileBusy)
   }
 
   @Builder
   SettingsAbout() {
     this.SettingSection(t('settings.about.section.version'))
     this.SettingInfo(() => 'Ink Canvas ' + VERSION_NAME + ' · HarmonyOS · GPL-3.0')
-    this.SettingButton(t('settings.about.marketUpdate.title'), t('settings.common.checkUpdate'), () => { void this.doCheckUpdate(); })
-    this.SettingButton(t('settings.about.viewChanges.title'), t('settings.about.changelog.title'), () => { this.settingsOpen = false; this.changelogOpen = true; })
+    this.SettingButton('settings.about.marketUpdate.title', t('settings.common.checkUpdate'), () => { void this.doCheckUpdate(); })
+    this.SettingButton('settings.about.viewChanges.title', t('settings.about.changelog.title'), () => { this.settingsOpen = false; this.changelogOpen = true; })
     this.SettingSection(t('settings.about.section.diagnosticsHelp'))
-    this.SettingToggle(t('settings.about.log.title'), () => this.settings.advanced.isLogEnabled, (v: boolean) => {
+    this.SettingToggle('settings.about.log.title', () => this.settings.advanced.isLogEnabled, (v: boolean) => {
       this.settings.advanced.isLogEnabled = v;
       setLogEnabled(v);
       this.touchSettings();
     })
-    this.SettingButton(t('settings.about.guide.shortcuts.title'), t('settings.about.guide.title'), () => {
-      this.settingsOpen = false;
-      this.guideOpen = true;
+    this.SettingButton('settings.about.guide.shortcuts.title', t('settings.about.guide.title'), () => {
+      this.selectSettingsPage(SettingsPage.Shortcuts);
     })
   }
 
@@ -6304,6 +6416,10 @@ struct Index {
     const code = event.keyCode;
     if (code === KeyCode.KEYCODE_ESCAPE) {
       this.onBackPress();
+      return;
+    }
+    if (this.settingsOpen && ctrl && code === KeyCode.KEYCODE_F) {
+      this.settingsSearching = true;
       return;
     }
     if (this.openingDocumentName || this.yesNoOpen || (this.incomingCourseware && this.canReceiveDocument()) || this.assistantLibraryOpen ||
@@ -7425,11 +7541,13 @@ struct Index {
     this.boardPdfTiles.begin();
     if (this.scanBackground || frame.pdfAssets.size === 0) {
       this.boardPdfTiles.end();
+      this.reportBoardPdfPlan(this.scanBackground ? 0 : 1, frame.pdfAssets.size);
       return frame.raster;
     }
     const view = this.controller.ViewTransform;
     const density = this.getUIContext().vp2px(1);
     let layers: CanvasRasterLayer[] = frame.raster;
+    let requestedCount = 0;
     frame.pdfAssets.forEach((asset: BoardAsset, index: number): void => {
       const source = asset.PdfSource;
       if (source === undefined || source.Metadata !== asset.Metadata) return;
@@ -7439,6 +7557,7 @@ struct Index {
       const requested = boardPdfTile(layer.Left, layer.Top, layer.Width, layer.Height, transform,
         view, this.windowWidth, this.windowHeight, density, preview.width, preview.height);
       if (requested === null) return;
+      requestedCount++;
       const refined = this.boardPdfTiles.tile(asset.Id, source, requested);
       if (refined === null) return;
       const crop = refined.tile;
@@ -7457,12 +7576,20 @@ struct Index {
           Alpha: layer.Alpha, Transform: layer.Transform };
     });
     this.boardPdfTiles.end();
+    this.reportBoardPdfPlan(requestedCount === 0 ? 2 : layers === frame.raster ? 3 : 4, frame.pdfAssets.size);
     const previous = frame.lastRaster;
     if (previous !== null && layers.every((layer: CanvasRasterLayer, index: number) => layer === previous[index])) {
       return previous;
     }
     frame.lastRaster = layers;
     return layers;
+  }
+
+  private reportBoardPdfPlan(status: number, count: number): void {
+    if (!DEBUG || !this.boardPdfDiagnostics || status === this.boardPdfObservation) return;
+    this.boardPdfObservation = status;
+    hilog.info(0, 'InkCanvasBoardPdf', 'stage=plan status=%{public}d layers=%{public}d zoom=%{public}d',
+      status, count, Math.round(this.viewScale() * 100));
   }
 
   private boardMorphPoses(frame: BoardPaintFrame, raster: CanvasRasterLayer[], view: number[]): Map<number, DrawCommand> | null {

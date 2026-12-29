@@ -2,18 +2,41 @@ import { taskpool, util } from '@kit.ArkTS';
 import { fileIo } from '@kit.CoreFileKit';
 import { pdfService } from '@kit.PDFKit';
 import { image } from '@kit.ImageKit';
+import type { BusinessError } from '@kit.BasicServicesKit';
+import { hilog } from '@kit.PerformanceAnalysisKit';
+import { DEBUG } from 'BuildProfile';
 import { writeDocumentBytes } from '@inkcanvas/platform';
 import type { VerifiedBoardPdf } from '@inkcanvas/core';
 import { boardPdfTileCovers } from './BoardPdfViewport';
 import type { BoardPdfTile } from './BoardPdfViewport';
 
+enum PdfTileStage {
+  Requested = 'tile-requested',
+  Failed = 'tile-failed',
+  Stale = 'tile-stale'
+}
+
+function pdfTileTrace(enabled: boolean, stage: PdfTileStage, width: number = 0, height: number = 0, code: number = 0): void {
+  if (DEBUG && enabled) hilog.info(0, 'InkCanvasBoardPdf',
+    'stage=%{public}s width=%{public}d height=%{public}d code=%{public}d', stage, width, height, code);
+}
+
 @Concurrent
 async function paintPdfTile(path: string, left: number, top: number, right: number, bottom: number,
-  width: number, height: number): Promise<image.PixelMap | null> {
+  width: number, height: number, diagnostics: boolean): Promise<image.PixelMap | null> {
+  const trace = (stage: string, width: number, height: number, code: number = 0): void => {
+    if (DEBUG && diagnostics) hilog.info(0, 'InkCanvasBoardPdf',
+      'stage=%{public}s width=%{public}d height=%{public}d code=%{public}d', stage, width, height, code);
+  };
   const pdf = new pdfService.PdfDocument();
   try {
-    if (taskpool.Task.isCanceled() || pdf.loadDocument(path) !== pdfService.ParseResult.PARSE_SUCCESS ||
-      pdf.getPageCount() !== 1 || pdf.isEncrypted(path)) return null;
+    if (taskpool.Task.isCanceled()) return null;
+    trace('native-opening', width, height);
+    const status = pdf.loadDocument(path);
+    if (status !== pdfService.ParseResult.PARSE_SUCCESS || pdf.getPageCount() !== 1 || pdf.isEncrypted(path)) {
+      trace('native-rejected', width, height, status);
+      return null;
+    }
     const page = pdf.getPage(0);
     try {
       const matrix = new pdfService.PdfMatrix();
@@ -28,7 +51,13 @@ async function paintPdfTile(path: string, left: number, top: number, right: numb
       const pixels = page.getAreaPixelMap(matrix, width, height, false, false);
       try {
         const size = (await pixels.getImageInfo()).size;
-        if (!taskpool.Task.isCanceled() && size.width === width && size.height === height) {
+        trace('native-size', size.width, size.height);
+        // Native versions may round the bitmap dimensions. The PDF region is
+        // still the same, provided the aspect ratio and pixel budget agree.
+        const aspect = size.width * height / (size.height * width);
+        if (!taskpool.Task.isCanceled() && size.width > 0 && size.height > 0 &&
+          Math.abs(aspect - 1) <= 0.02 && size.width >= width * 0.8 && size.height >= height * 0.8 &&
+          size.width * size.height <= 4 * 1024 * 1024) {
           pixels.setTransferDetached(true);
           return pixels;
         }
@@ -36,6 +65,10 @@ async function paintPdfTile(path: string, left: number, top: number, right: numb
       await pixels.release();
       return null;
     } finally { page.release(); }
+  } catch (error) {
+    const code = (error as BusinessError).code;
+    trace('tile-failed', width, height, Number.isInteger(code) ? code : 0);
+    return null;
   } finally { pdf.releaseDocument(); }
 }
 
@@ -171,6 +204,7 @@ const PDF_CACHE_PIXELS = 8 * 1024 * 1024;
 export class BoardPdfTileCache {
   private directory: string = '';
   private rendered: (() => void) | null = null;
+  private diagnostics: (() => boolean) | null = null;
   private readonly tiles = new Map<string, PdfTileCacheEntry>();
   private readonly failed = new Set<string>();
   private pending: PdfTileRequest | null = null;
@@ -182,9 +216,10 @@ export class BoardPdfTileCache {
   private framePixels: number = 0;
   private frameCount: number = 0;
 
-  initialize(directory: string, rendered: () => void): void {
+  initialize(directory: string, rendered: () => void, diagnostics: () => boolean): void {
     this.directory = directory;
     this.rendered = rendered;
+    this.diagnostics = diagnostics;
   }
 
   begin(): void {
@@ -261,21 +296,33 @@ export class BoardPdfTileCache {
     const epoch = this.epoch;
     this.running = demand;
     this.runningEpoch = epoch;
+    const diagnostics = this.diagnostics?.() === true;
+    const crop = demand.tile;
+    pdfTileTrace(diagnostics, PdfTileStage.Requested, crop.width, crop.height);
     const path = this.directory + '/board-pdf-' + util.generateRandomUUID() + '-render.pdf';
     try {
       await writeDocumentBytes(path, demand.source.Bytes);
       if (this.epoch !== epoch) return;
-      const crop = demand.tile;
-      const pixels = await taskpool.execute(paintPdfTile, path, crop.left, crop.top, crop.right, crop.bottom,
-        crop.width, crop.height) as image.PixelMap | null;
+      const task = new taskpool.Task(paintPdfTile, path, crop.left, crop.top, crop.right, crop.bottom,
+        crop.width, crop.height, diagnostics);
+      const pixels = await taskpool.execute(task) as image.PixelMap | null;
       if (this.epoch !== epoch) {
+        pdfTileTrace(diagnostics, PdfTileStage.Stale);
         if (pixels !== null) this.release(pixels);
         return;
       }
-      if (pixels === null) this.failed.add(demand.source.Sha256);
-      else if (this.matches(demand, this.next ?? demand)) this.store(demand, pixels);
-      else this.release(pixels);
-    } catch {
+      if (pixels === null) {
+        this.failed.add(demand.source.Sha256);
+      } else if (this.matches(demand, this.next ?? demand)) {
+        const size = (await pixels.getImageInfo()).size;
+        if (this.epoch !== epoch) this.release(pixels);
+        else this.store({ id: demand.id, source: demand.source, tile: {
+          left: crop.left, top: crop.top, right: crop.right, bottom: crop.bottom, width: size.width, height: size.height
+        } }, pixels);
+      } else this.release(pixels);
+    } catch (error) {
+      const code = (error as BusinessError).code;
+      pdfTileTrace(diagnostics, PdfTileStage.Failed, crop.width, crop.height, Number.isInteger(code) ? code : 0);
       if (this.epoch === epoch) this.failed.add(demand.source.Sha256);
     } finally {
       await fileIo.unlink(path).catch(() => {});
