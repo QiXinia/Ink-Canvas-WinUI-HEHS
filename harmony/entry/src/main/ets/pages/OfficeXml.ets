@@ -55,7 +55,10 @@ export function readOfficeXml(bytes: Uint8Array, maxBytes: number = 8 * 1024 * 1
   let current = document;
   let count = 0;
   let complete = false;
-  const parser = new xml.XmlPullParser(new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength));
+  // The native parser also needs a trailing NUL. Keep it outside the declared XML range.
+  const payload = new Uint8Array(bytes.byteLength + 1);
+  payload.set(bytes);
+  const parser = new xml.XmlPullParser(new DataView(payload.buffer, 0, bytes.byteLength));
   parser.parseXml({
     supportDoctype: false,
     // Keep qualified attributes. In presentation.xml, id and r:id are distinct.
