@@ -69,6 +69,39 @@
       "merged": [0]
     },
     {
+      "case": "group-interleaved-crossing-cover",
+      "paint": [
+        ["ink", 20, 30, 55, 46, "0b00e089-42fd-433d-93a8-171df25ff9c8"],
+        ["ink", 122, 40, 136, 45],
+        ["object", 50, 20, 65, 52],
+        ["ink", 115, 40, 130, 55, "0b00e089-42fd-433d-93a8-171df25ff9c8"],
+        ["ink", 120, 40, 136, 45]
+      ],
+      "merged": [0, 1, 3]
+    },
+    {
+      "case": "group-interleaved-with-clear-gap",
+      "paint": [
+        ["ink", 20, 30, 55, 46, "0b00e089-42fd-433d-93a8-171df25ff9c8"],
+        ["object", 74, 20, 94, 52],
+        ["ink", 115, 40, 130, 55, "0b00e089-42fd-433d-93a8-171df25ff9c8"]
+      ],
+      "merged": []
+    },
+    {
+      "case": "two-linked-groups-and-an-independent-top-mark",
+      "paint": [
+        ["ink", 190, 18, 212, 24],
+        ["ink", 20, 30, 55, 46, "0b00e089-42fd-433d-93a8-171df25ff9c8"],
+        ["object", 50, 20, 65, 52],
+        ["ink", 122, 40, 136, 45, "d76a474b-d56b-4c57-9c12-f254f9c2da14"],
+        ["ink", 115, 40, 130, 55, "0b00e089-42fd-433d-93a8-171df25ff9c8"],
+        ["ink", 205, 15, 240, 26, "d76a474b-d56b-4c57-9c12-f254f9c2da14"],
+        ["ink", 210, 10, 216, 32]
+      ],
+      "merged": [0, 1, 3, 4, 5]
+    },
+    {
       "case": "no-objects",
       "paint": [
         ["ink", 6, 2, 11, 9],

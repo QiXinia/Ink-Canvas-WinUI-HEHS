@@ -10,6 +10,39 @@ public static class BoardPdfLayers
         CancellationToken token = default, int maxPoints = int.MaxValue, int maxStrokes = int.MaxValue)
     {
         token.ThrowIfCancellationRequested();
+        var fixedGroups = new HashSet<ShapeGroup>();
+        for (int pass = 0; pass < 3; pass++)
+        {
+            var merged = Classify(objects, page, token, maxPoints, maxStrokes, fixedGroups);
+            int before = fixedGroups.Count;
+            foreach (var stroke in merged)
+            {
+                token.ThrowIfCancellationRequested();
+                if (GroupOf(stroke) is { } group) fixedGroups.Add(group);
+            }
+            if (before == fixedGroups.Count) return merged;
+            // A newly fixed contour may cover older ink. Repeat only when a shape straddles both layers.
+            bool split = false;
+            foreach (var item in objects)
+            {
+                token.ThrowIfCancellationRequested();
+                if (item.Stroke is { Count: > 0 } stroke && GroupOf(stroke) is { } group &&
+                    fixedGroups.Contains(group) && !merged.Contains(stroke)) { split = true; break; }
+            }
+            if (!split) return merged;
+        }
+        // Bound long chains of interleaved shapes while preserving the paint order of ungrouped ink.
+        return Classify(objects, page, token, maxPoints, maxStrokes, fixedGroups, allGroupsFixed: true);
+    }
+
+    private readonly record struct ShapeGroup(Guid Id, int Layer, string Provider);
+    private static ShapeGroup? GroupOf(InkStroke stroke) =>
+        stroke?.ShapeSource is { } source && source.GroupId != Guid.Empty
+            ? new ShapeGroup(source.GroupId, stroke.InkLayerIndex, source.Provider) : null;
+
+    private static HashSet<InkStroke> Classify(IReadOnlyList<DrawingObject> objects, Rect page,
+        CancellationToken token, int maxPoints, int maxStrokes, HashSet<ShapeGroup> fixedGroups, bool allGroupsFixed = false)
+    {
         var merged = new HashSet<InkStroke>();
         Coverage coverage = null;
         bool fixedBelow = !Valid(page);
@@ -30,26 +63,29 @@ public static class BoardPdfLayers
             if (stroke.Count == 0) continue;
             if (fixedBelow) { merged.Add(stroke); continue; }
 
-            int last = i;
+            int last = i, count = 1;
             long points = stroke.Count;
             var bounds = stroke.Bounds;
             // Contours of a shape must remain editable as a unit.
-            if (stroke.ShapeSource is { } source && source.GroupId != Guid.Empty)
+            var group = GroupOf(stroke);
+            if (group.HasValue)
             {
-                while (i > 0 && objects[i - 1].Stroke?.ShapeSource?.GroupId == source.GroupId)
+                while (i > 0 && GroupOf(objects[i - 1].Stroke) == group)
                 {
                     token.ThrowIfCancellationRequested();
                     var part = objects[--i].Stroke;
                     if (part.Count == 0) continue;
+                    count++;
                     points += part.Count;
                     bounds = bounds.Union(part.Bounds);
                 }
             }
             if (!Valid(bounds)) fixedBelow = true;
-            if (!fixedBelow && points <= maxPoints && last - i + 1 <= maxStrokes && coverage?.Intersects(bounds) != true)
+            bool mustMerge = group.HasValue && (allGroupsFixed || fixedGroups.Contains(group.Value));
+            if (!fixedBelow && !mustMerge && points <= maxPoints && count <= maxStrokes && coverage?.Intersects(bounds) != true)
             {
                 maxPoints -= (int)points;
-                maxStrokes -= last - i + 1;
+                maxStrokes -= count;
                 continue;
             }
             for (int j = i; j <= last; j++)

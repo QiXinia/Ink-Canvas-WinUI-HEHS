@@ -42,7 +42,10 @@ public sealed class BoardPdfLayersTests
             var objects = example.GetProperty("paint").EnumerateArray().Select(row =>
             {
                 var rect = new Rect(row[1].GetSingle(), row[2].GetSingle(), row[3].GetSingle(), row[4].GetSingle());
-                return row[0].GetString() == "ink" ? Mark(rect) : Picture(board, rect, row[0].GetString() == "background");
+                if (row[0].GetString() != "ink") return Picture(board, rect, row[0].GetString() == "background");
+                var mark = Mark(rect);
+                if (row.GetArrayLength() > 5) mark.Stroke.ShapeSource = new ShapeSource(row[5].GetGuid(), "fixture", "{}");
+                return mark;
             }).ToArray();
             var merged = BoardPdfLayers.MergedInk(objects, Page);
             var expected = example.GetProperty("merged").EnumerateArray().Select(i => i.GetInt32());
@@ -68,6 +71,51 @@ public sealed class BoardPdfLayersTests
         Assert.Equal(3, BoardPdfLayers.MergedInk(objects, Page).Count);
         asset.Opacity = 0;
         Assert.Empty(BoardPdfLayers.MergedInk(objects, Page));
+    }
+
+    [Fact]
+    public void InterleavedGroupsRespectProviderLayerAndRemainingRoom()
+    {
+        var one = Mark(new Rect(10, 10, 18, 18));
+        var two = Mark(new Rect(80, 10, 88, 18));
+        var other = Mark(new Rect(50, 10, 58, 18));
+        var cover = Picture(new BoardService(), new Rect(10, 10, 15, 18));
+        var shape = new ShapeSource(Guid.NewGuid(), "first", "{}");
+        one.Stroke.ShapeSource = two.Stroke.ShapeSource = shape;
+        var limited = BoardPdfLayers.MergedInk(new[] { one, other, two }, Page, maxStrokes: 2);
+        Assert.True(limited.SetEquals(new[] { one.Stroke, two.Stroke }));
+        one.Stroke.InkLayerIndex = 1;
+        Assert.Same(one.Stroke, Assert.Single(BoardPdfLayers.MergedInk(new[] { one, cover, two }, Page)));
+        one.Stroke.InkLayerIndex = 0;
+        two.Stroke.ShapeSource = shape with { Provider = "second" };
+        Assert.Same(one.Stroke, Assert.Single(BoardPdfLayers.MergedInk(new[] { one, cover, two }, Page)));
+    }
+
+    [Fact]
+    public void LongInterleavedChainsNeverLeavePartialShapesOrUnnecessarilyFixForegroundInk()
+    {
+        var board = new BoardService();
+        DrawingObject At(int i) => Mark(new Rect(i * 20, 14, i * 20 + 9, 26));
+        var objects = new List<DrawingObject>();
+        var pairs = Enumerable.Range(0, 8).Select(i =>
+        {
+            var a = At(i);
+            var b = At(i + 1);
+            a.Stroke.ShapeSource = b.Stroke.ShapeSource = new ShapeSource(Guid.NewGuid(), "custom", "{}");
+            return (a, b);
+        }).ToArray();
+        objects.AddRange(pairs.Select(pair => pair.a));
+        objects.Add(Picture(board, new Rect(6, 10, 14, 25)));
+        objects.AddRange(pairs.Select(pair => pair.b));
+        var above = At(0);
+        objects.Add(above);
+        var merged = BoardPdfLayers.MergedInk(objects, Page);
+        Assert.DoesNotContain(above.Stroke, merged);
+        foreach (var (a, b) in pairs)
+        {
+            Assert.Contains(a.Stroke, merged);
+            Assert.Contains(b.Stroke, merged);
+        }
     }
 
     [Fact]

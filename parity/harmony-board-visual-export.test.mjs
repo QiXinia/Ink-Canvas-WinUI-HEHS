@@ -132,8 +132,9 @@ test('Harmony extracts only ink that can move above the raster without changing 
 test('Harmony PDF layering matches the shared Windows occlusion, paper and edge-touch cases', () => {
   const shared = JSON.parse(readFileSync(new URL('../shared/mobile/board-pdf-layers.json', import.meta.url), 'utf8'));
   for (const row of shared.cases) {
-    const items = row.paint.map(([kind, left, top, right, bottom]) => kind === 'ink' ? {
-      Stroke: { Count: 2, bounds: () => ({ Left: left, Top: top, Right: right, Bottom: bottom, isEmpty: () => false }) }
+    const items = row.paint.map(([kind, left, top, right, bottom, group]) => kind === 'ink' ? {
+      Stroke: { Count: 2, InkLayerIndex: 0, ShapeSource: group ? { GroupId: group, Provider: 'fixture' } : undefined,
+        bounds: () => ({ Left: left, Top: top, Right: right, Bottom: bottom, isEmpty: () => false }) }
     } : { Asset: { Left: left, Top: top, Width: right - left, Height: bottom - top, Transform: null,
       IsPageBackground: kind === 'background' } });
     const matches = editableBoardPdfLayers(items, { Bounds: [-170, -120, 380, 260], Scale: 1 });

@@ -32,7 +32,7 @@ class BoardPdfLayersTest {
                 val row = rows.getJSONArray(index)
                 val box = Box(row.float(1), row.float(2), row.float(3), row.float(4))
                 PdfPaintBounds(box, if (row.getString(0) == "ink") 2 else 0,
-                    occludesInk = row.getString(0) != "background")
+                    occludesInk = row.getString(0) != "background", group = if (row.length() > 5) row.getString(5) else null)
             }
             val extent = paint.map(PdfPaintBounds::bounds).reduce(Box::union)
             val expected = case.getJSONArray("merged").let { merged -> List(merged.length(), merged::getInt) }
