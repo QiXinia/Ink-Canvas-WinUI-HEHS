@@ -11,7 +11,10 @@ import hehs.inkcanvas.qiqi.features.fileName
 import hehs.inkcanvas.qiqi.features.target
 import hehs.inkcanvas.qiqi.board.BoardImages
 import hehs.inkcanvas.qiqi.board.BoardSnapshot
+import hehs.inkcanvas.qiqi.board.ENB_MAX_ARCHIVE
 import hehs.inkcanvas.qiqi.board.InkTool
+import hehs.inkcanvas.qiqi.board.enbHasUnsupportedContent
+import hehs.inkcanvas.qiqi.board.readEnb
 import java.io.File
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
@@ -72,6 +75,15 @@ internal class DocumentActions(private val host: MainActivity) {
                 DocumentRoute.PDF -> openPdf(uri)
                 DocumentRoute.IMAGE -> importPhoto(uri, false)
                 DocumentRoute.VIDEO -> video.open(uri)
+                DocumentRoute.ENB -> host.task("app.board.openFailed", {
+                    val staged = stageFile(host, uri, ENB_MAX_ARCHIVE)
+                    try { readEnb(staged) } finally { staged.delete() }
+                }) { snapshot ->
+                    host.replaceDocument {
+                        board.load(snapshot)
+                        host.savedOrReplaced()
+                    }
+                }
                 DocumentRoute.BOARD -> host.replaceDocument {
                     host.task("app.board.openFailed", {
                         checkNotNull(resolver.openInputStream(uri)).use { BoardSnapshot.load(it) }
@@ -232,8 +244,26 @@ internal class DocumentActions(private val host: MainActivity) {
         }) { send(kind, it) }
     }
 
-    fun export(kind: OutputKind, share: Boolean = false, afterSave: (() -> Unit)? = null) {
+    fun exportEnb(share: Boolean = false) {
         val snapshot = board.snapshot()
+        host.task("dialogs.toast.saveFailed", { snapshot.enbHasUnsupportedContent() }) { limited ->
+            val action = { export(OutputKind.ENB, share, snapshot = snapshot) }
+            if (!limited) action()
+            else host.sheet(tr("dialogs.common.export") + " ENB") {
+                text(tr("app.board.enbExportLimitations"))
+                choices(
+                    InkChoice(tr("dialogs.common.cancel")) { dismiss() },
+                    InkChoice(tr(if (share) "mobile.share" else "dialogs.common.export"), "SaveCopy", color = host.ui.accent) {
+                        dismiss()
+                        action()
+                    },
+                )
+            }
+        }
+    }
+
+    fun export(kind: OutputKind, share: Boolean = false, snapshot: BoardSnapshot = board.snapshot(),
+               afterSave: (() -> Unit)? = null) {
         val name = "Ink Canvas " + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")) +
             "." + kind.extension
         if (share) return this.share(kind, snapshot)

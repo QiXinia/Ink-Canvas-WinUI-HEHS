@@ -164,7 +164,8 @@ internal object BoardCodec {
             return BoardPage(items, layers, data.optInt("AndroidLayer").coerceIn(0, layers - 1),
                 if (background == BoardBackground.GRID && data.optBoolean("AndroidDotted")) BoardBackground.DOTS
                 else background, data.numeric("GridSpacing", spacing).coerceIn(12f, 160f),
-                data.text("Name"), viewport, data.optJSONArray("ViewTransform")?.affine() ?: Affine.IDENTITY)
+                data.text("Name"), viewport, data.optJSONArray("ViewTransform")?.affine() ?: Affine.IDENTITY,
+                enbSlideId(data.text("AndroidEnbId")))
         }
 
         private fun readObject(obj: JSONObject, type: String, side: Boolean, page: Int, slot: Int,
@@ -242,6 +243,7 @@ internal object BoardCodec {
                 val data = JSONObject().put("Name", page.name).put("InkLayerCount", page.layers)
                     .put("Background", page.paper.wireName).put("GridSpacing", page.spacing)
                     .put("ViewTransform", page.view.array()).put("AndroidLayer", page.layer)
+                page.enbId?.let { data.put("AndroidEnbId", it) }
                 if (page.paper == BoardBackground.DOTS) data.put("AndroidDotted", true)
                 if (page.viewport.x > 0 && page.viewport.y > 0) {
                     data.put("Viewport", JSONArray().put(page.viewport.x).put(page.viewport.y))

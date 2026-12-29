@@ -1,5 +1,6 @@
 package hehs.inkcanvas.qiqi.board
 
+import java.util.Locale
 import java.util.UUID
 import kotlin.math.abs
 import kotlin.math.cos
@@ -57,6 +58,12 @@ internal const val MAX_COORDINATE = 10_000_000f
 internal const val MAX_MEDIA = 64 * 1024 * 1024
 
 internal fun newId(): String = UUID.randomUUID().toString()
+
+private val enbSlideIdPattern = Regex("[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", RegexOption.IGNORE_CASE)
+
+internal fun enbSlideId(raw: String): String? = raw.trim().takeIf {
+    enbSlideIdPattern.matches(it) && it != "00000000-0000-0000-0000-000000000000"
+}?.lowercase(Locale.ROOT)
 
 internal data class Vec(val x: Float, val y: Float) {
     operator fun plus(other: Vec) = Vec(x + other.x, y + other.y)
@@ -242,7 +249,8 @@ internal data class BoardObject(
 internal data class BoardPage(
     val elements: List<Element> = emptyList(), val layers: Int = 1, val layer: Int = 0,
     val paper: BoardBackground = BoardBackground.WHITE, val spacing: Float = 40f,
-    val name: String = "", val viewport: Vec = Vec(0f, 0f), val view: Affine = Affine.IDENTITY
+    val name: String = "", val viewport: Vec = Vec(0f, 0f), val view: Affine = Affine.IDENTITY,
+    val enbId: String? = null,
 ) {
     val nextOrder get() = (elements.maxOfOrNull { it.order ?: 0L } ?: 0L).coerceAtMost(Long.MAX_VALUE - MAX_ELEMENTS) + 1L
     val pointCount by lazy { elements.sumOf { (it as? Stroke)?.samples?.size ?: 0 } }
@@ -276,7 +284,7 @@ internal data class BoardPage(
         return paper.union(bounds.inflated(bleed))
     }
 
-    fun duplicate() = copy(elements = mutableMapOf<String, String>().let { groups ->
+    fun duplicate() = copy(enbId = null, elements = mutableMapOf<String, String>().let { groups ->
         elements.map { it.duplicated(groups) }
     })
 }

@@ -11,6 +11,7 @@ import android.net.Uri
 import android.os.ParcelFileDescriptor
 import hehs.inkcanvas.qiqi.board.BackgroundPages
 import hehs.inkcanvas.qiqi.board.BoardSnapshot
+import hehs.inkcanvas.qiqi.board.ENB_MIME
 import hehs.inkcanvas.qiqi.board.MAX_MEDIA
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -146,12 +147,13 @@ internal fun preparePdfBoardPages(
 }
 
 internal enum class OutputKind(val extension: String, val mime: String) {
-    BOARD("icink", "application/octet-stream"), IMAGE("png", "image/png"), PDF("pdf", "application/pdf")
+    BOARD("icink", "application/octet-stream"), ENB("enb", ENB_MIME), IMAGE("png", "image/png"), PDF("pdf", "application/pdf")
 }
 
 internal fun BoardSnapshot.writeDocument(kind: OutputKind, output: OutputStream) {
     when (kind) {
         OutputKind.BOARD -> save(output)
+        OutputKind.ENB -> saveEnb(output)
         OutputKind.IMAGE -> {
             val size = rasterSize(pageRatio(pageIndex), 2560)
             val bitmap = exportPageBitmap(pageIndex, size.width, size.height)

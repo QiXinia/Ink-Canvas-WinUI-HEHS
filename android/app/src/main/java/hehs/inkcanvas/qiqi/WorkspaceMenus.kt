@@ -54,6 +54,7 @@ private fun BoardMenus.exportMenu(back: () -> Unit) {
         parent(back)
         command(option("mobile.exportImage", "ImageExport") { files.export(OutputKind.IMAGE) })
         command(InkChoice("PDF", "PDF") { dismiss(); files.export(OutputKind.PDF) })
+        command(InkChoice("EasiNote ENB (.enb)", "Handwriting") { dismiss(); files.exportEnb() })
     }
 }
 
@@ -71,6 +72,7 @@ private fun BoardMenus.share(back: (() -> Unit)?) {
             dismiss()
             files.export(OutputKind.BOARD, share = true)
         })
+        command(InkChoice("EasiNote ENB (.enb)", "Handwriting") { dismiss(); files.exportEnb(share = true) })
     }
 }
 

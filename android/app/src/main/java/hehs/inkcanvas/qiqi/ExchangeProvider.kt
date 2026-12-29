@@ -8,6 +8,7 @@ import android.database.MatrixCursor
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
+import hehs.inkcanvas.qiqi.board.ENB_MIME
 import java.io.File
 import java.io.FileNotFoundException
 import java.util.UUID
@@ -20,6 +21,7 @@ class ExchangeProvider : ContentProvider() {
         "jpg" -> "image/jpeg"
         "png" -> "image/png"
         "pdf" -> "application/pdf"
+        "enb" -> ENB_MIME
         else -> "application/octet-stream"
     }
 
@@ -56,13 +58,13 @@ class ExchangeProvider : ContentProvider() {
         throw UnsupportedOperationException()
 
     companion object {
-        private val namePattern = Regex("[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}[.](jpg|png|pdf|icink)")
+        private val namePattern = Regex("[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}[.](jpg|png|pdf|icink|enb)")
         private const val TTL = 24 * 60 * 60 * 1000L
 
         private fun root(context: Context) = File(context.cacheDir, "exchange")
 
         internal fun create(context: Context, extension: String): Uri {
-            require(extension in listOf("jpg", "png", "pdf", "icink"))
+            require(extension in listOf("jpg", "png", "pdf", "icink", "enb"))
             val dir = root(context)
             check(dir.isDirectory || dir.mkdirs())
             val expiry = System.currentTimeMillis() - TTL

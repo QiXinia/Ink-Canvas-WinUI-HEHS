@@ -40,6 +40,8 @@ class BoardSnapshot internal constructor(
 
     fun save(output: OutputStream) = BoardCodec.write(document, output)
 
+    internal fun saveEnb(output: OutputStream, stored: Boolean = false) = writeEnb(document, fallback, output, stored)
+
     companion object {
         fun load(input: InputStream): BoardSnapshot = BoardSnapshot(BoardCodec.read(input), 0, Vec(1280f, 720f))
     }

@@ -42,6 +42,8 @@
                 <data android:scheme="content" />
                 <data android:mimeType="application/vnd.inkcanvas.icink" />
                 <data android:mimeType="application/vnd.inkcanvas.uink" />
+                <data android:mimeType="application/vnd.inkcanvas.enb" />
+                <data android:mimeType="application/x-enb" />
                 <data android:mimeType="application/pdf" />
                 <data android:mimeType="application/msword" />
                 <data android:mimeType="application/vnd.ms-powerpoint" />
@@ -64,6 +66,8 @@
                 <data android:mimeType="text/plain" />
                 <data android:mimeType="application/vnd.inkcanvas.icink" />
                 <data android:mimeType="application/vnd.inkcanvas.uink" />
+                <data android:mimeType="application/vnd.inkcanvas.enb" />
+                <data android:mimeType="application/x-enb" />
                 <data android:mimeType="application/pdf" />
                 <data android:mimeType="application/msword" />
                 <data android:mimeType="application/vnd.ms-powerpoint" />
