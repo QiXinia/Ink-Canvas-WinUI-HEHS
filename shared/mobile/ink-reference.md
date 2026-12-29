@@ -39,6 +39,6 @@ node tools/check-mobile-ink.mjs --update
 
 ENB 的点时间读为采样序号，点宽读为笔迹声明的宽度，倾角读为零。图片以自身左上角为原点，平移写入变换矩阵。使用 `expected` 的语义比较往返结果，由 `.icink` 保留指定平台的原生细节。
 
-- Android 在 `DocumentRoute.kt` 中按扩展名识别 `.enb`，在 `DocumentActions.kt` 的替换确认和导出流程中调用独立 ENB 解析器。成功读取后再通过现有画布模型替换整个文档。
+- Android 的 `.enb` 验收要从 `DocumentRoute.kt` 和 `DocumentActions.kt` 的实际打开、替换与另存入口执行。分别测试未压缩和 Deflate 压缩的 XML 条目。单独回放坐标或单测 ZIP、XML 读取器仅能覆盖对应步骤。
 - Harmony 在 `entry/Index.ets` 的 `loadBoard` 文件筛选及 `saveBoard` 流程接入 ENB。`platform/storage/BoardFiles.ts` 已提供带大小限制的文件读取和 ZIP 解压入口，核心解析后把页和矢量对象交给现有画布应用流程。
 - 两端沿用档案输入大小限制，并检查重复条目、路径和 XML 解析边界。Windows 的 `EnbFormatTests.cs` 包含原生几何、幻灯片数字排序和非法归档测试，可用于第二轮扩展。
