@@ -29,6 +29,23 @@ interface LineEndpoint {
   Y: number;
   Since: number;
 }
+interface IndexedStroke {
+  Index: number;
+  Stroke: InkStroke;
+}
+interface HeldBoardInk {
+  pointer: number;
+  stroke: InkStroke;
+  document: InkDocument;
+  version: number;
+  view: Matrix3x2;
+  anchor: Point2;
+  rejected: boolean;
+  result: RecognitionSummary | null;
+  pose: RecognitionSummary | null;
+  sources: InkStroke[];
+  preview: InkStroke[];
+}
 import type { InkWashOptions } from '@inkcanvas/core';
 import { attachGeometry, Construction, detachCutGeometry, expandGroups, fallbackGroupId,
   rekeyClones, transformGeometry } from './ShapeGroups';
@@ -76,6 +93,8 @@ import {
   hasHyperbolaFoci,
   hasHyperbolaAsymptotes,
   stroke as shapeStroke,
+  recognizeHeld,
+  adjustHeldRecognition,
   recognizeStrokes,
   ShapeKind,
   RecognizedShape,
@@ -98,7 +117,7 @@ import {
   Matrix3x2
 } from '@inkcanvas/core';
 import type { UndoAction, StrokeSummary, TwoFingerUpdate, BoundsInput, LassoPoint, InkToShapeSettings,
-  SmartScriptOptions, RecentHandwriting, ReaderInkOptions } from '@inkcanvas/core';
+  SmartScriptOptions, RecentHandwriting, ReaderInkOptions, RecognitionSummary } from '@inkcanvas/core';
 import {
   InkTool,
   InkEraserMode,
@@ -592,6 +611,11 @@ export class InkController {
   RecognizeShapes: boolean = true;
   RecognizeRoundShapes: boolean = true;
   RecognizePolygons: boolean = true;
+  RecognizeCube: boolean = true;
+  RecognizeAxes: boolean = true;
+  private boardHoldRecognition = false;
+  private heldBoardInk: HeldBoardInk | null = null;
+  ShapeHoldChanged: VoidCallback | null = null;
   RecognitionHoldMs: number = LINE_HOLD_MS;
   AlignRecognizedLines: boolean = false;
   LineAlignmentAngle: number = 5;
@@ -655,13 +679,47 @@ export class InkController {
   get SelectionLineSpacing(): number { return this.currentSpacingSelection()?.lines ?? 1; }
 
   ConfigureShapeRecognition(settings: InkToShapeSettings): void {
+    this.CancelHeldRecognition();
     this.RecognizeShapes = settings.isInkToShapeEnabled;
     this.RecognitionHoldMs = Math.max(300, Math.min(1500, settings.HoldMilliseconds));
     this.RecognizeRoundShapes = settings.RecognizeRoundShapes;
     this.RecognizePolygons = settings.RecognizePolygons;
+    this.RecognizeCube = settings.RecognizeCube;
+    this.RecognizeAxes = settings.RecognizeAxes;
     this.AlignRecognizedLines = settings.AutoAlign;
     this.LineAlignmentAngle = Math.max(1, Math.min(12, settings.AlignmentAngle));
     this._recentForRecognition = [];
+  }
+
+  set BoardHoldRecognition(value: boolean) {
+    if (value === this.boardHoldRecognition) return;
+    this.boardHoldRecognition = value;
+    this.CancelHeldRecognition();
+    this._recentForRecognition = [];
+  }
+
+  get HasHeldShapePreview(): boolean { return (this.currentHeldInk()?.preview.length ?? 0) > 0; }
+
+  PendingShapeHoldCallback(): VoidCallback | null {
+    const scheduled = this.currentHeldInk();
+    if (scheduled === null || scheduled.rejected || scheduled.result !== null) return null;
+    return (): void => {
+      const current = this.currentHeldInk();
+      if (current === scheduled && !scheduled.rejected && scheduled.result === null) this.fitHeldInk(scheduled);
+    };
+  }
+
+  IsHeldRecognitionSource(stroke: InkStroke): boolean {
+    const held = this.currentHeldInk();
+    return held !== null && held.preview.length > 0 && held.sources.includes(stroke);
+  }
+
+  CancelHeldRecognition(redraw: boolean = true): void {
+    const held = this.heldBoardInk;
+    if (held === null) return;
+    this.heldBoardInk = null;
+    this.ShapeHoldChanged?.();
+    if (redraw && held.preview.length > 0) this.invalidate();
   }
 
   SetActiveInkLayer(layer: number): boolean {
@@ -847,6 +905,7 @@ export class InkController {
     if (this._tool === value) {
       return;
     }
+    this.CancelHeldRecognition(false);
     this.FlushTouchLift();
     const previous = this._tool;
     this._tool = value;
@@ -969,6 +1028,8 @@ export class InkController {
 
   get ShapePreview(): InkStroke[] {
     // 对齐 LiveStrokes 的克隆封装，避免外部持有内部数组引用被意外改写。
+    const held = this.currentHeldInk();
+    if (held !== null && held.preview.length > 0) return held.preview.slice();
     return this._shapePreview.slice();
   }
 
@@ -1022,6 +1083,7 @@ export class InkController {
       this.History.clear();
     }
     this.ClearSelection();
+    this.CancelHeldRecognition(false);
     this._live.clear();
     this._liveIds = [];
     this._lineEndpoints.clear();
@@ -1483,12 +1545,18 @@ export class InkController {
 
     const stroke = this._live.get(p.Id);
     if (stroke !== undefined) {
+      const shape = this.currentHeldInk();
+      if (shape !== null && shape.pointer === p.Id && shape.result !== null) {
+        this.moveHeldInk(shape, world);
+        return;
+      }
       // 端点 = 指针最后一次"在移动"的位置及其时刻（3px 内的静止抖动不刷新）。
       const endpoint = this._lineEndpoints.get(p.Id);
       if (endpoint === undefined
         || (p.X - endpoint.X) * (p.X - endpoint.X) + (p.Y - endpoint.Y) * (p.Y - endpoint.Y)
           > LINE_HOLD_RADIUS * LINE_HOLD_RADIUS) {
         this._lineEndpoints.set(p.Id, { X: p.X, Y: p.Y, Since: p.TimeMs });
+        this.armHeldInk(p.Id, stroke);
       }
       // 宽度在点到达时结算，绝不在抬笔后重算；模拟压感笔锋用相对时间。
       const startTime = this._strokeStartTimes.get(p.Id);
@@ -1625,7 +1693,11 @@ export class InkController {
         && (p.X - endpoint.X) * (p.X - endpoint.X) + (p.Y - endpoint.Y) * (p.Y - endpoint.Y)
           <= LINE_HOLD_RADIUS * LINE_HOLD_RADIUS
         && p.TimeMs - endpoint.Since >= this.RecognitionHoldMs;
-      if (!canceled && p.Kind === PointerKind.Pen && stroke.Count > 0) {
+      const shape = canceled ? null : this.currentHeldInk();
+      if (shape !== null && shape.pointer === p.Id && held && shape.result === null && !shape.rejected) this.fitHeldInk(shape, false);
+      const fitted = shape !== null && shape.pointer === p.Id && shape.preview.length > 0 ? shape : null;
+      if (fitted !== null) this.moveHeldInk(fitted, world, false);
+      if (fitted === null && !canceled && p.Kind === PointerKind.Pen && stroke.Count > 0) {
         const last = stroke.Points[stroke.Count - 1];
         const lastInput = stroke.LastPathInput;
         if ((p.HasPressure || last.HasPressure) && Math.hypot(world.X - (lastInput?.X ?? last.X), world.Y - (lastInput?.Y ?? last.Y)) > 0.1 &&
@@ -1644,7 +1716,7 @@ export class InkController {
       }
       if (final.Count >= 1) {
         const strokes: InkStroke[] = [final];
-        this.commitStrokes(strokes, 'ink', held && !canceled, !canceled && this._tool === InkTool.Pen);
+        this.commitStrokes(strokes, 'ink', fitted !== null || held && !canceled, !canceled && this._tool === InkTool.Pen, fitted);
         if (!canceled) this.PointerStrokeCommitted?.();
       }
       this.invalidate();
@@ -1740,6 +1812,7 @@ export class InkController {
     const start = this._strokeStartTimes.get(previous.Id);
     this.removeLive(previous.Id);
     this._live.set(p.Id, stroke);
+    this.armHeldInk(p.Id, stroke);
     this._liveIds.push(p.Id);
     if (start !== undefined) this._strokeStartTimes.set(p.Id, start);
     this.touchDown(p);
@@ -2039,7 +2112,8 @@ export class InkController {
    * Complete + 移入文档 + 记录历史，然后只失效一次。
    * 注意：C# OnPointerUp 在 CommitStrokes 之后还会再发一次 Invalidated —— 保留该基线行为。
    */
-  private commitStrokes(strokes: InkStroke[], name: string, lineEndpointHeld: boolean = false, smartScript: boolean = false): void {
+  private commitStrokes(strokes: InkStroke[], name: string, lineEndpointHeld: boolean = false, smartScript: boolean = false,
+    held: HeldBoardInk | null = null): void {
     const splitErase = this._erasing && this.parallelPalm && this._partialEraseGesture;
     if (splitErase) this.recordPartialErase();
     for (const stroke of strokes) stroke.complete();
@@ -2074,8 +2148,13 @@ export class InkController {
         (): void => { this.Document.addRange(strokes); },
         (): void => { this.Document.removeAll(strokes); }
       ));
-      if (this.RecognizeShapes && name === 'ink') this.tryRecognize(strokes, lineEndpointHeld);
-      if (reader === null && smartScript && !splitErase && !lineEndpointHeld && this.smartScriptMode !== SmartScriptMode.Off) {
+      let recognized = false;
+      if (this.RecognizeShapes && name === 'ink') {
+        if (this.boardHoldRecognition && smartScript && !splitErase && reader === null) {
+          recognized = this.commitBoardRecognition(strokes[0], held);
+        } else if (!this.boardHoldRecognition) this.tryRecognize(strokes, lineEndpointHeld);
+      }
+      if (!recognized && reader === null && smartScript && !splitErase && !lineEndpointHeld && this.smartScriptMode !== SmartScriptMode.Off) {
         for (const stroke of strokes) this.trackSmartScript(stroke);
       }
     }
@@ -2397,6 +2476,216 @@ export class InkController {
       groups.push(group);
     }
     return groups;
+  }
+
+  private currentHeldInk(): HeldBoardInk | null {
+    const held = this.heldBoardInk;
+    if (!this.boardHoldRecognition || !this.RecognizeShapes || this._tool !== InkTool.Pen || held === null ||
+      this._liveIds.length !== 1 || this.Document !== held.document || this.Document.Version !== held.version ||
+      !matrixEquals(this.ViewTransform, held.view) || this._live.get(held.pointer) !== held.stroke) return null;
+    return held;
+  }
+
+  private canRecognizeBoardStroke(stroke: InkStroke): boolean {
+    return !stroke.Attributes.IsHighlighter && stroke.Attributes.effectiveTaper() !== TaperKind.InkWash &&
+      stroke.ShapeSource === null && !stroke.IsRecognizedShape && stroke.Count <= 4096;
+  }
+
+  private armHeldInk(pointer: number, stroke: InkStroke): void {
+    if (!this.boardHoldRecognition || !this.RecognizeShapes || this._tool !== InkTool.Pen || this._liveIds.length !== 1 ||
+      !this.canRecognizeBoardStroke(stroke)) {
+      this.CancelHeldRecognition();
+      return;
+    }
+    const point = stroke.Points[stroke.Count - 1];
+    if (!point) return;
+    this.heldBoardInk = { pointer: pointer, stroke: stroke, document: this.Document, version: this.Document.Version,
+      view: cloneMatrix(this.ViewTransform),
+      anchor: new Point2(point.X, point.Y), rejected: false, result: null, pose: null, sources: [], preview: [] };
+    this.ShapeHoldChanged?.();
+  }
+
+  private boardRecognizes(kind: number): boolean {
+    if (kind === RecognizedShape.Line) return true;
+    if (kind === RecognizedShape.Circle || kind === RecognizedShape.Ellipse) return this.RecognizeRoundShapes;
+    if (kind === RecognizedShape.Cube) return this.RecognizeCube;
+    if (kind === RecognizedShape.CoordinateAxes) return this.RecognizeAxes;
+    return kind !== RecognizedShape.None && this.RecognizePolygons;
+  }
+
+  private fitHeldInk(held: HeldBoardInk, redraw: boolean = true): void {
+    const stroke = held.stroke;
+    if (!this.canRecognizeBoardStroke(stroke)) {
+      held.rejected = true;
+      this.ShapeHoldChanged?.();
+      return;
+    }
+    let sources: InkStroke[] = [stroke];
+    let result = recognizeHeld(this.recognitionGroups(sources));
+    if ((result.kind === RecognizedShape.None || result.kind === RecognizedShape.Line) &&
+      (this.RecognizeCube || this.RecognizeAxes)) {
+      const color = stroke.Attributes.effectiveColor().packedArgb();
+      const recent = this._recentForRecognition.filter((item: InkStroke): boolean => this.canRecognizeBoardStroke(item) &&
+        item.InkLayerIndex === this.ActiveInkLayer && item.Attributes.effectiveColor().packedArgb() === color &&
+        this.Document.Strokes.includes(item)).slice(-12);
+      recent.push(stroke);
+      let points = 0;
+      for (let i = recent.length - 1; i >= 0; i--) {
+        points += recent[i].Count;
+        if (points > 8192) { recent.splice(0, i + 1); break; }
+      }
+      const groups = this.recognitionGroups(recent);
+      for (let count = 2; count <= recent.length; count++) {
+        const candidate = recent.slice(-count);
+        const device = recognizeHeld(groups.slice(-count));
+        if ((device.kind === RecognizedShape.Cube || device.kind === RecognizedShape.CoordinateAxes) &&
+          this.boardRecognizes(device.kind)) {
+          result = device;
+          sources = candidate;
+          break;
+        }
+      }
+    }
+    if (this.boardRecognizes(result.kind)) {
+      const point = stroke.Points[stroke.Count - 1];
+      held.anchor = new Point2(point.X, point.Y);
+      held.result = result;
+      held.pose = result;
+      held.sources = sources;
+      held.preview = this.makeBoardRecognition(result, stroke.Attributes);
+    }
+    if (held.preview.length === 0) {
+      held.result = null;
+      held.rejected = true;
+    }
+    this.ShapeHoldChanged?.();
+    if (redraw && held.preview.length > 0) this.invalidate();
+  }
+
+  private moveHeldInk(held: HeldBoardInk, world: Point2, redraw: boolean = true): void {
+    if (held.result === null) return;
+    const pose = adjustHeldRecognition(held.result, { X: held.anchor.X, Y: held.anchor.Y }, { X: world.X, Y: world.Y });
+    const preview = this.makeBoardRecognition(pose, held.stroke.Attributes);
+    if (preview.length === 0) return;
+    held.pose = pose;
+    held.preview = preview;
+    if (redraw) this.invalidate();
+  }
+
+  private alignBoardLine(start: Point2, end: Point2): Point2 {
+    if (!this.AlignRecognizedLines) return end;
+    const view = this.ViewTransform;
+    const determinant = view.M11 * view.M22 - view.M12 * view.M21;
+    if (Math.abs(determinant) < 1e-8 || !Number.isFinite(determinant)) return end;
+    const dx = end.X - start.X, dy = end.Y - start.Y;
+    const x = dx * view.M11 + dy * view.M21, y = dx * view.M12 + dy * view.M22;
+    const angle = Math.atan2(y, x);
+    const step = Math.PI / 4;
+    const aligned = Math.round(angle / step) * step;
+    if (Math.abs(angle - aligned) > this.LineAlignmentAngle * Math.PI / 180) return end;
+    const length = Math.hypot(x, y);
+    const screenX = Math.cos(aligned) * length, screenY = Math.sin(aligned) * length;
+    return new Point2(start.X + (screenX * view.M22 - screenY * view.M21) / determinant,
+      start.Y + (screenY * view.M11 - screenX * view.M12) / determinant);
+  }
+
+  private makeBoardRecognition(result: RecognitionSummary, original: StrokeAttributes): InkStroke[] {
+    const attributes = original.clone();
+    attributes.TaperKind = TaperKind.None;
+    const input = attributesInput(attributes);
+    let shapes: InkStroke[] = [];
+    const points = result.corners.map((p: RecognizerPoint): Point2 => new Point2(p.X, p.Y));
+    if (result.kind === RecognizedShape.Circle) {
+      const radius = Math.max(result.radiusX, result.radiusY);
+      shapes = strokesFromSummaries(generate(ShapeKind.CircleFromCenter, result.centerX, result.centerY,
+        result.centerX + radius, result.centerY, input));
+    } else if (result.kind === RecognizedShape.Ellipse) {
+      shapes = strokesFromSummaries(generate(ShapeKind.Ellipse, result.centerX - result.radiusX, result.centerY - result.radiusY,
+        result.centerX + result.radiusX, result.centerY + result.radiusY, input));
+    } else if (result.kind === RecognizedShape.Line) {
+      const end = this.alignBoardLine(points[0], points[1]);
+      shapes = [shapeStroke(input, [points[0], end])];
+    } else if (result.kind === RecognizedShape.Cube) {
+      for (let mask = 0; mask < 8; mask++) for (let axis = 0; axis < 3; axis++) {
+        if ((mask & (1 << axis)) === 0) shapes.push(shapeStroke(input, [points[mask], points[mask | (1 << axis)]]));
+      }
+    } else if (result.kind === RecognizedShape.CoordinateAxes) {
+      for (let i = 0; i < 4; i += 2) {
+        const start = points[i];
+        const end = this.alignBoardLine(start, points[i + 1]);
+        shapes.push(...strokesFromSummaries(generate(ShapeKind.Arrow, start.X, start.Y, end.X, end.Y, input)));
+      }
+    } else if (points.length >= 3) {
+      if ((result.kind === RecognizedShape.Rectangle || result.kind === RecognizedShape.Parallelogram) && this.AlignRecognizedLines) {
+        const first = points[0];
+        const end = this.alignBoardLine(first, points[1]);
+        const turn = Math.atan2(end.Y - first.Y, end.X - first.X) - Math.atan2(points[1].Y - first.Y, points[1].X - first.X);
+        const rotation = multiplyMatrix(multiplyMatrix(createTranslationMatrix(-result.centerX, -result.centerY),
+          createRotationMatrix(turn)), createTranslationMatrix(result.centerX, result.centerY));
+        for (let i = 0; i < points.length; i++) points[i] = transformPointByMatrix(rotation, points[i].X, points[i].Y);
+      }
+      points.push(points[0]);
+      shapes = [shapeStroke(input, points)];
+    }
+    for (const shape of shapes) { shape.IsRecognizedShape = true; shape.complete(); }
+    return shapes;
+  }
+
+  private commitBoardRecognition(stroke: InkStroke, held: HeldBoardInk | null): boolean {
+    if (!this.canRecognizeBoardStroke(stroke)) return false;
+    let pose = held?.pose ?? null;
+    let replacement = held?.preview ?? [];
+    const removed: InkStroke[] = held === null ? [stroke] : held.sources.map((item: InkStroke): InkStroke =>
+      item === held.stroke ? stroke : item);
+    if (pose === null && this.RecognizeRoundShapes) {
+      const round = recognizeStrokes(this.recognitionGroups([stroke]), true);
+      if (round.kind !== RecognizedShape.None) {
+        pose = round;
+        replacement = this.makeBoardRecognition(round, stroke.Attributes);
+      }
+    }
+    const document = this.Document;
+    if (pose === null || !replacement.length || removed.some((item: InkStroke): boolean =>
+      item.InkLayerIndex !== this.ActiveInkLayer || !document.Strokes.includes(item))) {
+      this._recentForRecognition.push(stroke);
+      if (this._recentForRecognition.length > 12) this._recentForRecognition.shift();
+      return false;
+    }
+    this.groupBoardRecognition(pose, replacement);
+    let order = this.NextLayerOrder();
+    for (const item of replacement) {
+      item.InkLayerIndex = this.ActiveInkLayer;
+      item.LayerOrder = order++;
+    }
+    const original: IndexedStroke[] = removed.map((item: InkStroke): IndexedStroke =>
+      ({ Index: document.Strokes.indexOf(item), Stroke: item })).sort((a: IndexedStroke, b: IndexedStroke): number => a.Index - b.Index);
+    const apply = (): void => { document.removeAll(removed); document.addRange(replacement); };
+    apply();
+    this.recordAction(new ControllerAction('recognize', apply,
+      (): void => { document.removeAll(replacement); document.insertRange(original); }));
+    this._recentForRecognition = [];
+    return true;
+  }
+
+  private groupBoardRecognition(pose: RecognitionSummary, strokes: InkStroke[]): void {
+    const kind = pose.kind;
+    const group = this.NewShapeGroupId();
+    if (kind === RecognizedShape.Cube || kind === RecognizedShape.CoordinateAxes) {
+      attachGeometry(strokes, group, kind === RecognizedShape.Cube ? ShapeKind.Cube : ShapeKind.CoordinateBoth,
+        Construction.Contours, [0, 0, 0, 0]);
+    } else if (kind === RecognizedShape.Circle) {
+      attachGeometry(strokes, group, ShapeKind.CircleFromCenter, Construction.Bounds,
+        [pose.centerX, pose.centerY, pose.centerX + Math.max(pose.radiusX, pose.radiusY), pose.centerY]);
+    } else if (kind === RecognizedShape.Line) {
+      const points = strokes[0].Points;
+      attachGeometry(strokes, group, ShapeKind.Line, Construction.Bounds,
+        [points[0].X, points[0].Y, points[points.length - 1].X, points[points.length - 1].Y]);
+    } else {
+      const shape = kind === RecognizedShape.Ellipse ? ShapeKind.Ellipse : kind === RecognizedShape.Triangle ? ShapeKind.Triangle :
+        kind === RecognizedShape.Parallelogram ? ShapeKind.Parallelogram : kind === RecognizedShape.Polygon ? ShapeKind.Polygon : ShapeKind.Rectangle;
+      const bounds = strokes[0].bounds();
+      attachGeometry(strokes, group, shape, Construction.Bounds, [bounds.Left, bounds.Top, bounds.Right, bounds.Bottom]);
+    }
   }
 
   private tryRecognize(committed: InkStroke[], lineEndpointHeld: boolean = false): void {
@@ -4108,6 +4397,7 @@ export class InkController {
     if (index >= 0) {
       this._liveIds.splice(index, 1);
     }
+    if (this.heldBoardInk?.pointer === id) this.CancelHeldRecognition(false);
   }
 
   private pointerTime(p: PointerSample): number {

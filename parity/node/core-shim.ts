@@ -58,7 +58,8 @@ export { parseBoardPack, stringifyBoardPack, boardRoundtrip, boardSlideId, board
   from '../../harmony/core/src/main/ets/persistence/BoardPackCodec';
 export { parsePptManifest, stringifyPptManifest, pptManifestRoundtrip } from '../../harmony/core/src/main/ets/persistence/PptManifestCodec';
 export { ShapeKind, generateSolid, isTwoStepSolid, solidBaseEnd, GridShapeOptions, isGridShape, polygonSides, generate, generateCuboidDepth, generateHyperbolaBranches, generateCuboid, isHyperbola, hasHyperbolaFoci, hasHyperbolaAsymptotes, stroke, snapParallelEnd } from '../../harmony/core/src/main/ets/shapes/ShapeGenerator';
-export { RecognizedShape, recognize, recognizeStrokes } from '../../harmony/core/src/main/ets/recognition/ShapeRecognizer';
+export { RecognizedShape, recognize, recognizeHeld, adjustHeldRecognition, recognizeStrokes } from '../../harmony/core/src/main/ets/recognition/ShapeRecognizer';
+export type { RecognitionSummary } from '../../harmony/core/src/main/ets/recognition/ShapeRecognizer';
 // Tests compare stable message keys without loading the HarmonyOS system locale.
 export function t(key: string): string { return key; }
 export { AssistantProtocol, assistantProviderBody, assistantEndpoint, assistantHeaders } from '../../harmony/core/src/main/ets/assistant/AssistantWire';

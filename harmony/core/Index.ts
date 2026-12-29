@@ -185,6 +185,8 @@ export {
   RecognizedShape,
   MinSize,
   recognize,
+  recognizeHeld,
+  adjustHeldRecognition,
   recognizeStrokes
 } from './src/main/ets/recognition/ShapeRecognizer';
 export type { InkPointLike, RecognitionPoint, RecognitionSummary } from './src/main/ets/recognition/ShapeRecognizer';

@@ -789,6 +789,7 @@ struct Index {
   private boardPdfRangeBridge: BoardPdfRangeBridge = new BoardPdfRangeBridge();
   private boardPdfTiles: BoardPdfTileCache = new BoardPdfTileCache();
   private boardPdfWebTiles: BoardPdfWebTiles = new BoardPdfWebTiles();
+  private recognitionHoldTimer: number = -1;
   @State boardFileBusy: boolean = false;
   @State activeInkLayer: number = 0;
   @State private layerHasInk: boolean = false;
@@ -1044,6 +1045,9 @@ struct Index {
   @State aiSnapOptions: ShapeSnapOption[] = [];
 
   aboutToDisappear(): void {
+    this.stopBoardShapeHold();
+    this.controller.ShapeHoldChanged = null;
+    this.controller.CancelHeldRecognition(false);
     this.cancelVisualizerInstall();
     if (this.boardFileBusy && this.openingDocumentName) this.openingDocumentCancelled = true;
     this.controller.CancelSmartScriptWork();
@@ -1151,6 +1155,7 @@ struct Index {
       this.castLastStroke();
       this.checkBoardEdge();
     };
+    this.controller.ShapeHoldChanged = (): void => this.scheduleBoardShapeHold();
     this.controller.ToolChanged = () => {
       this.stopDocumentScroll();
       this.pdfPanPoints.clear();
@@ -2181,6 +2186,27 @@ struct Index {
 
   private applyRecognitionSettings(): void {
     this.controller.ConfigureShapeRecognition(this.settings.inkToShape);
+  }
+
+  private stopBoardShapeHold(): void {
+    if (this.recognitionHoldTimer >= 0) clearTimeout(this.recognitionHoldTimer);
+    this.recognitionHoldTimer = -1;
+  }
+
+  private scheduleBoardShapeHold(): void {
+    this.stopBoardShapeHold();
+    if (this.controller.HasHeldShapePreview) this.renderer?.clearPrediction();
+    if (this.mode !== 'board' || this.scanBackground) return;
+    const fit = this.controller.PendingShapeHoldCallback();
+    if (fit === null) return;
+    this.recognitionHoldTimer = setTimeout(() => {
+      this.recognitionHoldTimer = -1;
+      if (this.mode !== 'board' || this.scanBackground || this.overlayBlocksInk()) {
+        this.controller.CancelHeldRecognition();
+        return;
+      }
+      fit();
+    }, this.controller.RecognitionHoldMs);
   }
 
   // C# OriginalMenuCatalog.ToEraserRadius：45 * {0.5, 0.8, 1, 1.25, 1.8}[clamp(size,0,4)]。
@@ -4648,6 +4674,8 @@ struct Index {
   }
 
   onPageHide(): void {
+    this.stopBoardShapeHold();
+    this.controller.CancelHeldRecognition();
     if (this.visualizerDownloading) this.cancelVisualizerInstall();
     if (this.boardFileBusy && this.openingDocumentName) this.openingDocumentCancelled = true;
     this.controller.CancelSmartScriptWork();
@@ -5719,6 +5747,16 @@ struct Index {
     })
     this.SettingToggle('settings.canvas.polygons.title', () => this.settings.inkToShape.RecognizePolygons, (v: boolean) => {
       this.settings.inkToShape.RecognizePolygons = v;
+      this.applyRecognitionSettings();
+      this.touchSettings();
+    })
+    this.SettingToggle('settings.canvas.cube.title', () => this.settings.inkToShape.RecognizeCube, (v: boolean) => {
+      this.settings.inkToShape.RecognizeCube = v;
+      this.applyRecognitionSettings();
+      this.touchSettings();
+    })
+    this.SettingToggle('settings.canvas.axes.title', () => this.settings.inkToShape.RecognizeAxes, (v: boolean) => {
+      this.settings.inkToShape.RecognizeAxes = v;
       this.applyRecognitionSettings();
       this.touchSettings();
     })
@@ -7744,6 +7782,7 @@ struct Index {
     this.annotateDocument = this.controller.Document;
     this.boardOpen = true;
     this.mode = 'board';
+    this.controller.BoardHoldRecognition = true;
     switch (this.controller.Tool) {
       case InkTool.Pen: this.selectedId = 'pen'; break;
       case InkTool.Pan: this.selectedId = 'mouse'; break;
@@ -7773,6 +7812,7 @@ struct Index {
     this.releaseBoardPixelMaps();
     this.boardOpen = false;
     this.mode = 'annotate';
+    this.controller.BoardHoldRecognition = false;
     if (this.controller.Tool === InkTool.Eraser) this.applyEraserType(true);
     this.applyInkColor();
     this.controller.BindDocument(this.annotateDocument);
@@ -8088,7 +8128,8 @@ struct Index {
   private boardPaintFrame(visible: InkStroke[] | null, preview: boolean): BoardPaintFrame {
     const cache = this.boardPaintOrder();
     const animate = this.controller.DotAnimations.length > 0;
-    const reusable = visible === null && !preview && !animate;
+    const held = visible === null && this.controller.HasHeldShapePreview;
+    const reusable = visible === null && !preview && !animate && !held;
     if (reusable && cache.frame !== null && cache.smooth === this.inkSmoothEnabled) return cache.frame;
     const frame: BoardPaintFrame = { ink: [], raster: [], pdfAssets: new Map<number, BoardAsset>(), lastRaster: null };
     this.committedCommands.updateDocument(cache.document);
@@ -8098,7 +8139,8 @@ struct Index {
     for (const original of cache.order.strokes) {
       before.push(frame.ink.length);
       const stroke = visible === null ? original : playback.get(original.Id);
-      if (stroke === undefined || (animate && visible === null && this.controller.IsAnimatingDot(stroke))) continue;
+      if (stroke === undefined || held && this.controller.IsHeldRecognitionSource(stroke) ||
+        (animate && visible === null && this.controller.IsAnimatingDot(stroke))) continue;
       const transform = preview && this.controller.IsPreviewStroke(stroke) ? this.controller.SelectionPreviewTransform : null;
       frame.ink.push(visible === null ? this.committedCommands.get(stroke, this.inkSmoothEnabled, transform) :
         sceneCommandForStroke(stroke, this.inkSmoothEnabled, transform));
@@ -10033,7 +10075,7 @@ struct Index {
   private updateStrokePrediction(event: TouchEvent): void {
     if (this.renderer === null) return;
     const active = this.controller.ActiveStroke;
-    if (active === null || active.Count === 0) {
+    if (active === null || active.Count === 0 || this.controller.HasHeldShapePreview) {
       this.renderer.clearPrediction();
       return;
     }
@@ -10294,7 +10336,7 @@ struct Index {
       committed, null, selection, view,
       previewCommands, marquee
     );
-    scene.LiveInk = this.liveCommands.get(this.controller.ActiveStroke, this.inkSmoothEnabled);
+    scene.LiveInk = this.controller.HasHeldShapePreview ? null : this.liveCommands.get(this.controller.ActiveStroke, this.inkSmoothEnabled);
     scene.Laser = this.controller.LaserTrail;
     const renderStart = this.renderHudOpen ? Date.now() : 0;
     this.renderer.render(scene, Invalidation.full(), raster, poses);
