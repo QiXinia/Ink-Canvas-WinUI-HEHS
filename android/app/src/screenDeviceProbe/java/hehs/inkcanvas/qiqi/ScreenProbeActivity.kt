@@ -23,6 +23,7 @@ internal class ScreenProbeActivity : MainActivity() {
     private var reader: PdfReader? = null
     private var morph: ScreenMorphProbe? = null
     private var enb: ScreenEnbProbe? = null
+    private var shapeHold: ScreenShapeHoldProbe? = null
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -42,6 +43,10 @@ internal class ScreenProbeActivity : MainActivity() {
             if (!isFinishing && !isDestroyed) proveBoardSelection(intent.getIntExtra("selection-phase", 0))
         } else if (intent.hasExtra("lasso-eraser-probe")) window.decorView.post {
             if (!isFinishing && !isDestroyed) proveLassoEraser(intent.getIntExtra("lasso-eraser-probe", 0))
+        } else if (intent.hasExtra("shape-hold-probe")) window.decorView.post {
+            if (!isFinishing && !isDestroyed) shapeHold = ScreenShapeHoldProbe(this).also {
+                it.start(requireNotNull(intent.getStringExtra("shape-hold-probe")))
+            }
         } else if (intent.getBooleanExtra("board-pdf-vector-probe", false)) window.decorView.post {
             if (!isFinishing && !isDestroyed) proveBoardPdfVector()
         } else if (intent.hasExtra("pdf-capacity-vector-probe")) window.decorView.post {
@@ -116,6 +121,13 @@ internal class ScreenProbeActivity : MainActivity() {
         reader?.pause()
         morph?.pause()
         super.onPause()
+    }
+
+    @Deprecated("Android 10 system back for the isolated hold probe")
+    @Suppress("DEPRECATION")
+    override fun onBackPressed() {
+        super.onBackPressed()
+        shapeHold?.afterSystemBack()
     }
 
     override fun onDestroy() {
