@@ -569,6 +569,8 @@
   "settings.extensions.cardRetry": "tentar novamente",
   "settings.search.placeholder": "Localizar configurações",
   "settings.search.noResults": "Nenhuma configuração correspondente encontrada",
+  "settings.search.prerequisiteEnable": "Primeiro, ative “{0}”",
+  "settings.search.prerequisiteDisable": "Primeiro, desative “{0}”",
   "settings.require.touch": "Nenhuma tela de toque pronta detectada. Conecte uma tela de toque e instale o driver.",
   "settings.require.powerPoint": "Ative primeiro o suporte ao PowerPoint.",
   "settings.require.powerPointCom": "Nenhuma interface COM para PowerPoint ou um WPS Presentation ativado foi detectada. Instale o aplicativo de área de trabalho correspondente.",

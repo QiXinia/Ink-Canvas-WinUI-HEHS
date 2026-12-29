@@ -4710,6 +4710,8 @@
   "settings.row.yes": "Ja",
   "settings.search.noResults": "Geen overeenkomende instellingen gevonden",
   "settings.search.placeholder": "Instellingen zoeken",
+  "settings.search.prerequisiteDisable": "Schakel eerst ‘{0}’ uit",
+  "settings.search.prerequisiteEnable": "Schakel eerst ‘{0}’ in",
   "settings.shortcuts.accessible": "De sneltoets voor {0} wijzigen; momenteel {1}",
   "settings.shortcuts.dialog.accessible": "Invoer voor sneltoets",
   "settings.shortcuts.dialog.cancel": "Annuleren",

@@ -4710,6 +4710,8 @@
   "settings.row.yes": "是",
   "settings.search.noResults": "没有找到相关设置",
   "settings.search.placeholder": "查找设置",
+  "settings.search.prerequisiteDisable": "请先关闭“{0}”",
+  "settings.search.prerequisiteEnable": "请先启用“{0}”",
   "settings.shortcuts.accessible": "修改{0}快捷键，当前为 {1}",
   "settings.shortcuts.dialog.accessible": "快捷键录入",
   "settings.shortcuts.dialog.cancel": "取消",

@@ -569,6 +569,8 @@
   "settings.extensions.cardRetry": "erneut versuchen",
   "settings.search.placeholder": "Einstellungen suchen",
   "settings.search.noResults": "Keine passenden Einstellungen gefunden",
+  "settings.search.prerequisiteEnable": "Zuerst „{0}“ aktivieren",
+  "settings.search.prerequisiteDisable": "Zuerst „{0}“ deaktivieren",
   "settings.require.touch": "Kein betriebsbereiter Touchscreen erkannt. Schließen Sie einen Touchscreen an und installieren Sie dessen Treiber.",
   "settings.require.powerPoint": "Aktivieren Sie zuerst die PowerPoint-Unterstützung.",
   "settings.require.powerPointCom": "Es wurde keine COM-Schnittstelle für PowerPoint oder ein aktiviertes WPS Presentation erkannt. Installieren Sie die entsprechende Desktop-App.",

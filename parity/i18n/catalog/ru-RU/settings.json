@@ -569,6 +569,8 @@
   "settings.extensions.cardRetry": "повторить",
   "settings.search.placeholder": "Найти настройки",
   "settings.search.noResults": "Подходящих настроек не найдено",
+  "settings.search.prerequisiteEnable": "Сначала включите «{0}»",
+  "settings.search.prerequisiteDisable": "Сначала отключите «{0}»",
   "settings.require.touch": "Готовый сенсорный экран не обнаружен. Подключите сенсорный экран и установите его драйвер.",
   "settings.require.powerPoint": "Сначала включите поддержку PowerPoint.",
   "settings.require.powerPointCom": "Не обнаружен COM-интерфейс PowerPoint или включённого WPS Presentation. Установите соответствующее настольное приложение.",

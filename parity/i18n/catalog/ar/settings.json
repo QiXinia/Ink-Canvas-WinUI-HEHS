@@ -569,6 +569,8 @@
   "settings.extensions.cardRetry": "إعادة المحاولة",
   "settings.search.placeholder": "البحث في الإعدادات",
   "settings.search.noResults": "لم يُعثر على إعدادات مطابقة",
+  "settings.search.prerequisiteEnable": "فعّل «{0}» أولاً",
+  "settings.search.prerequisiteDisable": "عطّل «{0}» أولاً",
   "settings.require.touch": "لم تُكتشف شاشة لمس جاهزة. وصّل شاشة لمس وثبّت برنامج تشغيلها.",
   "settings.require.powerPoint": "فعّل دعم PowerPoint أولاً.",
   "settings.require.powerPointCom": "لم تُكتشف واجهة COM لـ PowerPoint أو WPS Presentation مفعّل. ثبّت تطبيق سطح المكتب المقابل.",

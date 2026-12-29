@@ -4710,6 +4710,8 @@
   "settings.row.yes": "예",
   "settings.search.noResults": "일치하는 설정을 찾지 못했습니다",
   "settings.search.placeholder": "설정 찾기",
+  "settings.search.prerequisiteDisable": "먼저 ‘{0}’ 설정을 끄세요",
+  "settings.search.prerequisiteEnable": "먼저 ‘{0}’ 설정을 켜세요",
   "settings.shortcuts.accessible": "{0} 단축키 변경, 현재 {1}",
   "settings.shortcuts.dialog.accessible": "단축키 입력",
   "settings.shortcuts.dialog.cancel": "취소",

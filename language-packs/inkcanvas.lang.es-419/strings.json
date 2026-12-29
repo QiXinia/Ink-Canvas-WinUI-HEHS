@@ -4710,6 +4710,8 @@
   "settings.row.yes": "Sí",
   "settings.search.noResults": "No se encontró ningún ajuste coincidente",
   "settings.search.placeholder": "Buscar ajustes",
+  "settings.search.prerequisiteDisable": "Primero desactiva «{0}»",
+  "settings.search.prerequisiteEnable": "Primero activa «{0}»",
   "settings.shortcuts.accessible": "Cambiar el atajo de {0}; actualmente {1}",
   "settings.shortcuts.dialog.accessible": "Entrada de atajo",
   "settings.shortcuts.dialog.cancel": "Cancelar",

@@ -4710,6 +4710,8 @@
   "settings.row.yes": "Ja",
   "settings.search.noResults": "Keine passenden Einstellungen gefunden",
   "settings.search.placeholder": "Einstellungen suchen",
+  "settings.search.prerequisiteDisable": "Zuerst „{0}“ deaktivieren",
+  "settings.search.prerequisiteEnable": "Zuerst „{0}“ aktivieren",
   "settings.shortcuts.accessible": "Tastenkürzel für {0} ändern; aktuell {1}",
   "settings.shortcuts.dialog.accessible": "Tastenkürzeleingabe",
   "settings.shortcuts.dialog.cancel": "Abbrechen",

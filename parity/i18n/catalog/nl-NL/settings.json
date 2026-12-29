@@ -569,6 +569,8 @@
   "settings.extensions.cardRetry": "opnieuw proberen",
   "settings.search.placeholder": "Instellingen zoeken",
   "settings.search.noResults": "Geen overeenkomende instellingen gevonden",
+  "settings.search.prerequisiteEnable": "Schakel eerst ‘{0}’ in",
+  "settings.search.prerequisiteDisable": "Schakel eerst ‘{0}’ uit",
   "settings.require.touch": "Geen gereed touchscreen gedetecteerd. Sluit een touchscreen aan en installeer het stuurprogramma.",
   "settings.require.powerPoint": "Schakel eerst PowerPoint-ondersteuning in.",
   "settings.require.powerPointCom": "Er is geen COM-interface voor PowerPoint of een ingeschakelde WPS Presentation gedetecteerd. Installeer de bijbehorende desktopapp.",

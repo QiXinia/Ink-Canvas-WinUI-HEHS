@@ -569,6 +569,8 @@
   "settings.extensions.cardRetry": "重试",
   "settings.search.placeholder": "查找设置",
   "settings.search.noResults": "没有找到相关设置",
+  "settings.search.prerequisiteEnable": "请先启用“{0}”",
+  "settings.search.prerequisiteDisable": "请先关闭“{0}”",
   "settings.require.touch": "未检测到已就绪的触摸屏，请连接触摸屏并安装驱动。",
   "settings.require.powerPoint": "请先启用 PowerPoint 支持。",
   "settings.require.powerPointCom": "未检测到 PowerPoint 或已启用的 WPS 演示 COM 接口，请安装对应的桌面版应用。",

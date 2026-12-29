@@ -4721,6 +4721,8 @@ public static class BuiltinStrings
             ["settings.row.yes"] = "Yes",
             ["settings.search.noResults"] = "No matching settings found",
             ["settings.search.placeholder"] = "Find settings",
+            ["settings.search.prerequisiteDisable"] = "Turn off “{0}” first",
+            ["settings.search.prerequisiteEnable"] = "Turn on “{0}” first",
             ["settings.shortcuts.accessible"] = "Change the {0} shortcut; currently {1}",
             ["settings.shortcuts.dialog.accessible"] = "Shortcut input",
             ["settings.shortcuts.dialog.cancel"] = "Cancel",

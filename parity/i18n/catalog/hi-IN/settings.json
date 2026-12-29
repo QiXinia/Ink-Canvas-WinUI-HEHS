@@ -569,6 +569,8 @@
   "settings.extensions.cardRetry": "फिर प्रयास करें",
   "settings.search.placeholder": "सेटिंग्स खोजें",
   "settings.search.noResults": "कोई मेल खाती सेटिंग नहीं मिली",
+  "settings.search.prerequisiteEnable": "पहले “{0}” चालू करें",
+  "settings.search.prerequisiteDisable": "पहले “{0}” बंद करें",
   "settings.require.touch": "कोई तैयार टचस्क्रीन नहीं मिली। टचस्क्रीन कनेक्ट करें और उसका ड्राइवर इंस्टॉल करें।",
   "settings.require.powerPoint": "पहले PowerPoint समर्थन सक्षम करें।",
   "settings.require.powerPointCom": "PowerPoint या सक्षम WPS Presentation के लिए कोई COM इंटरफ़ेस नहीं मिला। संबंधित डेस्कटॉप ऐप इंस्टॉल करें।",

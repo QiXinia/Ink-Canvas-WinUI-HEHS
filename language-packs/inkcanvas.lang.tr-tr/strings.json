@@ -4710,6 +4710,8 @@
   "settings.row.yes": "Evet",
   "settings.search.noResults": "Eşleşen ayar bulunamadı",
   "settings.search.placeholder": "Ayar ara",
+  "settings.search.prerequisiteDisable": "Önce “{0}” ayarını kapatın",
+  "settings.search.prerequisiteEnable": "Önce “{0}” ayarını açın",
   "settings.shortcuts.accessible": "{0} kısayolunu değiştir; şu anda {1}",
   "settings.shortcuts.dialog.accessible": "Kısayol girişi",
   "settings.shortcuts.dialog.cancel": "İptal",

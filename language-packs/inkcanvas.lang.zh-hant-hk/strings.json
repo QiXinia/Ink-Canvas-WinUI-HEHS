@@ -4710,6 +4710,8 @@
   "settings.row.yes": "是",
   "settings.search.noResults": "沒有找到相關設定",
   "settings.search.placeholder": "尋找設定",
+  "settings.search.prerequisiteDisable": "請先關閉「{0}」",
+  "settings.search.prerequisiteEnable": "請先啟用「{0}」",
   "settings.shortcuts.accessible": "修改{0}快捷鍵，目前為 {1}",
   "settings.shortcuts.dialog.accessible": "快捷鍵輸入",
   "settings.shortcuts.dialog.cancel": "取消",

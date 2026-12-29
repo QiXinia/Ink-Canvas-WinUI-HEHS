@@ -4710,6 +4710,8 @@
   "settings.row.yes": "Có",
   "settings.search.noResults": "Không tìm thấy cài đặt phù hợp",
   "settings.search.placeholder": "Tìm cài đặt",
+  "settings.search.prerequisiteDisable": "Hãy tắt “{0}” trước",
+  "settings.search.prerequisiteEnable": "Hãy bật “{0}” trước",
   "settings.shortcuts.accessible": "Thay đổi phím tắt {0}; hiện tại là {1}",
   "settings.shortcuts.dialog.accessible": "Nhập phím tắt",
   "settings.shortcuts.dialog.cancel": "Hủy",

@@ -569,6 +569,8 @@
   "settings.extensions.cardRetry": "försök igen",
   "settings.search.placeholder": "Sök inställningar",
   "settings.search.noResults": "Inga matchande inställningar hittades",
+  "settings.search.prerequisiteEnable": "Aktivera först ”{0}”",
+  "settings.search.prerequisiteDisable": "Inaktivera först ”{0}”",
   "settings.require.touch": "Ingen klar pekskärm hittades. Anslut en pekskärm och installera dess drivrutin.",
   "settings.require.powerPoint": "Aktivera PowerPoint-stöd först.",
   "settings.require.powerPointCom": "Inget COM-gränssnitt för PowerPoint eller en aktiverad WPS Presentation hittades. Installera motsvarande skrivbordsapp.",

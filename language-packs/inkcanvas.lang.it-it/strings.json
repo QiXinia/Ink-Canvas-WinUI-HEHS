@@ -4710,6 +4710,8 @@
   "settings.row.yes": "Sì",
   "settings.search.noResults": "Nessuna impostazione corrispondente trovata",
   "settings.search.placeholder": "Trova impostazioni",
+  "settings.search.prerequisiteDisable": "Prima disattiva “{0}”",
+  "settings.search.prerequisiteEnable": "Prima attiva “{0}”",
   "settings.shortcuts.accessible": "Cambia la scorciatoia {0}; attualmente {1}",
   "settings.shortcuts.dialog.accessible": "Input scorciatoia",
   "settings.shortcuts.dialog.cancel": "Annulla",

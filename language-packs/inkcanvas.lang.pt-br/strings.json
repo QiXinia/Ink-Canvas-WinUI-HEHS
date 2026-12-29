@@ -4710,6 +4710,8 @@
   "settings.row.yes": "Sim",
   "settings.search.noResults": "Nenhuma configuração correspondente encontrada",
   "settings.search.placeholder": "Localizar configurações",
+  "settings.search.prerequisiteDisable": "Primeiro, desative “{0}”",
+  "settings.search.prerequisiteEnable": "Primeiro, ative “{0}”",
   "settings.shortcuts.accessible": "Alterar o atalho de {0}; atualmente {1}",
   "settings.shortcuts.dialog.accessible": "Entrada de atalho",
   "settings.shortcuts.dialog.cancel": "Cancelar",

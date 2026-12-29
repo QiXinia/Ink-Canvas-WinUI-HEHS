@@ -4710,6 +4710,8 @@
   "settings.row.yes": "Ja",
   "settings.search.noResults": "Ingen matchende indstillinger fundet",
   "settings.search.placeholder": "Find indstillinger",
+  "settings.search.prerequisiteDisable": "Slå først “{0}” fra",
+  "settings.search.prerequisiteEnable": "Slå først “{0}” til",
   "settings.shortcuts.accessible": "Skift genvejen for {0}; i øjeblikket {1}",
   "settings.shortcuts.dialog.accessible": "Input til genvej",
   "settings.shortcuts.dialog.cancel": "Annuller",

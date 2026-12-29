@@ -4710,6 +4710,8 @@
   "settings.row.yes": "Ja",
   "settings.search.noResults": "Inga matchande inställningar hittades",
   "settings.search.placeholder": "Sök inställningar",
+  "settings.search.prerequisiteDisable": "Inaktivera först ”{0}”",
+  "settings.search.prerequisiteEnable": "Aktivera först ”{0}”",
   "settings.shortcuts.accessible": "Ändra kortkommandot {0}; för närvarande {1}",
   "settings.shortcuts.dialog.accessible": "Kortkommandoindata",
   "settings.shortcuts.dialog.cancel": "Avbryt",

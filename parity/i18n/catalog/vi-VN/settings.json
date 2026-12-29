@@ -569,6 +569,8 @@
   "settings.extensions.cardRetry": "thử lại",
   "settings.search.placeholder": "Tìm cài đặt",
   "settings.search.noResults": "Không tìm thấy cài đặt phù hợp",
+  "settings.search.prerequisiteEnable": "Hãy bật “{0}” trước",
+  "settings.search.prerequisiteDisable": "Hãy tắt “{0}” trước",
   "settings.require.touch": "Không phát hiện màn hình cảm ứng sẵn sàng. Hãy kết nối màn hình cảm ứng và cài đặt trình điều khiển.",
   "settings.require.powerPoint": "Hãy bật hỗ trợ PowerPoint trước.",
   "settings.require.powerPointCom": "Không phát hiện giao diện COM cho PowerPoint hoặc WPS Presentation đã bật. Hãy cài đặt ứng dụng máy tính tương ứng.",

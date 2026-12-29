@@ -569,6 +569,8 @@
   "settings.extensions.cardRetry": "再試行",
   "settings.search.placeholder": "設定を検索",
   "settings.search.noResults": "一致する設定が見つかりません",
+  "settings.search.prerequisiteEnable": "先に「{0}」をオンにしてください",
+  "settings.search.prerequisiteDisable": "先に「{0}」をオフにしてください",
   "settings.require.touch": "準備完了のタッチスクリーンが検出されませんでした。タッチスクリーンを接続し、ドライバーをインストールしてください。",
   "settings.require.powerPoint": "先に PowerPoint のサポートを有効にしてください。",
   "settings.require.powerPointCom": "PowerPoint または有効な WPS Presentation の COM インターフェースが検出されませんでした。対応するデスクトップ アプリをインストールしてください。",

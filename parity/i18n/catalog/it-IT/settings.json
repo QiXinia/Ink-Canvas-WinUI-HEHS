@@ -569,6 +569,8 @@
   "settings.extensions.cardRetry": "riprova",
   "settings.search.placeholder": "Trova impostazioni",
   "settings.search.noResults": "Nessuna impostazione corrispondente trovata",
+  "settings.search.prerequisiteEnable": "Prima attiva “{0}”",
+  "settings.search.prerequisiteDisable": "Prima disattiva “{0}”",
   "settings.require.touch": "Nessun touchscreen pronto rilevato. Collega un touchscreen e installa il relativo driver.",
   "settings.require.powerPoint": "Abilita prima il supporto PowerPoint.",
   "settings.require.powerPointCom": "Nessuna interfaccia COM per PowerPoint o WPS Presentation abilitato rilevata. Installa l'app desktop corrispondente.",

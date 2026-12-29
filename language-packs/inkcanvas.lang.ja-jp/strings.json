@@ -4710,6 +4710,8 @@
   "settings.row.yes": "はい",
   "settings.search.noResults": "一致する設定が見つかりません",
   "settings.search.placeholder": "設定を検索",
+  "settings.search.prerequisiteDisable": "先に「{0}」をオフにしてください",
+  "settings.search.prerequisiteEnable": "先に「{0}」をオンにしてください",
   "settings.shortcuts.accessible": "{0} のショートカットを変更。現在は {1}",
   "settings.shortcuts.dialog.accessible": "ショートカット入力",
   "settings.shortcuts.dialog.cancel": "キャンセル",

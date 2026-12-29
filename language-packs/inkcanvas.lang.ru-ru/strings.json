@@ -4710,6 +4710,8 @@
   "settings.row.yes": "Да",
   "settings.search.noResults": "Подходящих настроек не найдено",
   "settings.search.placeholder": "Найти настройки",
+  "settings.search.prerequisiteDisable": "Сначала отключите «{0}»",
+  "settings.search.prerequisiteEnable": "Сначала включите «{0}»",
   "settings.shortcuts.accessible": "Изменить сочетание клавиш {0}; сейчас {1}",
   "settings.shortcuts.dialog.accessible": "Ввод сочетания клавиш",
   "settings.shortcuts.dialog.cancel": "Отмена",

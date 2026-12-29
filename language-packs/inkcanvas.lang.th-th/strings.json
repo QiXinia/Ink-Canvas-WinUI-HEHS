@@ -4710,6 +4710,8 @@
   "settings.row.yes": "ใช่",
   "settings.search.noResults": "ไม่พบการตั้งค่าที่ตรงกัน",
   "settings.search.placeholder": "ค้นหาการตั้งค่า",
+  "settings.search.prerequisiteDisable": "ปิด “{0}” ก่อน",
+  "settings.search.prerequisiteEnable": "เปิด “{0}” ก่อน",
   "settings.shortcuts.accessible": "เปลี่ยนปุ่มลัด {0} ปัจจุบันคือ {1}",
   "settings.shortcuts.dialog.accessible": "ช่องป้อนปุ่มลัด",
   "settings.shortcuts.dialog.cancel": "ยกเลิก",

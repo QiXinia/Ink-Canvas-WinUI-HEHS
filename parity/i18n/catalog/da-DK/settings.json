@@ -569,6 +569,8 @@
   "settings.extensions.cardRetry": "prøv igen",
   "settings.search.placeholder": "Find indstillinger",
   "settings.search.noResults": "Ingen matchende indstillinger fundet",
+  "settings.search.prerequisiteEnable": "Slå først “{0}” til",
+  "settings.search.prerequisiteDisable": "Slå først “{0}” fra",
   "settings.require.touch": "Der blev ikke fundet nogen klar touchskærm. Tilslut en touchskærm, og installér dens driver.",
   "settings.require.powerPoint": "Aktivér først PowerPoint-understøttelse.",
   "settings.require.powerPointCom": "Der blev ikke fundet nogen COM-grænseflade til PowerPoint eller en aktiveret WPS Presentation. Installer det tilsvarende skrivebordsprogram.",

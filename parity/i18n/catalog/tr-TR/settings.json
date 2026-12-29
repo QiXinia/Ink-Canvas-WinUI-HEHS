@@ -569,6 +569,8 @@
   "settings.extensions.cardRetry": "yeniden dene",
   "settings.search.placeholder": "Ayar ara",
   "settings.search.noResults": "Eşleşen ayar bulunamadı",
+  "settings.search.prerequisiteEnable": "Önce “{0}” ayarını açın",
+  "settings.search.prerequisiteDisable": "Önce “{0}” ayarını kapatın",
   "settings.require.touch": "Hazır dokunmatik ekran algılanmadı. Bir dokunmatik ekran bağlayın ve sürücüsünü yükleyin.",
   "settings.require.powerPoint": "Önce PowerPoint desteğini etkinleştirin.",
   "settings.require.powerPointCom": "PowerPoint veya etkin bir WPS Presentation için COM arabirimi algılanmadı. İlgili masaüstü uygulamasını yükleyin.",

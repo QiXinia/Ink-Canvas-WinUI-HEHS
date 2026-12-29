@@ -569,6 +569,8 @@
   "settings.extensions.cardRetry": "retry",
   "settings.search.placeholder": "Find settings",
   "settings.search.noResults": "No matching settings found",
+  "settings.search.prerequisiteEnable": "Turn on “{0}” first",
+  "settings.search.prerequisiteDisable": "Turn off “{0}” first",
   "settings.require.touch": "No ready touchscreen detected. Connect a touchscreen and install its driver.",
   "settings.require.powerPoint": "Enable PowerPoint support first.",
   "settings.require.powerPointCom": "No COM interface for PowerPoint or an enabled WPS Presentation was detected. Install the corresponding desktop app.",

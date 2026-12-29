@@ -569,6 +569,8 @@
   "settings.extensions.cardRetry": "reintentar",
   "settings.search.placeholder": "Buscar ajustes",
   "settings.search.noResults": "No se encontró ningún ajuste coincidente",
+  "settings.search.prerequisiteEnable": "Primero activa «{0}»",
+  "settings.search.prerequisiteDisable": "Primero desactiva «{0}»",
   "settings.require.touch": "No se detectó ninguna pantalla táctil lista. Conecta una pantalla táctil e instala su controlador.",
   "settings.require.powerPoint": "Activa primero la compatibilidad con PowerPoint.",
   "settings.require.powerPointCom": "No se detectó ninguna interfaz COM de PowerPoint ni de WPS Presentation activada. Instala la aplicación de escritorio correspondiente.",

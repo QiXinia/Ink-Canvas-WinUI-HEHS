@@ -4717,6 +4717,8 @@ public static class LocKeys
     public const string Settings_Row_Yes = "settings.row.yes";
     public const string Settings_Search_NoResults = "settings.search.noResults";
     public const string Settings_Search_Placeholder = "settings.search.placeholder";
+    public const string Settings_Search_PrerequisiteDisable = "settings.search.prerequisiteDisable";
+    public const string Settings_Search_PrerequisiteEnable = "settings.search.prerequisiteEnable";
     public const string Settings_Shortcuts_Accessible = "settings.shortcuts.accessible";
     public const string Settings_Shortcuts_Dialog_Accessible = "settings.shortcuts.dialog.accessible";
     public const string Settings_Shortcuts_Dialog_Cancel = "settings.shortcuts.dialog.cancel";

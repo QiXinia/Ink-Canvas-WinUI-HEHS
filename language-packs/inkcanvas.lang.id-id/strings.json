@@ -4710,6 +4710,8 @@
   "settings.row.yes": "Ya",
   "settings.search.noResults": "Tidak ada pengaturan yang cocok ditemukan",
   "settings.search.placeholder": "Temukan pengaturan",
+  "settings.search.prerequisiteDisable": "Nonaktifkan “{0}” terlebih dahulu",
+  "settings.search.prerequisiteEnable": "Aktifkan “{0}” terlebih dahulu",
   "settings.shortcuts.accessible": "Ubah pintasan {0}; saat ini {1}",
   "settings.shortcuts.dialog.accessible": "Input pintasan",
   "settings.shortcuts.dialog.cancel": "Batal",

@@ -4710,6 +4710,8 @@
   "settings.row.yes": "نعم",
   "settings.search.noResults": "لم يُعثر على إعدادات مطابقة",
   "settings.search.placeholder": "البحث في الإعدادات",
+  "settings.search.prerequisiteDisable": "عطّل «{0}» أولاً",
+  "settings.search.prerequisiteEnable": "فعّل «{0}» أولاً",
   "settings.shortcuts.accessible": "تغيير اختصار {0}؛ حاليًا {1}",
   "settings.shortcuts.dialog.accessible": "إدخال الاختصار",
   "settings.shortcuts.dialog.cancel": "إلغاء",

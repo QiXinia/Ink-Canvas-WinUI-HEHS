@@ -569,6 +569,8 @@
   "settings.extensions.cardRetry": "réessayer",
   "settings.search.placeholder": "Rechercher des paramètres",
   "settings.search.noResults": "Aucun paramètre correspondant trouvé",
+  "settings.search.prerequisiteEnable": "Activez d’abord « {0} »",
+  "settings.search.prerequisiteDisable": "Désactivez d’abord « {0} »",
   "settings.require.touch": "Aucun écran tactile prêt détecté. Connectez un écran tactile et installez son pilote.",
   "settings.require.powerPoint": "Activez d'abord la prise en charge de PowerPoint.",
   "settings.require.powerPointCom": "Aucune interface COM pour PowerPoint ou une présentation WPS activée n'a été détectée. Installez l'application de bureau correspondante.",

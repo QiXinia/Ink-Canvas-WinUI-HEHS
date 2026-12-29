@@ -569,6 +569,8 @@
   "settings.extensions.cardRetry": "coba lagi",
   "settings.search.placeholder": "Temukan pengaturan",
   "settings.search.noResults": "Tidak ada pengaturan yang cocok ditemukan",
+  "settings.search.prerequisiteEnable": "Aktifkan “{0}” terlebih dahulu",
+  "settings.search.prerequisiteDisable": "Nonaktifkan “{0}” terlebih dahulu",
   "settings.require.touch": "Tidak ada layar sentuh siap terdeteksi. Sambungkan layar sentuh dan pasang drivernya.",
   "settings.require.powerPoint": "Aktifkan dukungan PowerPoint terlebih dahulu.",
   "settings.require.powerPointCom": "Tidak ada antarmuka COM untuk PowerPoint atau WPS Presentation yang diaktifkan terdeteksi. Pasang aplikasi desktop yang sesuai.",

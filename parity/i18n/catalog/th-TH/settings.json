@@ -569,6 +569,8 @@
   "settings.extensions.cardRetry": "ลองใหม่",
   "settings.search.placeholder": "ค้นหาการตั้งค่า",
   "settings.search.noResults": "ไม่พบการตั้งค่าที่ตรงกัน",
+  "settings.search.prerequisiteEnable": "เปิด “{0}” ก่อน",
+  "settings.search.prerequisiteDisable": "ปิด “{0}” ก่อน",
   "settings.require.touch": "ไม่พบจอสัมผัสที่พร้อมใช้งาน เชื่อมต่อจอสัมผัสและติดตั้งไดรเวอร์",
   "settings.require.powerPoint": "เปิดใช้การรองรับ PowerPoint ก่อน",
   "settings.require.powerPointCom": "ไม่พบอินเทอร์เฟซ COM สำหรับ PowerPoint หรือ WPS Presentation ที่เปิดใช้ ติดตั้งแอปเดสก์ท็อปที่เกี่ยวข้อง",

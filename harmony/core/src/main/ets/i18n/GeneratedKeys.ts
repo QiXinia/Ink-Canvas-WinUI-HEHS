@@ -4713,6 +4713,8 @@ export const K = {
   Settings_Row_Yes: 'settings.row.yes',
   Settings_Search_NoResults: 'settings.search.noResults',
   Settings_Search_Placeholder: 'settings.search.placeholder',
+  Settings_Search_PrerequisiteDisable: 'settings.search.prerequisiteDisable',
+  Settings_Search_PrerequisiteEnable: 'settings.search.prerequisiteEnable',
   Settings_Shortcuts_Accessible: 'settings.shortcuts.accessible',
   Settings_Shortcuts_Dialog_Accessible: 'settings.shortcuts.dialog.accessible',
   Settings_Shortcuts_Dialog_Cancel: 'settings.shortcuts.dialog.cancel',

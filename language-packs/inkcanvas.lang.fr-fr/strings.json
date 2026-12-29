@@ -4710,6 +4710,8 @@
   "settings.row.yes": "Oui",
   "settings.search.noResults": "Aucun paramètre correspondant trouvé",
   "settings.search.placeholder": "Rechercher des paramètres",
+  "settings.search.prerequisiteDisable": "Désactivez d’abord « {0} »",
+  "settings.search.prerequisiteEnable": "Activez d’abord « {0} »",
   "settings.shortcuts.accessible": "Modifier le raccourci {0} ; actuellement {1}",
   "settings.shortcuts.dialog.accessible": "Saisie du raccourci",
   "settings.shortcuts.dialog.cancel": "Annuler",

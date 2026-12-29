@@ -4710,6 +4710,8 @@
   "settings.row.yes": "हाँ",
   "settings.search.noResults": "कोई मेल खाती सेटिंग नहीं मिली",
   "settings.search.placeholder": "सेटिंग्स खोजें",
+  "settings.search.prerequisiteDisable": "पहले “{0}” बंद करें",
+  "settings.search.prerequisiteEnable": "पहले “{0}” चालू करें",
   "settings.shortcuts.accessible": "{0} शॉर्टकट बदलें; वर्तमान में {1}",
   "settings.shortcuts.dialog.accessible": "शॉर्टकट इनपुट",
   "settings.shortcuts.dialog.cancel": "रद्द करें",

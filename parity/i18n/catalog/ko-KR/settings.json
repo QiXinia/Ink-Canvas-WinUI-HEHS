@@ -569,6 +569,8 @@
   "settings.extensions.cardRetry": "재시도",
   "settings.search.placeholder": "설정 찾기",
   "settings.search.noResults": "일치하는 설정을 찾지 못했습니다",
+  "settings.search.prerequisiteEnable": "먼저 ‘{0}’ 설정을 켜세요",
+  "settings.search.prerequisiteDisable": "먼저 ‘{0}’ 설정을 끄세요",
   "settings.require.touch": "사용 가능한 터치스크린이 감지되지 않았습니다. 터치스크린을 연결하고 드라이버를 설치하세요.",
   "settings.require.powerPoint": "먼저 PowerPoint 지원을 활성화하세요.",
   "settings.require.powerPointCom": "PowerPoint 또는 활성화된 WPS Presentation의 COM 인터페이스가 감지되지 않았습니다. 해당 데스크톱 앱을 설치하세요.",
