@@ -2,12 +2,13 @@ import { taskpool, util } from '@kit.ArkTS';
 import { fileIo } from '@kit.CoreFileKit';
 import { pdfService } from '@kit.PDFKit';
 import { image } from '@kit.ImageKit';
+import { systemDateTime } from '@kit.BasicServicesKit';
 import type { BusinessError } from '@kit.BasicServicesKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { DEBUG } from 'BuildProfile';
 import { writeDocumentBytes } from '@inkcanvas/platform';
 import type { VerifiedBoardPdf } from '@inkcanvas/core';
-import { boardPdfTileCovers } from './BoardPdfViewport';
+import { BoardPdfTileRetries, boardPdfRetryKey, boardPdfTileCovers } from './BoardPdfViewport';
 import type { BoardPdfTile } from './BoardPdfViewport';
 
 enum PdfTileStage {
@@ -19,6 +20,7 @@ enum PdfTileStage {
   TaskCreateFailed = 'task-create-failed',
   TaskRunFailed = 'task-execute-failed',
   TileFailed = 'tile-failed',
+  Timeout = 'tile-timeout',
   Stale = 'tile-stale'
 }
 
@@ -76,7 +78,7 @@ async function paintPdfTile(path: string, bytes: ArrayBuffer, left: number, top:
         // still the same, provided the aspect ratio and pixel budget agree.
         const aspect = size.width * height / (size.height * width);
         if (!taskpool.Task.isCanceled() && size.width > 0 && size.height > 0 &&
-          Math.abs(aspect - 1) <= 0.02 && size.width >= width * 0.8 && size.height >= height * 0.8 &&
+          Math.abs(aspect - 1) <= 0.02 && size.width >= width * 0.87 && size.height >= height * 0.87 &&
           size.width * size.height <= 4 * 1024 * 1024) {
           pixels.setTransferDetached(true);
           return pixels;
@@ -163,6 +165,7 @@ interface PdfTileRequest {
   id: string;
   source: VerifiedBoardPdf;
   tile: BoardPdfTile;
+  retryKey: string;
 }
 
 interface PdfTileCacheEntry {
@@ -171,6 +174,14 @@ interface PdfTileCacheEntry {
 }
 
 const PDF_CACHE_PIXELS = 8 * 1024 * 1024;
+const PDF_TILE_TIMEOUT_MS = 4000;
+const PDF_TILE_ABANDONED_LIMIT = 2;
+// Allow a regular imported page to refine while a maximum-sized attachment is winding down.
+const PDF_TILE_IN_FLIGHT_BYTES = 224 * 1024 * 1024;
+
+function pdfTileNow(): number {
+  return systemDateTime.getUptime(systemDateTime.TimeType.ACTIVE, true) / 1e6;
+}
 
 /** One background tile at a time. Every request is bound to the board page's lifetime. */
 export class BoardPdfTileCache {
@@ -178,12 +189,19 @@ export class BoardPdfTileCache {
   private rendered: (() => void) | null = null;
   private diagnostics: (() => boolean) | null = null;
   private readonly tiles = new Map<string, PdfTileCacheEntry>();
-  private readonly failed = new Set<string>();
+  private readonly retries = new BoardPdfTileRetries();
   private pending: PdfTileRequest | null = null;
-  private next: PdfTileRequest | null = null;
+  private candidates: PdfTileRequest[] = [];
   private running: PdfTileRequest | null = null;
   private runningEpoch: number = -1;
+  private keepRunning: boolean = false;
+  private cancelAwait: (() => void) | null = null;
+  private abandoned: number = 0;
+  private abandonedBytes: number = 0;
   private timer: number = -1;
+  private retryTimer: number = -1;
+  private nextRetry: number = Number.POSITIVE_INFINITY;
+  private retryAt: number = Number.POSITIVE_INFINITY;
   private epoch: number = 0;
   private framePixels: number = 0;
   private frameCount: number = 0;
@@ -195,7 +213,9 @@ export class BoardPdfTileCache {
   }
 
   begin(): void {
-    this.next = null;
+    this.candidates = [];
+    this.nextRetry = Number.POSITIVE_INFINITY;
+    this.keepRunning = false;
     this.framePixels = 0;
     this.frameCount = 0;
   }
@@ -206,42 +226,55 @@ export class BoardPdfTileCache {
     const tile = reusable && state !== undefined ? state.demand.tile : demand;
     const pixels = tile.width * tile.height;
     if (this.frameCount >= 4 || this.framePixels + pixels > PDF_CACHE_PIXELS) return null;
-    this.framePixels += pixels;
-    this.frameCount++;
     if (reusable && state !== undefined) {
+      this.framePixels += pixels;
+      this.frameCount++;
       this.tiles.delete(id);
       this.tiles.set(id, state);
       return { tile: state.demand.tile, pixels: state.pixels };
     }
-    if (this.next === null && !this.failed.has(source.Sha256)) this.next = { id: id, source: source, tile: demand };
+    const key = boardPdfRetryKey(id, source.Sha256, demand);
+    const requested: PdfTileRequest = { id: id, source: source, tile: demand, retryKey: key };
+    if (this.runningEpoch === this.epoch && this.matches(this.running, requested)) {
+      this.keepRunning = true;
+      return null;
+    }
+    const now = pdfTileNow();
+    const delay = this.retries.delay(key, now);
+    if (delay === 0) {
+      if (this.candidates.length < 8) this.candidates.push(requested);
+    } else if (Number.isFinite(delay)) this.nextRetry = Math.min(this.nextRetry, now + delay);
     return null;
   }
 
   end(): void {
-    if (!this.directory || this.next === null) {
+    this.scheduleRetry();
+    const next = this.frameCount < 4 ? this.candidates.find((request: PdfTileRequest) =>
+      this.framePixels + request.tile.width * request.tile.height <= PDF_CACHE_PIXELS &&
+      request.source.Bytes.length + this.abandonedBytes <= PDF_TILE_IN_FLIGHT_BYTES) : undefined;
+    if (!this.directory || next === undefined) {
       this.clearQueued();
       return;
     }
-    if (this.epoch === this.runningEpoch && this.matches(this.running, this.next)) {
-      this.clearQueued();
-      return;
-    }
-    if (this.matches(this.pending, this.next)) {
-      if (this.timer < 0 && this.running === null) this.schedule();
+    if (this.matches(this.pending, next)) {
+      this.schedule();
       return;
     }
     this.clearQueued();
-    this.pending = this.next;
-    if (this.running === null) this.schedule();
+    this.pending = next;
+    this.schedule();
   }
 
   reset(): void {
     this.epoch++;
     this.clearQueued();
-    this.next = null;
+    this.candidates = [];
+    this.nextRetry = Number.POSITIVE_INFINITY;
+    this.scheduleRetry();
+    this.cancelAwait?.();
     for (const entry of this.tiles.values()) this.release(entry.pixels);
     this.tiles.clear();
-    this.failed.clear();
+    this.retries.clear();
   }
 
   private matches(old: PdfTileRequest | null, current: PdfTileRequest): boolean {
@@ -256,6 +289,8 @@ export class BoardPdfTileCache {
   }
 
   private schedule(): void {
+    if (this.running !== null || this.pending === null || this.timer >= 0 || this.abandoned >= PDF_TILE_ABANDONED_LIMIT ||
+      this.pending.source.Bytes.length + this.abandonedBytes > PDF_TILE_IN_FLIGHT_BYTES) return;
     this.timer = setTimeout(() => {
       this.timer = -1;
       const task = this.pending;
@@ -264,14 +299,68 @@ export class BoardPdfTileCache {
     }, 140);
   }
 
+  private scheduleRetry(): void {
+    if (this.retryAt === this.nextRetry) return;
+    if (this.retryTimer >= 0) clearTimeout(this.retryTimer);
+    this.retryTimer = -1;
+    this.retryAt = this.nextRetry;
+    if (!Number.isFinite(this.retryAt)) return;
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = -1;
+      this.retryAt = Number.POSITIVE_INFINITY;
+      this.rendered?.();
+    }, Math.max(1, Math.ceil(this.retryAt - pdfTileNow())));
+  }
+
+  private awaitTile(task: taskpool.Task, native: Promise<image.PixelMap | null>, path: string,
+    crop: BoardPdfTile, bytes: number, diagnostics: boolean): Promise<image.PixelMap | null> {
+    return new Promise<image.PixelMap | null>((resolve, reject) => {
+      let left = false;
+      const stop = (): void => { leave(false); };
+      const leave = (timedOut: boolean): void => {
+        left = true;
+        this.cancelAwait = null;
+        this.abandoned++;
+        this.abandonedBytes += bytes;
+        clearTimeout(timer);
+        if (timedOut) pdfTileTrace(diagnostics, PdfTileStage.Timeout, crop.width, crop.height);
+        try { taskpool.cancel(task); } catch {}
+        resolve(null);
+      };
+      const timer = setTimeout(() => leave(true), PDF_TILE_TIMEOUT_MS);
+      this.cancelAwait = stop;
+      const settled = (): void => {
+        clearTimeout(timer);
+        if (this.cancelAwait === stop) this.cancelAwait = null;
+        if (left) {
+          this.abandoned--;
+          this.abandonedBytes -= bytes;
+          this.schedule();
+          this.rendered?.();
+        }
+        void fileIo.unlink(path).catch(() => {});
+      };
+      void native.then((pixels: image.PixelMap | null): void => {
+        settled();
+        if (!left) resolve(pixels);
+        else if (pixels !== null) this.release(pixels);
+      }, (error: BusinessError): void => {
+        settled();
+        if (!left) reject(error);
+      });
+    });
+  }
+
   private async render(demand: PdfTileRequest): Promise<void> {
     const epoch = this.epoch;
     this.running = demand;
     this.runningEpoch = epoch;
+    this.keepRunning = true;
     const diagnostics = this.diagnostics?.() === true;
     const crop = demand.tile;
     pdfTileTrace(diagnostics, PdfTileStage.Requested, crop.width, crop.height);
     let path = '';
+    let awaitingNative = false;
     let failure = PdfTileStage.CopyFailed;
     try {
       path = this.directory + '/board-pdf-' + util.generateRandomUUID() + '-render.pdf';
@@ -286,7 +375,9 @@ export class BoardPdfTileCache {
       task.setTransferList([buffer]);
       pdfTileTrace(diagnostics, PdfTileStage.Queued);
       failure = PdfTileStage.TaskRunFailed;
-      const pixels = await taskpool.execute(task) as image.PixelMap | null;
+      const native = taskpool.execute(task) as Promise<image.PixelMap | null>;
+      awaitingNative = true;
+      const pixels = await this.awaitTile(task, native, path, crop, demand.source.Bytes.length, diagnostics);
       pdfTileTrace(diagnostics, PdfTileStage.Returned);
       failure = PdfTileStage.TileFailed;
       if (this.epoch !== epoch) {
@@ -295,23 +386,30 @@ export class BoardPdfTileCache {
         return;
       }
       if (pixels === null) {
-        this.failed.add(demand.source.Sha256);
-      } else if (this.matches(demand, this.next ?? demand)) {
-        const size = (await pixels.getImageInfo()).size;
-        if (this.epoch !== epoch) this.release(pixels);
-        else this.store({ id: demand.id, source: demand.source, tile: {
-          left: crop.left, top: crop.top, right: crop.right, bottom: crop.bottom, width: size.width, height: size.height
-        } }, pixels);
-      } else this.release(pixels);
+        pdfTileTrace(diagnostics, failure, crop.width, crop.height);
+        this.retries.failed(demand.retryKey, pdfTileNow());
+      } else {
+        let stored = false;
+        try {
+          this.retries.succeeded(demand.retryKey);
+          if (this.keepRunning) {
+            const size = pixels.getImageInfoSync().size;
+            this.store({ id: demand.id, source: demand.source, retryKey: demand.retryKey, tile: {
+              left: crop.left, top: crop.top, right: crop.right, bottom: crop.bottom, width: size.width, height: size.height
+            } }, pixels);
+            stored = true;
+          }
+        } finally { if (!stored) this.release(pixels); }
+      }
     } catch (error) {
       const code = (error as BusinessError).code;
       pdfTileTrace(diagnostics, failure, crop.width, crop.height, Number.isInteger(code) ? code : 0);
-      if (this.epoch === epoch) this.failed.add(demand.source.Sha256);
+      if (this.epoch === epoch) this.retries.failed(demand.retryKey, pdfTileNow());
     } finally {
-      if (path) await fileIo.unlink(path).catch(() => {});
+      if (path && !awaitingNative) await fileIo.unlink(path).catch(() => {});
       this.running = null;
       this.runningEpoch = -1;
-      if (this.pending !== null && this.timer < 0) this.schedule();
+      this.schedule();
       if (this.epoch === epoch) this.rendered?.();
     }
   }

@@ -4,6 +4,9 @@ import type { Matrix3x2 } from '@inkcanvas/core';
 const MAX_EDGE = 3072;
 const MAX_PIXELS = 4 * 1024 * 1024;
 const TILE_GRID = 64;
+const RETRY_CACHE_LIMIT = 64;
+const RETRY_WINDOW_MS = 15000;
+const RETRY_DELAYS_MS: number[] = [350, 1000];
 
 export interface BoardPdfTile {
   left: number;
@@ -55,4 +58,45 @@ export function boardPdfTileCovers(previous: BoardPdfTile, requested: BoardPdfTi
     previous.right >= requested.right && previous.bottom >= requested.bottom &&
     previous.width / (previous.right - previous.left) >= 0.87 * requested.width / (requested.right - requested.left) &&
     previous.height / (previous.bottom - previous.top) >= 0.87 * requested.height / (requested.bottom - requested.top);
+}
+
+export function boardPdfRetryKey(id: string, digest: string, tile: BoardPdfTile): string {
+  // The crop is already aligned to the page grid. Bucket raster sizes to keep minor zoom jitter from reopening the quota.
+  return `${id}:${digest}:${tile.left},${tile.top},${tile.right},${tile.bottom}:` +
+    `${Math.ceil(tile.width / 128)}x${Math.ceil(tile.height / 128)}`;
+}
+
+interface PdfTileRetry {
+  count: number;
+  until: number;
+  expires: number;
+}
+
+export class BoardPdfTileRetries {
+  private readonly failures = new Map<string, PdfTileRetry>();
+
+  delay(key: string, now: number): number {
+    const state = this.failures.get(key);
+    if (state === undefined) return 0;
+    if (now >= state.expires) {
+      this.failures.delete(key);
+      return 0;
+    }
+    return state.count > RETRY_DELAYS_MS.length ? Number.POSITIVE_INFINITY : Math.max(0, state.until - now);
+  }
+
+  failed(key: string, now: number): void {
+    const prior = this.failures.get(key);
+    const count = prior === undefined || now >= prior.expires ? 1 : prior.count + 1;
+    this.failures.delete(key);
+    this.failures.set(key, { count, until: now + (RETRY_DELAYS_MS[count - 1] ?? 0), expires: now + RETRY_WINDOW_MS });
+    for (const old of this.failures.keys()) {
+      if (this.failures.size <= RETRY_CACHE_LIMIT) break;
+      this.failures.delete(old);
+    }
+  }
+
+  succeeded(key: string): void { this.failures.delete(key); }
+
+  clear(): void { this.failures.clear(); }
 }
