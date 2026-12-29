@@ -34,9 +34,10 @@ function connection(invitation = peer(), outgoing = '') {
   const writes = [], checks = [], updates = [], results = [];
   const socket = {
     closed: 0,
-    on(name, listener) { events.set(name, listener); },
+    bound: false,
+    on(name, listener) { if (this.bound) events.set(name, listener); },
     off(name) { events.delete(name); },
-    async bind() {},
+    async bind() { this.bound = true; },
     async connect(options) { this.options = options; },
     async getRemoteCertificate() { return { encodingFormat: 0, data: certificate }; },
     async send(data) { writes.push(data); },
@@ -62,10 +63,40 @@ test('debug pairing logs contain only known stage names and numeric error codes'
   socket.receive(check + ready);
   events.get('error')({ code: 2300123, message: 'private fake connection details' });
   assert.deepEqual(records.map(entry => entry.slice(3)), [
-    ['bind', 0], ['connect', 0], ['peer certificate', 0], ['greeting', 0],
+    ['bind', 0], ['connect', 0], ['peer certificate', 0], ['greeting', 0], ['message received', 0],
     ['number', 0], ['ready', 0], ['ready', 2300123], ['closed', 2300123]
   ]);
   assert.ok(records.every(entry => entry.length === 5 && entry[2] === 'stage=%{public}s code=%{public}d'));
+});
+
+test('TLS subscribes after binding and assembles a fragmented verification code before the original deadline', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 10_000 });
+  const { client, checks, socket } = connection(peer('lab'));
+  await client.connect();
+  socket.receive(check.slice(0, 13));
+  assert.deepEqual(checks, []);
+  socket.receive(check.slice(13));
+  assert.deepEqual(checks, ['004567']);
+  client.close();
+});
+
+test('diagnostics distinguish a missing TLS message from a received malformed verification frame', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 20_000 });
+  const records = [];
+  globalThis.inkCastStageProbe = records;
+  t.after(() => { delete globalThis.inkCastStageProbe; });
+  const { client } = connection(peer('lab'));
+  await client.connect();
+  t.mock.timers.tick(1300);
+  assert.deepEqual(records.map(entry => entry[3]), ['bind', 'connect', 'peer certificate', 'greeting', 'timeout', 'closed']);
+  records.length = 0;
+  const next = connection(peer('lab'));
+  await next.client.connect();
+  next.socket.receive(check.replace('\n', '\r\n'));
+  assert.deepEqual(next.checks, []);
+  assert.deepEqual(records.map(entry => entry[3]), [
+    'bind', 'connect', 'peer certificate', 'greeting', 'message received', 'frame parse error', 'closed'
+  ]);
 });
 
 test('ArkTS transport checks the selected certificate before greeting and never opens a mixed-mode page session', async () => {

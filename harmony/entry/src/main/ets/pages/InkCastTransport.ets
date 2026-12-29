@@ -11,6 +11,7 @@ import { INKCAST_FRAME_ACK, InkCastProjectedFrames } from './InkCastPresentation
 
 enum InkCastConnectionStage {
   Bind = 'bind', Connect = 'connect', PeerCertificate = 'peer certificate', Greeting = 'greeting',
+  MessageReceived = 'message received', FrameParseError = 'frame parse error', Timeout = 'timeout',
   Number = 'number', Ready = 'ready', Closed = 'closed'
 }
 
@@ -43,6 +44,7 @@ export class InkCastTransport {
   private onEnd: (ok: boolean, action: InkAction | null) => void;
   private onProjectFrame: (bytes: ArrayBuffer) => Promise<void>;
   private diagnosticStage: InkCastConnectionStage = InkCastConnectionStage.Bind;
+  private firstMessageLogged: boolean = false;
 
   constructor(peer: InkCastInvitation, outgoing: string, onNumber: (number: string) => void,
     onEnd: (ok: boolean, action: InkAction | null) => void,
@@ -79,7 +81,10 @@ export class InkCastTransport {
   private deadline(milliseconds: number): void {
     if (this.timer !== -1) clearTimeout(this.timer);
     const delay = Math.max(1, Math.min(milliseconds, this.expires - Date.now()));
-    this.timer = setTimeout(() => this.finish(false), delay);
+    this.timer = setTimeout(() => {
+      this.trace(InkCastConnectionStage.Timeout);
+      this.finish(false);
+    }, delay);
   }
 
   private trace(stage: InkCastConnectionStage, code: number = 0): void {
@@ -182,10 +187,13 @@ export class InkCastTransport {
         return;
       }
       this.tcp = tcp;
+      // A native TLS socket requires binding before event subscription. The VPN
+      // route already bound and connected its TCP socket before upgrading it.
+      if (route === null) await tcp.bind({ address: '0.0.0.0', port: 0 });
+      if (this.finished) return;
       tcp.on('error', (error: BusinessError) => this.finish(false, this.errorCode(error)));
       tcp.on('close', () => { if (!this.sendingAck) this.finish(false); });
-      tcp.on('message', (event: socket.SocketMessageInfo) => { void this.message(event.message); });
-      if (route === null) await tcp.bind({ address: '0.0.0.0', port: 0 });
+      tcp.on('message', (event: socket.SocketMessageInfo) => { void this.message(event?.message); });
       if (this.finished) return;
       this.trace(InkCastConnectionStage.Connect);
       await tcp.connect({
@@ -223,23 +231,31 @@ export class InkCastTransport {
     }
   }
 
-  private async message(data: ArrayBuffer): Promise<void> {
+  private async message(data: ArrayBuffer | undefined): Promise<void> {
     const tcp = this.tcp;
     if (this.finished || tcp === null) return;
+    if (DEBUG && !this.firstMessageLogged) {
+      this.firstMessageLogged = true;
+      this.trace(InkCastConnectionStage.MessageReceived);
+    }
     const pages = this.pages;
     const presentation = this.presentation;
     const projected = this.projected;
-    if (!this.authenticated || (!pages?.approved && !presentation?.ready && !projected?.ready && Date.now() >= this.expires) ||
+    if (!(data instanceof ArrayBuffer) || !this.authenticated ||
+      (!pages?.approved && !presentation?.ready && !projected?.ready && Date.now() >= this.expires) ||
       ((pages !== null || presentation !== null) && data.byteLength > 256)) {
+      this.trace(InkCastConnectionStage.FrameParseError);
       this.finish(false);
       return;
     }
+    let parsing = true;
     try {
       const bytes = new Uint8Array(data);
       if (projected !== null) {
         const hadNumber = projected.number.length > 0;
         const wasReady = projected.ready;
         const frame = projected.accept(bytes);
+        parsing = false;
         if (!hadNumber && projected.number) {
           this.trace(InkCastConnectionStage.Number);
           this.deadline(120000);
@@ -261,6 +277,7 @@ export class InkCastTransport {
         return;
       }
       if (pages !== null && bytes.some((value: number): boolean => value > 127)) {
+        this.trace(InkCastConnectionStage.FrameParseError);
         this.finish(false);
         return;
       }
@@ -269,6 +286,7 @@ export class InkCastTransport {
         const hadNumber = presentation.number.length > 0;
         const wasReady = presentation.ready;
         const acknowledged = presentation.accept(chunk);
+        parsing = false;
         if (!hadNumber && presentation.number) {
           this.trace(InkCastConnectionStage.Number);
           this.deadline(120000);
@@ -290,6 +308,7 @@ export class InkCastTransport {
       if (pages !== null) {
         const number = pages.number;
         pages.accept(chunk);
+        parsing = false;
         if (this.finished) return;
         if (!number && pages.number) {
           this.trace(InkCastConnectionStage.Number);
@@ -308,6 +327,7 @@ export class InkCastTransport {
       if (frames === null) throw new Error('Missing InkCast channel');
       const prior = frames.number;
       const reply = frames.accept(chunk);
+      parsing = false;
       if (!prior && frames.number) {
         this.trace(InkCastConnectionStage.Number);
         this.deadline(120000);
@@ -320,7 +340,9 @@ export class InkCastTransport {
       }
       if (frames.done) this.finish(true);
     } catch (error) {
-      this.finish(false, this.errorCode(error as BusinessError));
+      const code = this.errorCode(error as BusinessError);
+      if (!this.finished && parsing) this.trace(InkCastConnectionStage.FrameParseError);
+      this.finish(false, code);
     }
   }
 }
