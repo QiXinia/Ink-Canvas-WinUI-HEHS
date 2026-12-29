@@ -1,5 +1,6 @@
 package hehs.inkcanvas.qiqi.lab
 
+import android.Manifest
 import android.app.Dialog
 import android.net.Uri
 import android.os.Build
@@ -12,6 +13,8 @@ import android.view.Window
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import hehs.inkcanvas.qiqi.FeatureHost
+import hehs.inkcanvas.qiqi.InkChoice
+import hehs.inkcanvas.qiqi.InkSheet
 import hehs.inkcanvas.qiqi.board.BoardCodec
 import hehs.inkcanvas.qiqi.board.BoardImages
 import hehs.inkcanvas.qiqi.board.BoardObject
@@ -35,6 +38,7 @@ internal class LabWorkspace(
     private val editing: BoardObject?,
     private val sharing: LabSharing? = null,
     private val cloudSharing: LabSharing? = null,
+    private val bluetoothEnvironment: LabBluetoothAccess = LabBluetoothEnvironment(host.activity),
     private val onClose: () -> Unit,
 ) : AutoCloseable {
     private val main = Handler(Looper.getMainLooper())
@@ -47,11 +51,17 @@ internal class LabWorkspace(
     private var permissionsInFlight = false
     private var pendingStart: LabRequest? = null
     private var cameraRun: Camera.Request? = null
+    private var bluetoothConsent: LabBluetoothRequest? = null
+    private var bluetoothSheet: InkSheet? = null
+    private val bluetoothConsentTimeout = Runnable { bluetoothConsent?.let(::cancelBluetoothConsent) }
     private var shared = false
     private var activeSharing: LabSharing? = null
     private var chart: LabChart? = null
     private val web = LabWebView(host.activity, ::request, ::failed)
     private val capture = LabCapture(host.activity, web::send) { error("app.presentation.labSourceUnavailable", it) }
+    private val bluetooth = LabBluetoothCapture(
+        { foreground && !closed && bluetoothEnvironment.permissionGranted }, web::send, ::bluetoothFinished,
+    )
     private val dialog = object : Dialog(host.activity, if (host.ui.dark) android.R.style.Theme_Material_NoActionBar
         else android.R.style.Theme_Material_Light_NoActionBar) {
         private var unregister: (() -> Unit)? = null
@@ -104,6 +114,7 @@ internal class LabWorkspace(
             sources += Camera.Source.entries.map { it.key }
             features += "nativeOpticalActivity"
         }
+        if (bluetoothEnvironment.supported) sources += LAB_BLUETOOTH_SOURCE
         val settings = JSONObject().put("type", "configure").put("locale", host.ui.strings.tag)
             .put("dark", host.ui.dark).put("sources", JSONArray(sources))
             .put("features", JSONArray(features))
@@ -121,6 +132,8 @@ internal class LabWorkspace(
             "stop" -> {
                 if (pendingStart?.run == request.run) pendingStart = null
                 cameraRun?.takeIf { it.run == request.run }?.let { stopCamera(it, stopWindow = true) }
+                bluetoothConsent?.takeIf { it.run == request.run }?.let(::cancelBluetoothConsent)
+                bluetooth.stop(request.run)
                 capture.stop(request.run)
             }
             "tone" -> if (foreground && !capture.tone(request)) error("app.presentation.labSourceUnavailable", request.run)
@@ -167,9 +180,15 @@ internal class LabWorkspace(
     }
 
     private fun start(request: LabRequest) {
-        if (permissionsInFlight) return
-        val sources = sources(request)
+        if (permissionsInFlight) {
+            request.bluetooth?.let { bluetoothFinished(it, true) }
+            return
+        }
         cameraRun?.let { stopCamera(it, stopWindow = true) }
+        bluetoothConsent?.let(::cancelBluetoothConsent)
+        bluetooth.stop()
+        request.bluetooth?.let { startBluetooth(it); return }
+        val sources = sources(request)
         Camera.Source.fromKey(sources.singleOrNull())?.let { source ->
             startCamera(Camera.Request(checkNotNull(request.run), source, request.json.getInt("rate").coerceIn(1, source.maxRate)))
             return
@@ -207,6 +226,90 @@ internal class LabWorkspace(
         return (0 until array.length()).mapTo(LinkedHashSet(), array::getString)
     }
 
+    private fun startBluetooth(request: LabBluetoothRequest) {
+        pendingStart = null
+        capture.stop()
+        if (activeSharing != null) stopSharing()
+        if (!bluetoothEnvironment.supported) {
+            bluetoothFinished(request, true)
+            return
+        }
+        bluetoothConsent = request
+        main.postDelayed(bluetoothConsentTimeout, 45_000L)
+        if (bluetoothEnvironment.permissionGranted) {
+            chooseBluetoothDevice(request)
+        } else if (Build.VERSION.SDK_INT >= 31) {
+            showBluetoothSheet(request) {
+                primary(InkChoice(host.str("app.presentation.labBluetoothChoose")) {
+                    dismissBluetoothSheet()
+                    permissionsInFlight = true
+                    host.requestLabPermissions(listOf(Manifest.permission.BLUETOOTH_CONNECT)) {
+                        permissionsInFlight = false
+                        if (foreground && bluetoothConsent === request) chooseBluetoothDevice(request)
+                    }
+                })
+            }
+        } else cancelBluetoothConsent(request, "app.presentation.labPermissionDenied")
+    }
+
+    private fun chooseBluetoothDevice(request: LabBluetoothRequest) {
+        if (closed || !foreground || bluetoothConsent !== request || bluetoothSheet != null) return
+        if (!bluetoothEnvironment.permissionGranted) {
+            cancelBluetoothConsent(request, "app.presentation.labPermissionDenied")
+            return
+        }
+        val devices = bluetoothEnvironment.pairedDevices()
+        if (devices.isEmpty()) {
+            cancelBluetoothConsent(request, "app.presentation.labBluetoothNoDevices")
+            return
+        }
+        showBluetoothSheet(request) {
+            for ((index, device) in devices.withIndex()) {
+                val name = device.label ?: host.str("app.presentation.labBluetoothDevice", index + 1)
+                command(InkChoice(name) {
+                    if (closed || !foreground || bluetoothConsent !== request) return@InkChoice
+                    bluetoothConsent = null
+                    main.removeCallbacks(bluetoothConsentTimeout)
+                    dismissBluetoothSheet()
+                    bluetooth.start(request, device)
+                })
+            }
+        }
+    }
+
+    private fun showBluetoothSheet(request: LabBluetoothRequest, content: InkSheet.() -> Unit) {
+        val sheet = InkSheet(host.ui, host.str("app.presentation.labBluetoothTitle"), host.layout)
+        bluetoothSheet = sheet
+        sheet.apply {
+            text(host.str("app.presentation.labBluetoothHint", host.str(request.metric.label)))
+            content()
+            onClose = { cancelBluetoothConsent(request) }
+            show()
+        }
+    }
+
+    private fun dismissBluetoothSheet() {
+        val sheet = bluetoothSheet
+        bluetoothSheet = null
+        sheet?.onClose = null
+        sheet?.dismiss()
+    }
+
+    private fun cancelBluetoothConsent(request: LabBluetoothRequest, message: String? = null) {
+        if (bluetoothConsent !== request) return
+        bluetoothConsent = null
+        main.removeCallbacks(bluetoothConsentTimeout)
+        dismissBluetoothSheet()
+        if (!closed) message?.let { error(it, request.run) }
+        bluetoothFinished(request, false)
+    }
+
+    private fun bluetoothFinished(request: LabBluetoothRequest, failed: Boolean) {
+        if (closed) return
+        if (failed) error("app.presentation.labSourceUnavailable", request.run)
+        web.send(request.stopped())
+    }
+
     private fun startCamera(request: Camera.Request) {
         pendingStart = null
         capture.stop()
@@ -233,6 +336,8 @@ internal class LabWorkspace(
 
     fun pause() {
         foreground = false
+        bluetooth.stop()
+        if (!permissionsInFlight) bluetoothConsent?.let(::cancelBluetoothConsent)
         capture.stop()
         if (activeSharing != null) stopSharing()
         // Only the trusted LiveScan activity can continue until it loses its own foreground window.
@@ -249,6 +354,7 @@ internal class LabWorkspace(
         foreground = true
         web.view.onResume()
         finishStart()
+        if (!permissionsInFlight) bluetoothConsent?.let(::chooseBluetoothDevice)
     }
 
     private fun insert(request: LabRequest) {
@@ -382,6 +488,8 @@ internal class LabWorkspace(
         if (closed) return
         closed = true
         pendingStart = null
+        bluetoothConsent?.let(::cancelBluetoothConsent)
+        bluetooth.close()
         cameraRun?.let { stopCamera(it, stopWindow = true) }
         stopSharing()
         capture.close()

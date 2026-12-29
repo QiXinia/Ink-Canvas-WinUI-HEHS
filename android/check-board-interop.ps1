@@ -58,7 +58,8 @@ try {
     $board = 'android/app/src/main/java/hehs/inkcanvas/qiqi/board'
     $src = @('BoardArchive','BoardCodec','BoardEngine','BoardModel','BrushDynamics','InkGeometry','InkWritingOptions','SmartScriptGeometry','StrokeJson','StrokePathBuilder') |
         ForEach-Object { Join-Path $board "$_.kt" }
-    $src += 'android/app/src/main/java/hehs/inkcanvas/qiqi/lab/LabBridgeProtocol.kt'
+    $src += @('LabBridgeProtocol', 'LabBluetoothProtocol') |
+        ForEach-Object { "android/app/src/main/java/hehs/inkcanvas/qiqi/lab/$_.kt" }
     $src += 'android/app/src/test/java/hehs/inkcanvas/qiqi/board/BoardInteropProbe.kt'
     & $Java -cp "$KotlinCompilerDirectory/*" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib -no-reflect -jvm-target 17 -classpath $classpath -d $classes $src
     Assert-BoardCheck 'Kotlin board probe compilation'

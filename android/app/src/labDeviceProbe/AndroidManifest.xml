@@ -7,8 +7,13 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" tools:node="remove" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" tools:node="remove" />
     <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" tools:node="remove" />
+    <uses-permission android:name="android.permission.BLUETOOTH" tools:node="remove" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" tools:node="remove" />
     <application>
         <provider android:name=".ExchangeProvider" tools:node="remove" />
+        <activity android:name=".LabBluetoothProbeActivity" android:label="Bluetooth lab probe"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|uiMode|density|fontScale|layoutDirection|locale"
+            android:excludeFromRecents="true" android:exported="true" android:launchMode="singleTop" android:resizeableActivity="true" />
         <activity android:name=".MainActivity"
             android:label="Physics Lab probe"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|uiMode|density|fontScale|layoutDirection|locale"

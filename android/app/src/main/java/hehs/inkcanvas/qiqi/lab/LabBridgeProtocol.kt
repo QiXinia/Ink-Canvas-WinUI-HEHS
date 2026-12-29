@@ -14,6 +14,7 @@ internal data class LabChart(val frame: LabSeries, val dataset: LabSeries? = nul
 
 internal data class LabRequest(
     val type: String, val json: JSONObject, val run: Int? = null, val chart: LabChart? = null,
+    val bluetooth: LabBluetoothRequest? = null,
 )
 
 /** The local document metadata and WebView bridge use the same bounded chart schema. */
@@ -60,6 +61,7 @@ internal object LabBridgeProtocol {
         val json = parse(raw) ?: return null
         val type = json.opt("type") as? String ?: return null
         if (type !in requests || json.has("dataset") && type != "insert") return null
+        if (json.has("bleMetric") && type != "start") return null
         val run = if (type in setOf("start", "stop", "tone")) json.positiveInt("run") ?: return null else null
         val chart = when (type) {
             "insert", "frame" -> chart(json, json.has("dataset")) ?: return null
@@ -72,6 +74,7 @@ internal object LabBridgeProtocol {
             }
             else -> null
         }
+        var bluetooth: LabBluetoothRequest? = null
         when (type) {
             "start" -> {
                 val sources = json.optJSONArray("sources") ?: return null
@@ -79,6 +82,12 @@ internal object LabBridgeProtocol {
                 if (rate > 48_000 || sources.length() !in 1..6) return null
                 val names = (0 until sources.length()).map { sources.opt(it) as? String ?: return null }
                 if (names.toSet().size != names.size || names.any { !sourceName.matches(it) }) return null
+                if (LAB_BLUETOOTH_SOURCE in names) {
+                    if (names.size != 1 || rate != 1 ||
+                        json.fields() != setOf("type", "run", "sources", "rate", "bleMetric")) return null
+                    val metric = LabBluetoothMetric.fromKey(json.opt("bleMetric")) ?: return null
+                    bluetooth = LabBluetoothRequest(checkNotNull(run), metric)
+                } else if (json.has("bleMetric")) return null
             }
             "insert" -> {
                 val png = json.opt("png") as? String ?: return null
@@ -86,7 +95,7 @@ internal object LabBridgeProtocol {
             }
             "external" -> if (json.opt("action") != "connect") return null
         }
-        return LabRequest(type, json, run, chart)
+        return LabRequest(type, json, run, chart, bluetooth)
     }
 
     fun frame(json: JSONObject?): LabSeries? = series(json, 256, FRAME_BYTES)

@@ -462,7 +462,8 @@ internal open class MainActivity : Activity(), FeatureHost {
 
     override fun requestLabPermissions(permissions: List<String>, result: () -> Unit) {
         val allowed = setOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.ACCESS_FINE_LOCATION,
-            Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACTIVITY_RECOGNITION)
+            Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACTIVITY_RECOGNITION,
+            Manifest.permission.BLUETOOTH_CONNECT)
         if (closed || !foreground || labPermissionResult != null || permissions.isEmpty() || permissions.any { it !in allowed }) {
             result()
             return
