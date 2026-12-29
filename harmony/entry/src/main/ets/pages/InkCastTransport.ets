@@ -3,15 +3,21 @@ import { util } from '@kit.ArkTS';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import type { BusinessError } from '@kit.BasicServicesKit';
 import { DEBUG } from 'BuildProfile';
+import { INK_ACTION_LIMIT } from './InkCastAction';
 import type { InkAction } from './InkCastAction';
 import { InkCastFrames, InkCastMediaFrames, inkCastCertificatePem, inkCastGreeting } from './InkCastWire';
 import type { InkCastInvitation, InkCastPageState, InkCastMediaPacket } from './InkCastWire';
 import { InkCastPageChannel } from './InkCastPages';
-import { INKCAST_FRAME_ACK, InkCastProjectedFrames } from './InkCastPresentationWire';
+import { INKCAST_FRAME_ACK, INKCAST_SCREEN_BYTES, InkCastProjectedFrames } from './InkCastPresentationWire';
 
 enum InkCastConnectionStage {
   Bind = 'bind', Connect = 'connect', PeerCertificate = 'peer certificate', Greeting = 'greeting',
   MessageReceived = 'message received', FrameParseError = 'frame parse error', Timeout = 'timeout',
+  MessageBuffer = 'message buffer rejected', MessageLimit = 'message size rejected',
+  CallbackMissing = 'callback payload missing', PayloadBuffer = 'payload array buffer', PayloadView = 'payload byte view',
+  RemoteSize = 'remote size rejected',
+  NotAuthenticated = 'message before authentication', TicketExpired = 'message after ticket expiry',
+  ControlAscii = 'control ASCII rejected', TextDecode = 'text decode rejected', Protocol = 'protocol frame rejected',
   Number = 'number', Ready = 'ready', Closed = 'closed'
 }
 
@@ -95,6 +101,13 @@ export class InkCastTransport {
 
   private errorCode(error: BusinessError): number {
     return DEBUG && Number.isSafeInteger(error?.code) ? error.code : 0;
+  }
+
+  private rejectFrame(stage: InkCastConnectionStage, code: number = 0): void {
+    if (this.finished) return;
+    this.trace(InkCastConnectionStage.FrameParseError);
+    this.trace(stage);
+    this.finish(false, code);
   }
 
   private finish(ok: boolean, code: number = 0): void {
@@ -193,7 +206,7 @@ export class InkCastTransport {
       if (this.finished) return;
       tcp.on('error', (error: BusinessError) => this.finish(false, this.errorCode(error)));
       tcp.on('close', () => { if (!this.sendingAck) this.finish(false); });
-      tcp.on('message', (event: socket.SocketMessageInfo) => { void this.message(event?.message); });
+      tcp.on('message', (event: socket.SocketMessageInfo) => { void this.message(event); });
       if (this.finished) return;
       this.trace(InkCastConnectionStage.Connect);
       await tcp.connect({
@@ -231,26 +244,33 @@ export class InkCastTransport {
     }
   }
 
-  private async message(data: ArrayBuffer | undefined): Promise<void> {
+  private async message(event: socket.SocketMessageInfo | undefined): Promise<void> {
     const tcp = this.tcp;
     if (this.finished || tcp === null) return;
-    if (DEBUG && !this.firstMessageLogged) {
+    const traceShape = DEBUG && !this.firstMessageLogged;
+    if (traceShape) {
       this.firstMessageLogged = true;
       this.trace(InkCastConnectionStage.MessageReceived);
     }
     const pages = this.pages;
     const presentation = this.presentation;
     const projected = this.projected;
-    if (!(data instanceof ArrayBuffer) || !this.authenticated ||
-      (!pages?.approved && !presentation?.ready && !projected?.ready && Date.now() >= this.expires) ||
-      ((pages !== null || presentation !== null) && data.byteLength > 256)) {
-      this.trace(InkCastConnectionStage.FrameParseError);
-      this.finish(false);
-      return;
+    if (!this.authenticated) { this.rejectFrame(InkCastConnectionStage.NotAuthenticated); return; }
+    if (!pages?.approved && !presentation?.ready && !projected?.ready && Date.now() >= this.expires) {
+      this.rejectFrame(InkCastConnectionStage.TicketExpired); return;
     }
+    const control = pages !== null || presentation !== null;
+    const limit = control ? 256 : projected !== null ? INKCAST_SCREEN_BYTES + 263 : INK_ACTION_LIMIT + 129;
+    let bytes: Uint8Array | null;
+    try {
+      bytes = this.socketBytes(event, limit, traceShape);
+    } catch (error) {
+      this.rejectFrame(InkCastConnectionStage.MessageBuffer, this.errorCode(error as BusinessError)); return;
+    }
+    if (bytes === null) return;
+    let failure = InkCastConnectionStage.Protocol;
     let parsing = true;
     try {
-      const bytes = new Uint8Array(data);
       if (projected !== null) {
         const hadNumber = projected.number.length > 0;
         const wasReady = projected.ready;
@@ -276,12 +296,19 @@ export class InkCastTransport {
         }
         return;
       }
-      if (pages !== null && bytes.some((value: number): boolean => value > 127)) {
-        this.trace(InkCastConnectionStage.FrameParseError);
-        this.finish(false);
-        return;
+      let chunk = '';
+      if (control) {
+        for (const byte of bytes) {
+          if (byte !== 10 && (byte < 32 || byte > 126)) {
+            this.rejectFrame(InkCastConnectionStage.ControlAscii); return;
+          }
+          chunk += String.fromCharCode(byte);
+        }
+      } else {
+        failure = InkCastConnectionStage.TextDecode;
+        chunk = util.TextDecoder.create('utf-8', { fatal: true }).decodeToString(bytes);
       }
-      const chunk = util.TextDecoder.create('utf-8', { fatal: true }).decodeToString(bytes);
+      failure = InkCastConnectionStage.Protocol;
       if (presentation !== null) {
         const hadNumber = presentation.number.length > 0;
         const wasReady = presentation.ready;
@@ -341,8 +368,36 @@ export class InkCastTransport {
       if (frames.done) this.finish(true);
     } catch (error) {
       const code = this.errorCode(error as BusinessError);
-      if (!this.finished && parsing) this.trace(InkCastConnectionStage.FrameParseError);
-      this.finish(false, code);
+      if (parsing) this.rejectFrame(failure, code);
+      else this.finish(false, code);
     }
+  }
+
+  private socketBytes(event: socket.SocketMessageInfo | undefined, limit: number, traceShape: boolean): Uint8Array | null {
+    // NetStack TLS monitor.cpp exposes a Uint8Array for SocketMessageInfo.message.
+    // The SDK contract also declares ArrayBuffer, which has no view offset.
+    const data: Object | undefined = event?.message;
+    if (data == null) { this.rejectFrame(InkCastConnectionStage.CallbackMissing); return null; }
+    const reported = event?.remoteInfo?.size;
+    const array = data as ArrayBuffer;
+    const declared = array.byteLength;
+    if (!Number.isSafeInteger(declared) || declared < 0) { this.rejectFrame(InkCastConnectionStage.MessageBuffer); return null; }
+    if (reported !== undefined && reported !== declared) {
+      this.rejectFrame(InkCastConnectionStage.RemoteSize); return null;
+    }
+    if (declared > limit) { this.rejectFrame(InkCastConnectionStage.MessageLimit); return null; }
+    if (ArrayBuffer.isView(data)) {
+      if (!new util.types().isUint8Array(data)) {
+        this.rejectFrame(InkCastConnectionStage.MessageBuffer); return null;
+      }
+      const payload = data as Uint8Array;
+      if (traceShape) this.trace(InkCastConnectionStage.PayloadView);
+      return new Uint8Array(payload.buffer, payload.byteOffset, declared);
+    }
+    // DataView validates the actual backing storage, even when created in another realm.
+    const region = new DataView(array);
+    if (region.byteLength !== declared) { this.rejectFrame(InkCastConnectionStage.MessageBuffer); return null; }
+    if (traceShape) this.trace(InkCastConnectionStage.PayloadBuffer);
+    return new Uint8Array(region.buffer, region.byteOffset, declared);
   }
 }
