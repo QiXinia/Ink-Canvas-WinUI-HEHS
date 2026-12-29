@@ -1,10 +1,15 @@
 package hehs.inkcanvas.qiqi
 
+import android.text.TextUtils
+import android.view.Gravity
+import android.widget.LinearLayout
 import android.widget.TextView
 import hehs.inkcanvas.qiqi.board.SmartScriptMode
 import hehs.inkcanvas.qiqi.board.SmartScriptEditResult
 import hehs.inkcanvas.qiqi.board.SmartScriptSettings
 import hehs.inkcanvas.qiqi.board.SmartScriptStyle
+import java.text.NumberFormat
+import java.util.Locale
 import kotlin.math.roundToInt
 
 internal fun BoardMenus.smartScript(selected: Boolean = false, back: (() -> Unit)? = null) {
@@ -24,46 +29,44 @@ internal fun BoardMenus.smartScript(selected: Boolean = false, back: (() -> Unit
         }
         val applyKey = if (selected) "controls.selectionToolbar.smartScriptApply" else "app.smartScript.refinePage"
         val columns = if (host.layout.tablet) 5 else 3
-        val selectedStyles = if (selected) SmartScriptStyleChoices(ui, columns, board.handwritingStyle()) { style, show ->
+        var refreshSelection: () -> Unit = {}
+        val selectedStyles = if (selected) SmartScriptStyleChoices(ui, columns, board.handwritingStyle()) { style, _ ->
             board.refineSelectionStyle(style) { result ->
-                if (result.changed) show(board.handwritingStyle()) else completed(result)
+                if (result.changed) refreshSelection() else completed(result)
             }
         } else null
         primary(option(applyKey, "Assistant") {
             board.refineHandwriting(selected) { result ->
-                if (result.changed) selectedStyles?.show(board.handwritingStyle()) else completed(result)
+                if (result.changed) refreshSelection() else completed(result)
             }
         })
         if (selected) {
             section(tr("settings.writing.smartScript.style"))
             add(requireNotNull(selectedStyles).view)
-            val spacing = board.handwritingSpacing()
+            fun adjusted(result: SmartScriptEditResult) {
+                if (result.changed) refreshSelection() else completed(result)
+            }
+            val characterChoices = ScriptSpacingChoices(ui, listOf(
+                "controls.selectionToolbar.charTighter" to 85,
+                "controls.selectionToolbar.charStandard" to 100,
+                "controls.selectionToolbar.charWider" to 120,
+            )) { board.adjustHandwritingSpacing(it, null, ::adjusted) }
+            val lineChoices = ScriptSpacingChoices(ui, listOf(
+                "controls.selectionToolbar.lineTighter" to 88,
+                "controls.selectionToolbar.lineStandard" to 100,
+                "controls.selectionToolbar.lineWider" to 118,
+            )) { board.adjustHandwritingSpacing(null, it, ::adjusted) }
             section(tr("settings.writing.smartScript.characterSpacing"))
-            choices(
-                option("controls.selectionToolbar.charTighter", "FitWidth", spacing.characters == .85f) {
-                    board.adjustHandwritingSpacing(.85f, null, ::completed)
-                },
-                option("controls.selectionToolbar.charStandard", selected = spacing.characters == null) {
-                    board.adjustHandwritingSpacing(1f, null, ::completed)
-                },
-                option("controls.selectionToolbar.charWider", "ZoomIn", spacing.characters == 1.20f) {
-                    board.adjustHandwritingSpacing(1.20f, null, ::completed)
-                },
-                columns = 3
-            )
+            add(characterChoices.view)
             section(tr("settings.writing.smartScript.lineSpacing"))
-            choices(
-                option("controls.selectionToolbar.lineTighter", "FitHeight", spacing.lines == .88f) {
-                    board.adjustHandwritingSpacing(null, .88f, ::completed)
-                },
-                option("controls.selectionToolbar.lineStandard", selected = spacing.lines == null) {
-                    board.adjustHandwritingSpacing(null, 1f, ::completed)
-                },
-                option("controls.selectionToolbar.lineWider", "ZoomIn", spacing.lines == 1.18f) {
-                    board.adjustHandwritingSpacing(null, 1.18f, ::completed)
-                },
-                columns = 3
-            )
+            add(lineChoices.view)
+            refreshSelection = {
+                val spacing = board.handwritingSpacing()
+                characterChoices.show(spacing.characters)
+                lineChoices.show(spacing.lines)
+                selectedStyles.show(board.handwritingStyle())
+            }
+            refreshSelection()
         } else {
             divider()
             val comparison = SmartScriptComparison(ui, value)
@@ -125,11 +128,58 @@ private class SmartScriptStyleChoices(
 
     fun show(selected: SmartScriptStyle?) {
         for ((index, style) in SmartScriptStyle.entries.withIndex()) {
-            val button = view.getChildAt(index) as android.widget.LinearLayout
+            val button = view.getChildAt(index) as LinearLayout
             val active = style == selected
             button.isSelected = active
             button.background = ui.clickable(if (active) ui.highlight else ui.card)
             (button.getChildAt(0) as TextView).setTextColor(if (active) ui.accent else ui.text)
+        }
+    }
+}
+
+/** Mirror the board's actual baseline ratios and keep both groups in view while adjusting. */
+private class ScriptSpacingChoices(
+    private val ui: InkUi,
+    private val presets: List<Pair<String, Int>>,
+    choose: (Float) -> Unit,
+) {
+    private val context = ui.context
+    val view = InkGrid(context, presets.size, minCellDp = 72, spacingDp = 6, balance = true).apply {
+        layoutDirection = ui.strings.direction
+        setPadding(context.dp(3), context.dp(3), context.dp(3), context.dp(3))
+        val percent = NumberFormat.getPercentInstance(Locale.forLanguageTag(ui.strings.tag))
+        for ((key, ratio) in presets) {
+            val name = ui.tr(key)
+            val value = percent.format(ratio / 100.0)
+            val button = ui.action(name, "", caption = false, action = { choose(ratio / 100f) }).apply {
+                orientation = LinearLayout.VERTICAL
+                minimumHeight = context.dp(56)
+                contentDescription = "$name · $value"
+                tooltipText = contentDescription
+                addView(ui.label(value, 16f, bold = true).apply { gravity = Gravity.CENTER })
+                addView(ui.label(name, 12f).apply {
+                    gravity = Gravity.CENTER
+                    maxLines = 2
+                    ellipsize = TextUtils.TruncateAt.END
+                })
+            }
+            addView(button)
+        }
+    }
+
+    private var lastRatio = -1
+
+    fun show(current: Float?) {
+        val active = ((current ?: 1f) * 100).roundToInt()
+        if (active == lastRatio) return
+        lastRatio = active
+        for ((index, item) in presets.withIndex()) {
+            val button = view.getChildAt(index) as LinearLayout
+            val selected = active == item.second
+            button.isSelected = selected
+            button.background = ui.clickable(if (selected) ui.highlight else ui.card)
+            (button.getChildAt(0) as TextView).setTextColor(if (selected) ui.accent else ui.text)
+            (button.getChildAt(1) as TextView).setTextColor(if (selected) ui.accent else ui.secondary)
         }
     }
 }
