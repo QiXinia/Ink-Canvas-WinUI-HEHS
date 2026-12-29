@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "cases": [
+    {"name":"rotate-about-offset-point","mode":"rotate","first":[100,150],"angle":90,"matrix":[0,1,-1,0,250,50],"canApply":true},
+    {"name":"negative-arbitrary-angle","mode":"rotate","first":[10,20],"angle":-30,"matrix":[0.8660254,-0.5,0.5,0.8660254,-8.660254,7.679492],"canApply":true},
+    {"name":"turn-left-around-negative-coordinate","mode":"rotate","first":[-50,35],"angle":-90,"matrix":[0,-1,1,0,-85,-15],"canApply":true},
+    {"name":"reverse-direction-about-origin","mode":"rotate","first":[0,0],"angle":180,"matrix":[-1,0,0,-1,0,0],"canApply":true},
+    {"name":"point-reflection","mode":"point","first":[110,90],"matrix":[-1,0,0,-1,220,180],"canApply":true},
+    {"name":"negative-point","mode":"point","first":[-3.25,-18.125],"matrix":[-1,0,0,-1,-6.5,-36.25],"canApply":true},
+    {"name":"vertical-line","mode":"axis","first":[100,35],"second":[100,200],"matrix":[-1,0,0,1,200,0],"canApply":true},
+    {"name":"horizontal-line","mode":"axis","first":[20,64],"second":[-150,64],"matrix":[1,0,0,-1,0,128],"canApply":true},
+    {"name":"diagonal-offset","mode":"axis","first":[10,35],"second":[35,60],"matrix":[0,1,1,0,-25,25],"canApply":true},
+    {"name":"sloping-line","mode":"axis","first":[25,-50],"second":[55,-10],"matrix":[-0.28,0.96,0.96,0.28,80,-60],"canApply":true},
+    {"name":"sloping-line-reversed","mode":"axis","first":[55,-10],"second":[25,-50],"matrix":[-0.28,0.96,0.96,0.28,80,-60],"canApply":true},
+    {"name":"zero-angle-is-not-an-edit","mode":"rotate","first":[12,75],"angle":0,"canApply":false,"matrix":[1,0,0,1,0,0]},
+    {"name":"pending-center","mode":"rotate","angle":90,"canApply":false,"matrix":[1,0,0,1,0,0]},
+    {"name":"pending-point","mode":"point","canApply":false,"matrix":[1,0,0,1,0,0]},
+    {"name":"pending-endpoint","mode":"axis","first":[123,43],"canApply":false,"matrix":[1,0,0,1,0,0]},
+    {"name":"coincident-endpoints","mode":"axis","first":[17,21],"second":[17,21],"canApply":false,"matrix":[1,0,0,1,0,0]}
+  ]
+}
