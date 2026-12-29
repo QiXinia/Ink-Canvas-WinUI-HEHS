@@ -38,7 +38,7 @@ export struct SelectionModePanel {
     }.layoutWeight(1).constraintSize({ minHeight: 48 })
       .padding({ left: 8, right: 8, top: 5, bottom: 5 }).borderRadius(8)
       .backgroundColor(this.chosen(id) ? themeTokens(this.dark).accentSoft : themeTokens(this.dark).surfaceAlt)
-      .accessibilityText(label).accessibilitySelected(this.chosen(id)).bindTips(label)
+      .id('SelectionMode-' + id).accessibilityText(label).accessibilitySelected(this.chosen(id)).bindTips(label)
       .hoverEffect(HoverEffect.Highlight).onClick(() => this.onCommand(id))
   }
 

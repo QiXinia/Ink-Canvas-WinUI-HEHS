@@ -2853,7 +2853,7 @@ export class InkController {
 
     if (handle === SelectionHandle.None) {
       // D1：z 序统一命中（自顶向下，元素框与墨迹带宽混合；C# HitTestDrawingObject）。
-      if (this.UseLassoSelection || hit === null) {
+      if (this.UseLassoSelection || hit === null || hit.Element !== null && !this.isSelectedObject(hit)) {
         this._isMarqueeSelecting = true;
         this._dragFromViewX = viewPointX;
         this._dragFromViewY = viewPointY;

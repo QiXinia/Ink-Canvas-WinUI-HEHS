@@ -32,6 +32,7 @@ export struct BoardDock {
   @Prop boardBackground: number = 0;
   @Prop boardPaperColor: string = '#FF1F1F1F';
   onCommand: (id: string) => void = () => {};
+  onSelectionAnchor: (x: number) => void = () => {};
   @Prop shapeKind: number = -1;
   @Prop polygonCount: number = 5;
   @Prop shapeSticky: boolean = false;
@@ -130,6 +131,9 @@ export struct BoardDock {
     .id(id === 'shapes' ? 'ink-shapes' : 'BoardDock-' + id)
     .accessibilitySelected(this.active(id)).onClick(() => this.onCommand(id))
     .gesture(LongPressGesture({ repeat: false, duration: 420 }).onAction(() => this.onOptions(id)))
+    .onAreaChange((_previous: Area, area: Area) => {
+      if (id === 'select') this.onSelectionAnchor(Number(area.globalPosition.x));
+    })
   }
 
   @Builder

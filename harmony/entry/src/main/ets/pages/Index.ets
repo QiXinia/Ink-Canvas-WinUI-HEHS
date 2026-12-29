@@ -550,6 +550,7 @@ struct Index {
   // G3 选区工具条：随选区放置（FloatingToolbarLayout 候选评分，差异化紧凑形态）。
   @State selectionToolbarOpen: boolean = false;
   @State private selectionModeOpen: boolean = false;
+  @State private selectionDockX: number = -1;
   @State private lassoSelection: boolean = false;
   @State private selectFullyEnclosed: boolean = true;
   @State private regionSelectionActive: boolean = false;
@@ -2568,7 +2569,8 @@ struct Index {
       }
 
       if (this.selectionModeOpen) {
-        Stack({ alignContent: this.writingLayout() ? Alignment.Top : Alignment.Bottom }) {
+        Stack({ alignContent: this.writingLayout() ? Alignment.Top :
+          this.selectionPanelAnchored() ? Alignment.BottomStart : Alignment.Bottom }) {
           Row().width('100%').height('100%').backgroundColor(Color.Transparent)
             .hitTestBehavior(HitTestMode.BLOCK_HIERARCHY).onClick(() => { this.selectionModeOpen = false; })
           SelectionModePanel({
@@ -2584,7 +2586,8 @@ struct Index {
               this.settings.canvas.requireFullRegionSelection = full;
               this.touchSettings();
             }
-          }).margin({ top: this.writingLayout() ? this.writingTop() + 62 : 0,
+          }).margin({ left: this.selectionPanelAnchored() ? this.selectionPanelLeft() : 0,
+            top: this.writingLayout() ? this.writingTop() + 62 : 0,
             bottom: this.floatingBarMenuBottomInset() })
         }.width('100%').height('100%').hitTestBehavior(HitTestMode.Transparent).zIndex(20)
       }
@@ -3447,7 +3450,7 @@ struct Index {
             onOptions: (id: string) => this.toolOptions(id),
             onCommand: (id: string) => {
               if (id === 'eraser') this.handleMobileCommand('eraser');
-              else if (id === 'select') this.toolOptions('select');
+              else if (id === 'select') this.tapSelectionTool();
               else this.handleAction(id);
             },
             onColor: (packed: number) => this.chooseBoardColor(packed),
@@ -3494,7 +3497,8 @@ struct Index {
           shapeKind: this.selectedShape, shapeSticky: this.shapeSticky, polygonCount: this.polygonCount,
           onOptions: (id: string) => this.toolOptions(id),
           onAction: (id: string) => {
-            if (id === 'select' || id.startsWith('eraser') && this.selectedId === id) this.toolOptions(id);
+            if (id === 'select') this.tapSelectionTool();
+            else if (id.startsWith('eraser') && this.selectedId === id) this.toolOptions(id);
             else this.handleAction(id);
           },
           onBarDragStart: () => {
@@ -3749,6 +3753,9 @@ struct Index {
             currentPacked: this.currentPacked,
             materialBlur: this.blurEnabled && this.glassEnabled,
             glassIntensity: this.glassIntensity,
+            onSelectionAnchor: (x: number) => {
+              if (Number.isFinite(x) && x !== this.selectionDockX) this.selectionDockX = x;
+            },
             onColor: (packed: number) => this.chooseBoardColor(packed),
             onCommand: (id: string) => {
               if (id === 'navigateBack') this.onBackPress();
@@ -12055,6 +12062,20 @@ struct Index {
     }
   }
 
+  private tapSelectionTool(): void {
+    if (this.controller.Tool === InkTool.Select) this.toolOptions('select');
+    else this.handleAction('select');
+  }
+
+  private selectionPanelAnchored(): boolean {
+    return this.boardOpen && !this.mobileWorkspace() && !this.writingLayout() && this.selectionDockX >= 0;
+  }
+
+  private selectionPanelLeft(): number {
+    const panelWidth = Math.min(420, Math.max(1, this.windowWidth - 20));
+    return Math.max(10, Math.min(this.selectionDockX, this.windowWidth - panelWidth - 10));
+  }
+
   private chooseSelectionMode(id: string): void {
     this.selectionModeOpen = false;
     if (id === 'all') this.controller.SelectAll();
@@ -12143,7 +12164,7 @@ struct Index {
     if (id !== 'pen' && id !== 'highlighter') this.paletteOpen = false;
     if (id !== 'shapes') this.shapeOpen = false;
     if (id === 'select') {
-      this.toolOptions(id);
+      this.tapSelectionTool();
     } else if (id === 'pen' || id === 'highlighter') {
       this.handleAction(id);
     } else if (id === 'eraser' || id === 'eraserOptions') {
@@ -12234,8 +12255,8 @@ struct Index {
     this.toolsOpen = false;
     if (id !== 'pen' && id !== 'highlighter') this.paletteOpen = false;
     if (id !== 'shapes') this.shapeOpen = false;
-    if (id === 'boardSelect') {
-      this.toolOptions('select');
+    if (id === 'select' || id === 'boardSelect') {
+      this.tapSelectionTool();
       return;
     }
     if (id === 'pages' || id === 'more' || id === 'eraser' || id === 'layers' || id === 'files' || id === 'paper') {

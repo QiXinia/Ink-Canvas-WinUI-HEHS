@@ -124,6 +124,30 @@ test('a lasso can begin over an unselected image, with a separate tap and cancel
   assert.deepEqual(taps, ['test-image']);
 });
 
+test('neither rectangle nor lasso drags an unselected image on its first touch', () => {
+  const controller = new InkController();
+  controller.Tool = InkTool.Select;
+  controller.RequireFullRegionSelection = false;
+  const pose = identityMatrix();
+  const image = {
+    id: () => 'test-image', isPresent: () => true,
+    getFrame: () => new SelectionFrameState(new Rect(20, 20, 200, 200), pose),
+    transform: () => assert.fail('region drag must leave the image in place'),
+    layerOrder: () => null, isImageElement: () => true
+  };
+  controller.GetSelectableElements = () => [image];
+  for (const lasso of [false, true]) {
+    controller.ClearSelection();
+    controller.UseLassoSelection = lasso;
+    trace(controller, [[90, 90], [160, 170]]);
+    assert.deepEqual(controller.SelectedElements, lasso ? [] : [image]);
+    assert.equal(controller.History.CanUndo, false);
+    controller.ClearSelection();
+    trace(controller, lasso ? [[90, 90], [160, 90], [160, 170], [90, 170]] : [[90, 90], [160, 170]]);
+    assert.deepEqual(controller.SelectedElements, [image]);
+  }
+});
+
 test('region preferences retain defaults and round-trip using Windows setting names', () => {
   const settings = parseSettings('{}');
   assert.equal(settings.canvas.selectionMode, 0);
