@@ -119,6 +119,31 @@ class InkBoardRobolectricTest {
         }
     }
 
+    @Test fun penTiltIsCapturedPerGestureAndCanBeDisabledIndependentlyOfPressure() {
+        val board = board().apply {
+            tool = InkTool.INK_WASH
+            fingerDraw = false
+        }
+        board.send(MotionEvent.ACTION_DOWN, 0, listOf(Vec(16f, 70f)), true, .2f)
+        board.usePenTilt = false
+        board.send(MotionEvent.ACTION_MOVE, 20, listOf(Vec(46f, 92f)), true, .7f)
+        board.send(MotionEvent.ACTION_UP, 40, listOf(Vec(76f, 114f)), true, .5f)
+        val saved = board.exportStrokes().single()
+        assertTrue(saved.samples.all { it.tiltY < -24f && it.hasPressure })
+
+        board.send(MotionEvent.ACTION_DOWN, 50, listOf(Vec(46f, 160f)), true, .2f)
+        board.send(MotionEvent.ACTION_MOVE, 70, listOf(Vec(86f, 182f)), true, .7f)
+        board.send(MotionEvent.ACTION_UP, 90, listOf(Vec(126f, 194f)), true, .5f)
+        val strokes = board.exportStrokes()
+        assertEquals(saved, strokes.first())
+        assertTrue(strokes.last().samples.all { it.tiltX == 0f && it.tiltY == 0f && it.hasPressure })
+        assertTrue(strokes.last().samples[1].width > strokes.last().samples[0].width)
+        val bytes = ByteArrayOutputStream().also { board.save(it) }.toByteArray()
+        val reopened = board()
+        reopened.load(bytes.inputStream())
+        assertEquals(strokes, reopened.exportStrokes())
+    }
+
     @Test fun aPortraitBoardRetainsInkInBothTabletMarginsInPreviewsAndPdfOutput() {
         val board = board()
         val portrait = board.snapshot()

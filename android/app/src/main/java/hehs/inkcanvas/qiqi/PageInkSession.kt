@@ -87,6 +87,7 @@ internal class PageInkSession(
     private var penFrame: PenFrame? = null
     private var stylus = false
     private var pressureInput = StylusPressure.DISABLED
+    private var captureTilt = false
     private var blockPalm = false
     val stylusActive get() = pointer >= 0 && stylus
     private var start = 0L
@@ -321,9 +322,7 @@ internal class PageInkSession(
                 }
             choices(mode(true, "controls.eraserPalette.wholeStroke", "StrokeErase2"),
                 mode(false, "controls.eraserPalette.area", "EraseTool"))
-            slider(host.str("controls.eraserPalette.diameter"), tools.eraserWidth, 4..160) {
-                tools.eraserWidth = it
-            }
+            eraserDiameterControls(ui, tools.eraserWidth, 4..200) { tools.eraserWidth = it }
         } else {
             checkNotNull(preview)
             add(preview)
@@ -442,6 +441,7 @@ internal class PageInkSession(
         val type = event.getToolType(index)
         stylus = event.pen(index)
         pressureInput = event.stylusPressure(stylus && host.board.useHardwarePressure)
+        captureTilt = stylus && host.board.usePenTilt
         start = event.eventTime
         val erase = tool == InkTool.ERASER || type == MotionEvent.TOOL_TYPE_ERASER ||
             event.buttonState and MotionEvent.BUTTON_STYLUS_PRIMARY != 0
@@ -464,7 +464,7 @@ internal class PageInkSession(
         if (stationary && (!stylus || brush == null || event.actionMasked != MotionEvent.ACTION_MOVE)) return
         last = point
         brush?.let {
-            val packet = event.inkSample(index, history, point, stylus, start, pressureInput)
+            val packet = event.inkSample(index, history, point, stylus, start, pressureInput, captureTilt)
             if (stationary && (!packet.hasPressure || abs(it.lastInputPressure - packet.pressure) <= .025f)) return
             if (it.samples.size >= MAX_POINTS) { clipped = true; return }
             it.add(packet)

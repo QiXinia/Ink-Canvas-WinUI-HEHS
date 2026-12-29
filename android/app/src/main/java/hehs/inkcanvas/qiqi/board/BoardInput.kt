@@ -29,7 +29,7 @@ internal fun MotionEvent.stylusPressure(enabled: Boolean): StylusPressure {
 
 /** Share pressure, stylus tilt and historical packet timing between the board and reader overlays. */
 internal fun MotionEvent.inkSample(index: Int, history: Int, position: Vec, stylus: Boolean, startedAt: Long,
-                                   pressureInput: StylusPressure): Sample {
+                                   pressureInput: StylusPressure, captureTilt: Boolean = true): Sample {
     val current = history == historySize
     val time = if (current) eventTime else getHistoricalEventTime(history)
     if (!stylus) return Sample(position, time = time - startedAt)
@@ -43,10 +43,12 @@ internal fun MotionEvent.inkSample(index: Int, history: Int, position: Vec, styl
         StylusPressure.AXIS -> pressure > 0f || pressure == 0f && !lifting
         StylusPressure.UNKNOWN_DEVICE -> pressure > 0f
     }
-    val tilt = Math.toDegrees(axis(MotionEvent.AXIS_TILT).toDouble()).toFloat().coerceIn(0f, 90f)
-    val direction = axis(MotionEvent.AXIS_ORIENTATION)
-    return Sample(position, if (hasPressure) pressure else .5f, time = time - startedAt, tiltX = sin(direction) * tilt,
-        tiltY = -cos(direction) * tilt, hasPressure = hasPressure)
+    val tilt = if (captureTilt) axis(MotionEvent.AXIS_TILT) else 0f
+    val direction = if (tilt.isFinite() && tilt > 0f) axis(MotionEvent.AXIS_ORIENTATION) else Float.NaN
+    val degrees = if (direction.isFinite()) Math.toDegrees(tilt.toDouble()).toFloat().coerceAtMost(90f) else 0f
+    return Sample(position, if (hasPressure) pressure else .5f, time = time - startedAt,
+        tiltX = if (degrees == 0f) 0f else sin(direction) * degrees,
+        tiltY = if (degrees == 0f) 0f else -cos(direction) * degrees, hasPressure = hasPressure)
 }
 
 /** One in-flight transaction. Down/move never publish partially drawn or erased content. */
@@ -99,6 +101,7 @@ internal class BoardInput(
     private var secondary = -1
     private var stylus = false
     private var pressureInput = StylusPressure.DISABLED
+    private var captureTilt = false
     private var startedAt = 0L
     private var tool = InkTool.PEN
     private var style = InkStyle()
@@ -210,6 +213,7 @@ internal class BoardInput(
         primary = event.getPointerId(index)
         stylus = event.pen(index)
         pressureInput = event.stylusPressure(stylus && board.useHardwarePressure)
+        captureTilt = stylus && board.usePenTilt
         val mouse = event.getToolType(index) == MotionEvent.TOOL_TYPE_MOUSE
         origin = event.position(index)
         from = screen.inverse()(origin)
@@ -292,7 +296,7 @@ internal class BoardInput(
     }
 
     private fun packet(event: MotionEvent, index: Int, history: Int, position: Vec) =
-        event.inkSample(index, history, position, stylus, startedAt, pressureInput)
+        event.inkSample(index, history, position, stylus, startedAt, pressureInput, captureTilt)
 
     private fun move(event: MotionEvent, index: Int, history: Int) {
         val pixel = if (history == event.historySize) event.position(index) else

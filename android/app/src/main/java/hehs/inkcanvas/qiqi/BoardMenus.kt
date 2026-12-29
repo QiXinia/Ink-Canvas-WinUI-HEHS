@@ -94,6 +94,7 @@ internal class BoardMenus(internal val host: MainActivity) {
             ?: InkTaper.TAIL
         board.polygonSides = prefs.getInt("polygon-sides", DEFAULT_POLYGON_SIDES)
         board.useHardwarePressure = prefs.getBoolean("useHardwarePressure", true)
+        board.usePenTilt = prefs.getBoolean("usePenTilt", true)
         board.writingOptions = InkWritingOptions(
             path = StrokePathMode.entries.getOrNull(prefs.getInt("strokePathMode", 0)) ?: StrokePathMode.SIMPLE,
             curve = PressureCurve.entries.getOrNull(prefs.getInt("pressureCurve", 0)) ?: PressureCurve.LINEAR,
@@ -140,6 +141,7 @@ internal class BoardMenus(internal val host: MainActivity) {
             putBoolean("nib", board.ellipticalNib)
             val writing = board.writingOptions
             putBoolean("useHardwarePressure", board.useHardwarePressure)
+            putBoolean("usePenTilt", board.usePenTilt)
             putInt("strokePathMode", writing.path.ordinal)
             putInt("pressureCurve", writing.curve.ordinal)
             putFloat("pressureMin", writing.calibration.min)
@@ -251,7 +253,11 @@ internal class BoardMenus(internal val host: MainActivity) {
 
     private fun InkSheet.widthControl(brush: Brush, preview: InkSamplePreview) {
         val marker = brush.kind == InkTool.HIGHLIGHTER
-        val title = if (marker) "controls.boardPenPalette.highlighterWidth" else "controls.boardPenPalette.penWidth"
+        val title = when (brush.kind) {
+            InkTool.HIGHLIGHTER -> "controls.boardPenPalette.highlighterWidth"
+            InkTool.INK_WASH -> "settings.writing.inkWashWidth.title"
+            else -> "controls.boardPenPalette.penWidth"
+        }
         val maximum = if (marker || brush.kind == InkTool.INK_WASH) 120 else 30
         slider(tr(title), brush.width.roundToInt(), 1..maximum) {
             brush.setWidth(it.toFloat())
@@ -303,7 +309,7 @@ internal class BoardMenus(internal val host: MainActivity) {
             val wide = host.layout.tablet && host.layout.width >= 760 || host.layout.side && host.layout.width >= 600
             fun reopen() = configurePen(kind, back, pinned)
             fun InkSheet.colors() {
-                section(tr("controls.colorPalette.penColors"))
+                section(tr(if (kind == InkTool.INK_WASH) "settings.writing.inkWashColor.title" else "controls.colorPalette.penColors"))
                 colorOptions(palette, brush, if (back != null) ::reopen else null, ::reopen)
             }
             fun InkSheet.nibs() {
@@ -354,6 +360,10 @@ internal class BoardMenus(internal val host: MainActivity) {
 
     fun highlighter() = highlighterOptions(null)
 
+    internal fun highlighterSettings(back: () -> Unit) = highlighterOptions(back, fromSettings = true)
+
+    internal fun inkWashSettings(back: () -> Unit) = configurePen(InkTool.INK_WASH, back)
+
     private fun highlighterOptions(back: (() -> Unit)?, fromSettings: Boolean = false, pin: Boolean = false) {
         if (!fromSettings && board.tool != InkTool.HIGHLIGHTER) tool(InkTool.HIGHLIGHTER)
         host.sheet(tr("controls.boardPenPalette.highlighter")) {
@@ -390,8 +400,8 @@ internal class BoardMenus(internal val host: MainActivity) {
                     back?.invoke()
                 }
             )
-            slider(tr("controls.eraserPalette.diameter"), board.eraserWidth.roundToInt(),
-                4..240) { board.eraserWidth = it.toFloat() }
+            eraserDiameterControls(ui, board.eraserWidth, 4..240) { board.eraserWidth = it }
+            onClose = ::savePreferences
             if (back == null) choices(option("board.toolbar.clear", "Delete", color = ui.danger, click = ::clear), columns = 1)
         }
     }

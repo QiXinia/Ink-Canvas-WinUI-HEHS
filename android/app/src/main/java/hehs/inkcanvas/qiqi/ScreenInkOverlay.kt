@@ -61,6 +61,7 @@ internal class ScreenInkOverlay(private val ui: InkUi, prefs: SharedPreferences,
         eraseWholeStroke = prefs.getBoolean("whole", eraseWholeStroke)
         highlighterAlpha = prefs.getInt("opacity", highlighterAlpha)
         useHardwarePressure = prefs.getBoolean("useHardwarePressure", true)
+        usePenTilt = prefs.getBoolean("usePenTilt", true)
         onChanged = ::history
     }
     private val penWidth = board.penWidth

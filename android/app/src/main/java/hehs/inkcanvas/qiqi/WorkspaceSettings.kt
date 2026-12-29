@@ -7,11 +7,12 @@ import hehs.inkcanvas.qiqi.SettingsPage.*
 internal fun BoardMenus.settingsRows(state: SettingsState, reopen: () -> Unit) = buildList {
     val prefs = host.preferences
     fun row(page: SettingsPage, key: String, id: String = key.removePrefix("settings.").removeSuffix(".title"),
-            terms: String = "", render: InkSheet.() -> Unit) {
-        add(SettingsRow(page, key, id, terms, render))
+            terms: String = "", group: String? = null, render: InkSheet.() -> Unit) {
+        add(SettingsRow(page, key, id, terms, group, render))
     }
-    fun link(page: SettingsPage, key: String, glyph: String, detail: () -> String = { "" }, open: () -> Unit) {
-        row(page, key) { command(option(key, glyph, click = open), detail(), opensMenu = true) }
+    fun link(page: SettingsPage, key: String, glyph: String, detail: () -> String = { "" },
+             group: String? = null, open: () -> Unit) {
+        row(page, key, group = group) { command(option(key, glyph, click = open), detail(), opensMenu = true) }
     }
     fun preference(page: SettingsPage, key: String, value: String, default: Boolean, id: String = value) {
         row(page, key, id) {
@@ -27,26 +28,36 @@ internal fun BoardMenus.settingsRows(state: SettingsState, reopen: () -> Unit) =
         reopen()
     }
 
-    link(WRITING, "controls.boardPenPalette.inkOptionsTitle", "PenPalette") { penOptions(reopen) }
-    link(WRITING, "settings.writing.pathMode.title", "DialShape3", { tr(board.writingOptions.path.label) }) {
+    val tools = "settings.writing.section.pen"
+    link(WRITING, "controls.boardPenPalette.inkOptionsTitle", "PenPalette", group = tools) { penOptions(reopen) }
+    link(WRITING, "controls.boardPenPalette.highlighter", "Highlight", group = tools) { highlighterSettings(reopen) }
+    link(WRITING, "settings.writing.section.inkWash", "InkWashStroke", group = tools) { inkWashSettings(reopen) }
+    link(WRITING, "board.toolbar.eraser", "EraseTool", {
+        tr(if (board.eraseWholeStroke) "controls.eraserPalette.wholeStroke" else "controls.eraserPalette.area")
+    }, group = tools) { eraserOptions(reopen) }
+    val dynamics = "settings.writing.section.dynamics"
+    link(WRITING, "settings.writing.pathMode.title", "DialShape3", { tr(board.writingOptions.path.label) }, group = dynamics) {
         pathModeSettings(reopen)
     }
-    row(WRITING, "settings.writing.hardwarePressure.title") {
+    row(WRITING, "settings.writing.hardwarePressure.title", group = dynamics) {
         toggle(tr("settings.writing.hardwarePressure.title"), board.useHardwarePressure) {
             board.useHardwarePressure = it
             savePreferences()
         }
         text(tr("app.smartScript.mobilePressureHint")).textSize = 12f
     }
-    link(WRITING, "settings.writing.pressureCurve.title", "Pen", { tr(board.writingOptions.curve.label) }) {
+    link(WRITING, "settings.writing.pressureCurve.title", "Pen", { tr(board.writingOptions.curve.label) }, group = dynamics) {
         pressureSettings(reopen)
     }
-    link(WRITING, "settings.writing.smartScript.title", "Assistant", { tr(board.smartScriptSettings.mode.label) }) {
+    row(WRITING, "settings.writing.penTilt.title", group = dynamics) {
+        toggle(tr("settings.writing.penTilt.title"), board.usePenTilt) {
+            board.usePenTilt = it
+            savePreferences()
+        }
+    }
+    link(WRITING, "settings.writing.smartScript.title", "Assistant", { tr(board.smartScriptSettings.mode.label) }, group = dynamics) {
         smartScript(back = reopen)
     }
-    link(WRITING, "board.toolbar.eraser", "EraseTool", {
-        tr(if (board.eraseWholeStroke) "controls.eraserPalette.wholeStroke" else "controls.eraserPalette.area")
-    }) { eraserOptions(reopen) }
 
     row(CANVAS, "settings.canvas.fullRegion.title") {
         toggle(tr("settings.canvas.fullRegion.title"), board.requireFullRegionSelection) {

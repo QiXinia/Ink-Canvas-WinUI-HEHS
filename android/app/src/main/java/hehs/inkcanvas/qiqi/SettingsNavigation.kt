@@ -39,6 +39,7 @@ internal data class SettingsRow(
     val title: String,
     val id: String = title.removePrefix("settings.").removeSuffix(".title"),
     val terms: String = "",
+    val group: String? = null,
     val render: InkSheet.() -> Unit,
 )
 
@@ -124,7 +125,17 @@ internal fun BoardMenus.settingsMenu(back: (() -> Unit)?, state: SettingsState =
                 setPaddingRelative(dp(9), dp(9), dp(9), dp(12))
             }, MATCH_PARENT, WRAP_CONTENT)
             if (android.os.Build.VERSION.SDK_INT >= 28) pane.getChildAt(0).isAccessibilityHeading = true
+            var group: String? = null
             for (entry in entries.filter { it.page == page }) {
+                if (entry.group != group) {
+                    group = entry.group
+                    group?.let { key ->
+                        pane.addView(ui.label(tr(key), 14f, ui.secondary, bold = true).apply {
+                            setPaddingRelative(dp(9), dp(14), dp(9), dp(5))
+                            if (android.os.Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
+                        }, MATCH_PARENT, WRAP_CONTENT)
+                    }
+                }
                 val block = ui.row(true).apply {
                     gravity = Gravity.TOP
                     tag = entry.id
