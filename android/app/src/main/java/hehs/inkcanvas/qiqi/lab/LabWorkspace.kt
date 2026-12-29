@@ -15,6 +15,7 @@ import hehs.inkcanvas.qiqi.FeatureHost
 import hehs.inkcanvas.qiqi.board.BoardCodec
 import hehs.inkcanvas.qiqi.board.BoardImages
 import hehs.inkcanvas.qiqi.board.BoardObject
+import hehs.inkcanvas.qiqi.plugins.livescan.LabCameraContract as Camera
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.util.concurrent.Executors
@@ -45,6 +46,7 @@ internal class LabWorkspace(
     private var busy = false
     private var permissionsInFlight = false
     private var pendingStart: LabRequest? = null
+    private var cameraRun: Camera.Request? = null
     private var shared = false
     private var activeSharing: LabSharing? = null
     private var chart: LabChart? = null
@@ -97,8 +99,13 @@ internal class LabWorkspace(
         val features = mutableListOf("insert", "export", "import", "tone")
         if (sharing?.available() == true) features += "lab"
         if (cloudSharing?.available() == true) features += "cloud"
+        val sources = capture.sources().toMutableList()
+        if (host.hasLabCamera()) {
+            sources += Camera.Source.entries.map { it.key }
+            features += "nativeOpticalActivity"
+        }
         val settings = JSONObject().put("type", "configure").put("locale", host.ui.strings.tag)
-            .put("dark", host.ui.dark).put("sources", JSONArray(capture.sources()))
+            .put("dark", host.ui.dark).put("sources", JSONArray(sources))
             .put("features", JSONArray(features))
             .put("frame", chart?.frame?.json ?: JSONObject.NULL)
         chart?.dataset?.let { settings.put("dataset", it.json) }
@@ -113,6 +120,7 @@ internal class LabWorkspace(
             "start" -> if (foreground) start(request)
             "stop" -> {
                 if (pendingStart?.run == request.run) pendingStart = null
+                cameraRun?.takeIf { it.run == request.run }?.let { stopCamera(it, stopWindow = true) }
                 capture.stop(request.run)
             }
             "tone" -> if (foreground && !capture.tone(request)) error("app.presentation.labSourceUnavailable", request.run)
@@ -161,6 +169,11 @@ internal class LabWorkspace(
     private fun start(request: LabRequest) {
         if (permissionsInFlight) return
         val sources = sources(request)
+        cameraRun?.let { stopCamera(it, stopWindow = true) }
+        Camera.Source.fromKey(sources.singleOrNull())?.let { source ->
+            startCamera(Camera.Request(checkNotNull(request.run), source, request.json.getInt("rate").coerceIn(1, source.maxRate)))
+            return
+        }
         if (!capture.sources().containsAll(sources)) {
             error("app.presentation.labSourceUnavailable", request.run)
             return
@@ -194,10 +207,36 @@ internal class LabWorkspace(
         return (0 until array.length()).mapTo(LinkedHashSet(), array::getString)
     }
 
+    private fun startCamera(request: Camera.Request) {
+        pendingStart = null
+        capture.stop()
+        if (activeSharing != null) stopSharing()
+        cameraRun = request
+        val launched = host.startLabCamera(request, { reading ->
+            if (!closed && cameraRun === request) web.send(LabCameraEvents.reading(request, reading))
+        }, { stopCamera(request, stopWindow = false) })
+        if (!launched) {
+            stopCamera(request, stopWindow = false)
+            error("app.presentation.labSourceUnavailable")
+        }
+    }
+
+    private fun stopCamera(request: Camera.Request, stopWindow: Boolean) {
+        if (cameraRun !== request) return
+        cameraRun = null
+        if (stopWindow) host.stopLabCamera()
+        if (!closed) {
+            web.send(LabCameraEvents.stopped(request))
+            if (!foreground) web.view.onPause()
+        }
+    }
+
     fun pause() {
         foreground = false
         capture.stop()
         if (activeSharing != null) stopSharing()
+        // Only the trusted LiveScan activity can continue until it loses its own foreground window.
+        if (cameraRun != null) return
         if (!permissionsInFlight) {
             pendingStart = null
             web.send(JSONObject().put("type", "pause"))
@@ -343,6 +382,7 @@ internal class LabWorkspace(
         if (closed) return
         closed = true
         pendingStart = null
+        cameraRun?.let { stopCamera(it, stopWindow = true) }
         stopSharing()
         capture.close()
         main.removeCallbacksAndMessages(null)

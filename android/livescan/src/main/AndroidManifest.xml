@@ -28,5 +28,10 @@
             <meta-data android:name="hehs.inkcanvas.qiqi.livescan.presentationV1" android:value="true" />
             <meta-data android:name="hehs.inkcanvas.qiqi.livescan.visualizerV2" android:value="true" />
         </activity>
+        <activity
+            android:name=".LabCameraActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:resizeableActivity="true" />
     </application>
 </manifest>

@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.net.Uri
 import java.io.File
 import hehs.inkcanvas.qiqi.board.InkBoard
+import hehs.inkcanvas.qiqi.plugins.livescan.LabCameraContract
 
 /** Host services run on the UI thread. A cancelled picker always delivers null. */
 internal interface FeatureHost {
@@ -34,6 +35,10 @@ internal interface FeatureHost {
     fun pick(mimes: List<String>, result: (Uri?) -> Unit)
     fun saveAs(name: String, mime: String, result: (Uri?) -> Unit)
     fun requestLabPermissions(permissions: List<String>, result: () -> Unit) = result()
+    fun hasLabCamera(): Boolean = false
+    fun startLabCamera(request: LabCameraContract.Request, reading: (LabCameraContract.Reading) -> Unit,
+                       stopped: () -> Unit): Boolean = false
+    fun stopLabCamera() {}
 }
 
 data class FeatureAction(val id: String, val title: String, val run: () -> Unit)

@@ -12,7 +12,11 @@ import android.graphics.Rect
 import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
+import android.os.Binder
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.ResultReceiver
 import android.provider.MediaStore
 import android.view.Gravity
 import android.view.KeyEvent
@@ -25,6 +29,7 @@ import hehs.inkcanvas.qiqi.board.InkBoard
 import hehs.inkcanvas.qiqi.features.FeatureSet
 import hehs.inkcanvas.qiqi.features.target
 import hehs.inkcanvas.qiqi.plugins.InkCastScreenCapture
+import hehs.inkcanvas.qiqi.plugins.livescan.LabCameraContract
 import hehs.inkcanvas.qiqi.plugins.livescan.LiveScanContract
 import java.io.File
 import java.util.concurrent.Executors
@@ -53,6 +58,7 @@ internal open class MainActivity : Activity(), FeatureHost {
     private lateinit var busy: FrameLayout
     private var pickerResult: ((Uri?) -> Unit)? = null
     private var labPermissionResult: (() -> Unit)? = null
+    private var labCamera: LabCameraSession? = null
     private var pairingResult: ((Bitmap?) -> Unit)? = null
     private var galleryOpen = false
     private var pendingPhotos: List<Uri>? = null
@@ -73,6 +79,11 @@ internal open class MainActivity : Activity(), FeatureHost {
     private val draft = DraftStore(this)
     private val screenCapture = InkCastScreenCapture(this, ::askScreenConsent, { str(it) })
     internal val hasUnsavedBoard get() = board.dirty || draft.recovered
+
+    private class LabCameraSession(val stopped: () -> Unit) {
+        val lifetime = Binder()
+        var lastReading = -1.0
+    }
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -461,6 +472,36 @@ internal open class MainActivity : Activity(), FeatureHost {
         catch (_: Exception) { labPermissionResult = null; result() }
     }
 
+    override fun hasLabCamera() = LabCameraContract.available(this)
+
+    @Suppress("DEPRECATION")
+    override fun startLabCamera(request: LabCameraContract.Request, reading: (LabCameraContract.Reading) -> Unit,
+                                stopped: () -> Unit): Boolean {
+        if (closed || !foreground || working || capturing || labCamera != null || !hasLabCamera()) return false
+        val session = LabCameraSession(stopped)
+        labCamera = session
+        val callback = object : ResultReceiver(Handler(Looper.getMainLooper())) {
+            override fun onReceiveResult(code: Int, data: Bundle?) {
+                if (code != LabCameraContract.READING || labCamera !== session || closed) return
+                val value = LabCameraContract.reading(request, data) ?: return
+                if (value.time <= session.lastReading) return
+                session.lastReading = value.time
+                reading(value)
+            }
+        }
+        val labels = LabCameraContract.Labels(str(request.source.title), str(request.source.hint),
+            str("app.presentation.labCameraStart"), str("app.presentation.labCameraStop"))
+        val launch = LabCameraContract.intent(request, labels, callback, session.lifetime)
+        return runCatching { startActivityForResult(launch, LAB_CAMERA_REQUEST) }
+            .onFailure { labCamera = null }.isSuccess
+    }
+
+    override fun stopLabCamera() {
+        if (labCamera == null) return
+        labCamera = null
+        finishActivity(LAB_CAMERA_REQUEST)
+    }
+
     override fun hasScreenCapture() = getSystemService(MediaProjectionManager::class.java) != null
 
     override fun startScreenCapture(ready: () -> Unit, frame: (ByteArray) -> Unit, finished: (Boolean) -> Unit) {
@@ -549,6 +590,12 @@ internal open class MainActivity : Activity(), FeatureHost {
 
     @Suppress("DEPRECATION")
     private fun handleActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == LAB_CAMERA_REQUEST) {
+            val session = labCamera
+            labCamera = null
+            session?.stopped?.invoke()
+            return
+        }
         if (requestCode == SCREEN_CAPTURE_REQUEST) {
             screenCapture.result(resultCode, data)
             return
@@ -696,6 +743,7 @@ internal open class MainActivity : Activity(), FeatureHost {
         files.close()
         draft.close()
         features.close()
+        stopLabCamera()
         screenCapture.stop()
         pairingResult = null
         labPermissionResult = null
@@ -709,5 +757,6 @@ internal open class MainActivity : Activity(), FeatureHost {
         private const val GALLERY_REQUEST = 1177
         private const val LAB_PERMISSION_REQUEST = 1178
         private const val SCREEN_CAPTURE_REQUEST = 1179
+        private const val LAB_CAMERA_REQUEST = 1180
     }
 }

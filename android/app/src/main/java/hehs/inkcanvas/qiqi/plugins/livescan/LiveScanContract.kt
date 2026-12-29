@@ -81,7 +81,7 @@ internal object LiveScanContract {
             clipData = ClipData(ClipDescription("LiveScan", arrayOf("image/jpeg")), ClipData.Item(uri))
             addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
             putStringArrayListExtra(LABELS, keys.mapTo(ArrayList()) { label(it).take(200) })
-            if (preview != null) putExtra(PREVIEW, preview)
+            if (preview != null) putExtra(PREVIEW, preview.forRemoteProcess())
         }
     }
 
