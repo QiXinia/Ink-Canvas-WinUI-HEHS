@@ -79,6 +79,7 @@ internal class FeatureSet(private val host: FeatureHost) : AutoCloseable {
 
     fun pause() {
         paused = true
+        host.board.setHandwritingPreviewForeground(false)
         plugins.pause()
         reader?.pause()
         lab?.pause()
@@ -87,6 +88,7 @@ internal class FeatureSet(private val host: FeatureHost) : AutoCloseable {
 
     fun resume() {
         paused = false
+        host.board.setHandwritingPreviewForeground(true)
         offerOffice()
         lab?.resume()
     }

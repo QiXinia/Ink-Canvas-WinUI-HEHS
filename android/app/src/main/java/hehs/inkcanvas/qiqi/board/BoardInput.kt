@@ -56,6 +56,18 @@ internal class BoardInput(
     private val renderer: BoardRenderer
 ) {
     private enum class Mode { IDLE, PEN, SHAPE, ERASE, MOVE, SCALE, ROTATE, BOX, LASSO, PAN, PINCH, RESIZE, LASER }
+    private enum class Handle(val x: Float, val y: Float) {
+        TOP_LEFT(0f, 0f), TOP(.5f, 0f), TOP_RIGHT(1f, 0f), RIGHT(1f, .5f),
+        BOTTOM_RIGHT(1f, 1f), BOTTOM(.5f, 1f), BOTTOM_LEFT(0f, 1f), LEFT(0f, .5f);
+
+        fun position(box: Box) = Vec(box.left + x * box.width, box.top + y * box.height)
+        fun opposite(box: Box) = entries[(ordinal + 4) % entries.size].position(box)
+        fun visible(box: Box, dp: Float) = when {
+            x == .5f -> box.width >= 48 * dp && box.height >= 24 * dp
+            y == .5f -> box.height >= 48 * dp && box.width >= 24 * dp
+            else -> true
+        }
+    }
 
     private var mode = Mode.IDLE
     val active get() = mode != Mode.IDLE
@@ -73,6 +85,8 @@ internal class BoardInput(
     private var last = from
     private var origin = from
     private var pivot = from
+    private var dragOffset = from
+    private var resizeHandle: Handle? = null
     private var pinchSpan = from
     private var startView = Affine.IDENTITY
     private var delta = Affine.IDENTITY
@@ -83,6 +97,8 @@ internal class BoardInput(
     private var releasedAt: Long? = null
     private data class LabTap(val objectId: String, val time: Long, val origin: Vec)
     private var labTap: LabTap? = null
+    private data class VisibleSelection(val ids: Set<String>, val transform: Affine, val bounds: Box)
+    private var visibleSelection: VisibleSelection? = null
     private val dp get() = board.density
     private val screen get() = board.worldToScreen
     private val selectionArea get() = editor.selectionBounds?.transformed(screen)?.inflated(5f * dp)
@@ -90,6 +106,7 @@ internal class BoardInput(
 
     fun cancel() {
         board.smartPreview.clear()
+        visibleSelection = null
         labTap = null
         reset()
         shapeDraft = null
@@ -100,6 +117,8 @@ internal class BoardInput(
 
     private fun reset() {
         mode = Mode.IDLE
+        dragOffset = Vec(0f, 0f)
+        resizeHandle = null
         primary = -1
         secondary = -1
         stylus = false
@@ -146,7 +165,8 @@ internal class BoardInput(
     private fun MotionEvent.position(i: Int) = Vec(getX(i), getY(i))
 
     private fun begin(event: MotionEvent, index: Int) {
-        board.smartPreview.clear()
+        val displayed = visibleSelection?.takeIf { it.ids == editor.selection && it.transform == screen }?.bounds
+        visibleSelection = null
         board.beginInkGesture()
         reset()
         laser.clear()
@@ -170,11 +190,15 @@ internal class BoardInput(
                 board.tool !in listOf(InkTool.SELECT, InkTool.LASSO) -> InkTool.HAND
             else -> board.tool
         }
+        when (tool) {
+            InkTool.PEN, InkTool.PENCIL, InkTool.INK_WASH, InkTool.HIGHLIGHTER -> Unit
+            else -> board.smartPreview.clear()
+        }
         if (shapeDraft?.tool != tool || shapeDraft?.page !== editor.page) shapeDraft = null
         style = board.style(tool)
         when (tool) {
             InkTool.HAND -> mode = Mode.PAN
-            InkTool.SELECT, InkTool.LASSO -> selectStart()
+            InkTool.SELECT, InkTool.LASSO -> selectStart(displayed)
             InkTool.LASER -> {
                 mode = Mode.LASER
                 laser += from
@@ -194,26 +218,9 @@ internal class BoardInput(
         }
     }
 
-    private fun selectStart() {
+    private fun selectStart(displayed: Box?) {
         val box = selectionArea
-        if (box != null) {
-            pivot = screen.inverse()(box.center)
-            if (origin.distance(rotateHandle(box)) <= 15f * dp) {
-                mode = Mode.ROTATE
-                return
-            }
-            val corners = box.corners()
-            val i = corners.indices.minBy { corners[it].distance(origin) }
-            if (corners[i].distance(origin) <= 15f * dp) {
-                pivot = screen.inverse()(corners[(i + 2) % 4])
-                mode = Mode.SCALE
-                return
-            }
-            if (origin in box) {
-                mode = Mode.MOVE
-                return
-            }
-        }
+        if (box != null && (displayed != null && startDrag(displayed, box) || startDrag(box, box))) return
         if (tool == InkTool.SELECT && editor.selectPoint(from, 8f * dp / screen.scale)) {
             mode = Mode.MOVE
         } else {
@@ -221,6 +228,33 @@ internal class BoardInput(
             mode = if (tool == InkTool.LASSO) Mode.LASSO else Mode.BOX
             lasso += from
         }
+    }
+
+    private fun startDrag(displayed: Box, model: Box): Boolean {
+        val inverse = screen.inverse()
+        fun matchHandle(visible: Vec, committed: Vec) {
+            dragOffset = inverse(committed) - inverse(visible)
+            from += dragOffset
+        }
+        val rotation = rotateHandle(displayed)
+        if (origin.distance(rotation) <= 15f * dp) {
+            pivot = inverse(model.center)
+            matchHandle(rotation, rotateHandle(model))
+            mode = Mode.ROTATE
+            return true
+        }
+        val hit = Handle.entries.filter { it.visible(displayed, dp) }.minBy { it.position(displayed).distance(origin) }
+        val position = hit.position(displayed)
+        if (origin.distance(position) <= minOf(15f * dp, position.distance(displayed.center) * .65f)) {
+            pivot = inverse(hit.opposite(model))
+            matchHandle(position, hit.position(model))
+            resizeHandle = hit
+            mode = Mode.SCALE
+            return true
+        }
+        if (origin !in displayed) return false
+        mode = Mode.MOVE
+        return true
     }
 
     private fun packet(event: MotionEvent, index: Int, history: Int, position: Vec) =
@@ -244,10 +278,17 @@ internal class BoardInput(
             Mode.PAN -> editor.setView(startView.then(Affine.translate((pixel - origin) * (1f / board.fit.scale))))
             Mode.MOVE -> if (pixel.distance(origin) > 2f * dp) delta = Affine.translate(point - from)
             Mode.SCALE -> {
-                val factor = (point.distance(pivot) / max(.01f, from.distance(pivot))).coerceIn(.05f, 20f)
-                delta = Affine.about(pivot, Affine.scale(factor))
+                val adjusted = point + dragOffset
+                fun ratio(start: Float, end: Float) = if (abs(start) < .01f) 1f else (end / start).coerceIn(.05f, 20f)
+                val handle = checkNotNull(resizeHandle)
+                val transform = when {
+                    handle.x == .5f -> Affine(d = ratio(from.y - pivot.y, adjusted.y - pivot.y))
+                    handle.y == .5f -> Affine(a = ratio(from.x - pivot.x, adjusted.x - pivot.x))
+                    else -> Affine.scale((adjusted.distance(pivot) / max(.01f, from.distance(pivot))).coerceIn(.05f, 20f))
+                }
+                delta = Affine.about(pivot, transform)
             }
-            Mode.ROTATE -> delta = Affine.about(pivot, Affine.rotate(angle(point - pivot) - angle(from - pivot)))
+            Mode.ROTATE -> delta = Affine.about(pivot, Affine.rotate(angle(point + dragOffset - pivot) - angle(from - pivot)))
             Mode.LASSO -> if (distance > 3f * dp) {
                 if (lasso.size >= 400) {
                     val reduced = lasso.filterIndexed { i, _ -> i % 2 == 0 }
@@ -273,6 +314,7 @@ internal class BoardInput(
     private fun pinchStart(event: MotionEvent, index: Int) {
         val first = event.findPointerIndex(primary)
         if (first < 0) return
+        board.smartPreview.clear()
         secondary = event.getPointerId(index)
         brush = null
         erasing = null
@@ -379,8 +421,9 @@ internal class BoardInput(
     }
 
     fun draw(canvas: Canvas) {
+        val preview = board.smartPreview.frame()
         renderer.draw(canvas, erasing ?: editor.page, screen, selected = editor.selection, delta = delta,
-            preview = board.smartPreview.frame())
+            preview = preview)
         val depth = canvas.save()
         canvas.concat(screen.androidMatrix())
         val draft = shapeDraft?.takeIf { it.page === editor.page }
@@ -395,7 +438,7 @@ internal class BoardInput(
         }
         canvas.restoreToCount(depth)
         drawLaser(canvas)
-        drawSelection(canvas)
+        drawSelection(canvas, preview)
         if (mode == Mode.ERASE) {
             val p = screen(last)
             val r = board.eraserWidth * dp / 2
@@ -409,7 +452,8 @@ internal class BoardInput(
         }
     }
 
-    private fun drawSelection(canvas: Canvas) {
+    private fun drawSelection(canvas: Canvas, preview: SmartScriptPreview.Frame?) {
+        visibleSelection = null
         if (mode == Mode.LASSO || mode == Mode.BOX) {
             val values = if (mode == Mode.BOX) Box.between(from, last).corners() else lasso
             if (values.isEmpty()) return
@@ -430,14 +474,16 @@ internal class BoardInput(
             paint.pathEffect = null
             return
         }
-        val rect = editor.selectionBounds?.transformed(delta.then(screen))?.inflated(5f * dp) ?: return
+        val morph = preview?.selectionBounds?.invoke(editor.page.elements, editor.selection)
+        val rect = (morph ?: editor.selectionBounds)?.transformed(delta.then(screen))?.inflated(5f * dp) ?: return
+        if (morph != null) visibleSelection = VisibleSelection(editor.selection, screen, rect)
         val handle = rotateHandle(rect)
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = 1.5f * dp
         paint.color = 0xff2563eb.toInt()
         canvas.drawRect(rect.rectF(), paint)
         canvas.drawLine(handle.x, rect.top, handle.x, handle.y, paint)
-        for (p in rect.corners() + handle) {
+        for (p in Handle.entries.filter { it.visible(rect, dp) }.map { it.position(rect) } + handle) {
             paint.color = Color.WHITE
             paint.style = Paint.Style.FILL
             canvas.drawCircle(p.x, p.y, 5.5f * dp, paint)

@@ -192,6 +192,8 @@ class InkBoard @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
 
     internal fun beginInkGesture() { handwriting?.gestureStarted() }
 
+    internal fun setHandwritingPreviewForeground(visible: Boolean) = smartPreview.setForeground(visible)
+
     internal fun refineHandwriting(selectionOnly: Boolean, complete: (Boolean) -> Unit) {
         handwriting().arrange(smartScriptSettings, selectionOnly, complete)
     }
@@ -215,10 +217,14 @@ class InkBoard @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
         if (factor > 0 && factor.isFinite()) editor.transformSelection(Affine.about(pivot, Affine.scale(factor)))
     }
 
-    fun resetView() = editor.setView(Affine.IDENTITY)
+    fun resetView() {
+        smartPreview.clear()
+        editor.setView(Affine.IDENTITY)
+    }
     fun fitAll() {
         val bounds = editor.page.elements.map { it.bounds }.reduceOrNull(Box::union)
         if (bounds == null) resetView() else {
+            smartPreview.clear()
             val target = editor.page.frame(fallback)
             val scale = Affine.fit(bounds, target, .88f).scale.coerceIn(.05f, 32f)
             editor.setView(Affine.translate(bounds.center * -1f).then(Affine.scale(scale)).then(Affine.translate(target.center)))
@@ -227,6 +233,7 @@ class InkBoard @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
     fun zoomBy(factor: Float) = zoomAround(factor, display.center)
     internal fun zoomAround(factor: Float, screen: Vec) {
         if (!factor.isFinite() || factor <= 0f) return
+        smartPreview.clear()
         val ratio = (zoom * factor).coerceIn(.05f, 32f) / zoom
         editor.setView(editor.page.view.then(Affine.about(fit.inverse()(screen), Affine.scale(ratio))))
     }

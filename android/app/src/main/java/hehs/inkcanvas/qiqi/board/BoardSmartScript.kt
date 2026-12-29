@@ -263,6 +263,7 @@ internal class BoardSmartScript(private val editor: BoardEngine, private val inp
             { previous -> show.invoke(previous, changes, request.automatic) } else null
         val valid = current(request)
         val accepted = valid && editor.replaceHandwriting(changes, request.automatic, visuals)
+        if (accepted && visuals == null) show?.invoke(emptyList(), changes, request.automatic)
         if (accepted && request.automatic) displayed.putAll(changes)
         if (valid && request.idleTicket != null) settleRecent()
         if (accepted && trackedPage?.same(request.page) == true) trackedPage = version()

@@ -48,7 +48,7 @@ internal class BoardRenderer {
 
     fun draw(canvas: Canvas, page: BoardPage, matrix: Affine, includeInk: Boolean = true,
              selected: Set<String> = emptySet(), delta: Affine = Affine.IDENTITY,
-             preview: ((Stroke) -> List<Sample>?)? = null) {
+             preview: SmartScriptPreview.Frame? = null) {
         val saved = canvas.save()
         canvas.drawColor(color(page.paper))
         val viewport = Box(0f, 0f, canvas.width.toFloat(), canvas.height.toFloat()).transformed(matrix.inverse())
@@ -58,14 +58,15 @@ internal class BoardRenderer {
         for (item in page.ordered) {
             if (!includeInk && item is Stroke) continue
             val transform = if (item.id in selected) delta else Affine.IDENTITY
-            val bounds = if (transform == Affine.IDENTITY) item.bounds else item.bounds.transformed(transform)
+            val inkBounds = (item as? Stroke)?.let { preview?.bounds?.invoke(it) } ?: item.bounds
+            val bounds = if (transform == Affine.IDENTITY) inkBounds else inkBounds.transformed(transform)
             if (!bounds.inflated(25f).intersects(viewport)) continue
             val depth = canvas.save()
             if (transform != Affine.IDENTITY) canvas.concat(transform.androidMatrix())
             when (item) {
                 is Stroke -> {
-                    val samples = preview?.invoke(item)
-                    if (samples == null) ink.draw(canvas, item) else ink.drawPreview(canvas, item.style, samples)
+                    val samples = preview?.samples?.invoke(item)
+                    if (samples == null) ink.draw(canvas, item) else ink.drawMorphed(canvas, item, samples)
                 }
                 is BoardObject -> {
                     canvas.concat(item.transform.androidMatrix())

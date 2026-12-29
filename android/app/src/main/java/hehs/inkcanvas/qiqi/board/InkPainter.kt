@@ -74,6 +74,12 @@ internal class InkPainter {
         paint(canvas, style.displayColor, arrayOf(outline(samples, style)))
     }
 
+    fun drawMorphed(canvas: Canvas, target: Stroke, samples: List<Sample>) {
+        if (target.style.effectiveTaper == InkTaper.INK_WASH) {
+            paint(canvas, target.style.displayColor, build(target.copy(samples = samples)))
+        } else drawPreview(canvas, target.style, samples)
+    }
+
     private fun paint(canvas: Canvas, color: Int, paths: Array<Path>) {
         paint.color = color
         if (paths.size == 1) {
