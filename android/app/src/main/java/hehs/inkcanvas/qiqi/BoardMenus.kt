@@ -679,17 +679,17 @@ internal class BoardMenus(internal val host: MainActivity) {
                 val formula = board.selectedFormula
                 val labChart = board.selectedLabChart
                 val widthEditable = chosen.any { it is Stroke && it.source?.contours.isNullOrEmpty() }
-                choices(buildList {
-                    if (board.selectedText != null || formula != null || labChart != null) {
-                        val key = if (formula == null) "modules.infinite.command.editObject" else "modules.infinite.objects.editFormula"
-                        add(option(key, "Edit") {
-                            when {
-                                labChart != null -> host.features.openLab(labChart)
-                                formula != null -> formulaEditor(formula)
-                                else -> textEditor(editing = true)
-                            }
-                        })
-                    }
+                if (board.selectedText != null || formula != null || labChart != null) {
+                    val key = if (formula == null) "modules.infinite.command.editObject" else "modules.infinite.objects.editFormula"
+                    command(option(key, "Edit") {
+                        when {
+                            labChart != null -> host.features.openLab(labChart)
+                            formula != null -> formulaEditor(formula)
+                            else -> textEditor(editing = true)
+                        }
+                    }, opensMenu = true)
+                }
+                val groups = buildList {
                     if (board.hasHandwritingSelection) add(option("controls.selectionToolbar.smartScript", "Assistant") {
                         smartScript(selected = true, back = ::selection)
                     })
@@ -700,7 +700,8 @@ internal class BoardMenus(internal val host: MainActivity) {
                             (it.kind == ObjectKind.TEXT || it.kind == ObjectKind.FORMULA) }
                         selectionMore(rearrange, if (recolor) palette + customColors() else null)
                     })
-                }, columns = if (host.layout.tablet) 3 else 2)
+                }
+                toolTiles(groups, columns = groups.size)
             }
         }
     }

@@ -49,8 +49,40 @@ internal fun selectionActionStrip(ui: InkUi, actions: List<InkChoice>) = InkGrid
     ui.context, maxColumns = actions.size, minCellDp = 48, spacingDp = 3, balance = true,
 ).apply {
     layoutDirection = ui.strings.direction
-    for (item in actions) addView(ui.action(item.title, item.glyph, caption = false, tinted = true,
-        selected = item.selected, enabled = item.enabled, color = item.color, action = item.click))
+    for (item in actions) {
+        val selectAll = item.glyph == "SelectAll"
+        val button = ui.action(item.title, if (selectAll) "" else item.glyph, caption = false, tinted = true,
+            selected = item.selected, enabled = item.enabled, color = item.color, action = item.click)
+        if (selectAll) button.addView(SelectAllGlyph(context, item.color ?: ui.text), context.dp(24), context.dp(24))
+        addView(button)
+    }
+}
+
+private class SelectAllGlyph(context: Context, color: Int) : View(context) {
+    private val dash = DashPathEffect(floatArrayOf(2.6f, 2f), 0f)
+    private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        this.color = color
+        style = Paint.Style.STROKE
+        strokeWidth = 1.75f
+        strokeCap = Paint.Cap.ROUND
+    }
+    private val check = Path().apply {
+        moveTo(7f, 12f)
+        lineTo(10.5f, 15.5f)
+        lineTo(17f, 8.5f)
+    }
+
+    init { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
+
+    override fun onDraw(canvas: Canvas) {
+        val saved = canvas.save()
+        canvas.scale(width / 24f, height / 24f)
+        stroke.pathEffect = dash
+        canvas.drawRoundRect(3f, 3f, 21f, 21f, 2f, 2f, stroke)
+        stroke.pathEffect = null
+        canvas.drawPath(check, stroke)
+        canvas.restoreToCount(saved)
+    }
 }
 
 /** Geometric outlines stay recognizable at toolbar size in either reading direction. */

@@ -1,5 +1,6 @@
 package hehs.inkcanvas.qiqi
 
+import android.net.Uri
 import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
@@ -8,9 +9,11 @@ import hehs.inkcanvas.qiqi.board.InkTool
 import hehs.inkcanvas.qiqi.board.Sample
 import hehs.inkcanvas.qiqi.board.Stroke
 import hehs.inkcanvas.qiqi.board.Vec
+import org.junit.Rule
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.junit.rules.TemporaryFolder
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
@@ -19,11 +22,47 @@ import org.robolectric.shadows.ShadowDialog
 
 @RunWith(RobolectricTestRunner::class)
 class BoardSelectionMenuUiTest {
+    @get:Rule val files = TemporaryFolder()
+
     @Test @Config(sdk = [35], qualifiers = "w360dp-h780dp-port-mdpi")
     fun phoneMenuFeedsTransformLayersColorAndImageFromCompactActions() = verify()
 
     @Test @Config(sdk = [35], qualifiers = "w960dp-h650dp-land-mdpi")
     fun tabletMenuFeedsTransformLayersColorAndImageFromCompactActions() = verify()
+
+    @Test @Config(sdk = [35], qualifiers = "w360dp-h780dp-port-mdpi")
+    fun pickerReturnCannotOverwriteAFileAfterTheSelectionWasRecreated() {
+        val controller = Robolectric.buildActivity(SelectionSaveHost::class.java).setup()
+        val host = controller.get()
+        try {
+            val board = host.board
+            board.commitInk(Stroke(listOf(Sample(Vec(23f, 30f), width = 4f)), InkStyle()))
+            board.selectAll()
+            val original = board.editor.selection
+            val version = board.revision
+            host.menus.selectionMore(reorder = false, colors = null)
+            val decor = requireNotNull(ShadowDialog.getLatestDialog().window).decorView
+            val export = decor.descendants().first { it.contentDescription == host.str("controls.selectionToolbar.saveAsImage") && it.isClickable }
+            assertTrue(export.performClick())
+            assertNotNull(host.pickResult)
+            board.deselect()
+            board.selectAll()
+            assertEquals(original, board.editor.selection)
+            assertNotSame(original, board.editor.selection)
+            assertEquals(version, board.revision)
+
+            val destination = files.newFile("selected.png")
+            val unchanged = byteArrayOf(41, 23, 99, 8)
+            destination.writeBytes(unchanged)
+            requireNotNull(host.pickResult).invoke(Uri.fromFile(destination))
+            shadowOf(Looper.getMainLooper()).idle()
+            assertArrayEquals(unchanged, destination.readBytes())
+            assertEquals(host.str("modules.other.visualizer.export.boardChanged"), host.notices.last())
+        } finally {
+            ShadowDialog.getLatestDialog()?.dismiss()
+            controller.pause().stop().destroy()
+        }
+    }
 
     @Suppress("DEPRECATION")
     private fun verify() {
@@ -47,7 +86,13 @@ class BoardSelectionMenuUiTest {
             board.editor.selectRegion(full = true) { it.id == active.id }
             val selected = board.editor.selection
             host.menus.selection()
-            assertNotNull(target("controls.selectionToolbar.smartScript"))
+            val handwriting = requireNotNull(target("controls.selectionToolbar.smartScript"))
+            val transform = requireNotNull(target("controls.selectionToolbar.transform"))
+            val more = requireNotNull(target("controls.selectionToolbar.more"))
+            assertSame(handwriting.parent, transform.parent)
+            assertSame(handwriting.parent, more.parent)
+            assertEquals(host.str("controls.selectionPalette.selectAll"), target("controls.selectionPalette.selectAll")?.tooltipText)
+            assertEquals(host.str("controls.selectionToolbar.clone"), target("controls.selectionToolbar.clone")?.tooltipText)
             assertNull(target("controls.selectionToolbar.flipHorizontal"))
             assertNull(target("controls.selectionToolbar.sendToBack"))
             assertNull(target("controls.selectionToolbar.saveAsImage"))
@@ -87,5 +132,19 @@ class BoardSelectionMenuUiTest {
     private fun View.descendants(): Sequence<View> = sequence {
         yield(this@descendants)
         if (this@descendants is ViewGroup) for (i in 0 until childCount) yieldAll(getChildAt(i).descendants())
+    }
+}
+
+internal class SelectionSaveHost : MainActivity() {
+    var pickResult: ((Uri?) -> Unit)? = null
+    val notices = mutableListOf<String>()
+
+    override fun saveAs(name: String, mime: String, result: (Uri?) -> Unit) {
+        assertEquals("image/png", mime)
+        pickResult = result
+    }
+
+    override fun message(text: String) {
+        notices += text
     }
 }

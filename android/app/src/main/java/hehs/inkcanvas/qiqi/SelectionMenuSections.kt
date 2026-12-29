@@ -4,10 +4,13 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import hehs.inkcanvas.qiqi.board.Affine
 import hehs.inkcanvas.qiqi.board.BoardSelectionImage
+import hehs.inkcanvas.qiqi.features.target
 import java.io.File
 import java.io.FileNotFoundException
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
 
 internal fun BoardMenus.selectionTransform(widthEditable: Boolean) {
     fun apply(change: Affine) {
@@ -85,12 +88,20 @@ internal fun BoardMenus.selectionMore(reorder: Boolean, colors: IntArray?) {
 
 private fun BoardMenus.selectionImage() {
     val page = board.editor.page
-    val selected = board.editor.selection.toSet()
+    val selected = board.editor.selection
     if (selected.isEmpty()) return
+    val target = host.target()
+    fun current() = !host.isFinishing && !host.isDestroyed && host.target() == target &&
+        board.editor.selection === selected && board.editor.page.layer == page.layer
+    fun changed() = host.message(tr("modules.other.visualizer.export.boardChanged"))
     val stamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"))
     val name = tr("app.shell.exportSelectionName", stamp) + ".png"
     host.saveAs(name, "image/png") { uri ->
         if (uri == null) return@saveAs
+        if (!current()) {
+            changed()
+            return@saveAs
+        }
         host.task("dialogs.toast.saveFailed", {
             val selection = requireNotNull(BoardSelectionImage.capture(page, selected))
             val temporary = File.createTempFile("ink-selection-", ".png", host.cacheDir)
@@ -99,10 +110,16 @@ private fun BoardMenus.selectionImage() {
                 try {
                     temporary.outputStream().buffered().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
                 } finally { bitmap.recycle() }
+                val valid = CompletableFuture<Boolean>()
+                host.runOnUiThread { valid.complete(current()) }
+                if (!valid.get(10, TimeUnit.SECONDS)) return@task false
                 val stream = try { host.contentResolver.openOutputStream(uri, "wt") }
                     catch (_: FileNotFoundException) { host.contentResolver.openOutputStream(uri, "w") }
                 checkNotNull(stream).use { output -> temporary.inputStream().buffered().use { it.copyTo(output) } }
+                true
             } finally { temporary.delete() }
-        }) { host.message(tr("modules.other.visualizer.export.saved", name)) }
+        }) { saved ->
+            if (saved) host.message(tr("modules.other.visualizer.export.saved", name)) else changed()
+        }
     }
 }
