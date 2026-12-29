@@ -22,17 +22,19 @@ internal data class BoardPdfReference(val sha256: String, val length: Int) {
         private val PATH = Regex("pdf-source/([0-9a-f]{64})\\.pdf")
         private const val SHA = """"sha256"\s*:\s*"([0-9a-f]{64})""""
         private const val LENGTH = """"length"\s*:\s*([1-9][0-9]{0,8})"""
-        private val hashFirst = Regex("""\s*\{\s*$SHA\s*,\s*$LENGTH\s*}\s*""")
-        private val lengthFirst = Regex("""\s*\{\s*$LENGTH\s*,\s*$SHA\s*}\s*""")
+        private val hashFirst = Regex("""\s*$SHA\s*,\s*$LENGTH\s*""")
+        private val lengthFirst = Regex("""\s*$LENGTH\s*,\s*$SHA\s*""")
 
         fun hashAtPath(path: String): String? = PATH.matchEntire(path)?.groupValues?.get(1)
 
         fun parse(metadata: String?): BoardPdfReference? {
             if (metadata == null || metadata.length > 512 || !metadata.startsWith(PREFIX)) return null
-            val json = metadata.removePrefix(PREFIX)
-            val forward = hashFirst.matchEntire(json)
+            val json = metadata.removePrefix(PREFIX).trim()
+            if (!json.startsWith('{') || !json.endsWith('}')) return null
+            val fields = json.substring(1, json.lastIndex)
+            val forward = hashFirst.matchEntire(fields)
             if (forward != null) return make(forward.groupValues[1], forward.groupValues[2])
-            val reverse = lengthFirst.matchEntire(json) ?: return null
+            val reverse = lengthFirst.matchEntire(fields) ?: return null
             return make(reverse.groupValues[2], reverse.groupValues[1])
         }
 

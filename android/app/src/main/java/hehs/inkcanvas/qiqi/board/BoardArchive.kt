@@ -51,7 +51,7 @@ internal object BoardArchive {
                     require(name.length in 1..512 && !name.startsWith('/') && '\\' !in name && ':' !in name &&
                         name.split('/').none { it == "." || it == ".." } && names.size < MAX_ENTRIES &&
                         names.add(name)) { "Invalid board archive entry" }
-                    val hash = BoardPdfReference.hashAtPath(name)
+                    val hash = if (name.startsWith("pdf-source/")) BoardPdfReference.hashAtPath(name) else null
                     if (hash != null) {
                         require(entry.size <= pdfRemaining) { "Board PDF attachment too large" }
                         val staged = storage?.stage(zip, pdfRemaining)
