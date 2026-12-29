@@ -12,8 +12,11 @@ import android.view.WindowInsets
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import hehs.inkcanvas.qiqi.board.Box
 import hehs.inkcanvas.qiqi.board.InkTool
 import hehs.inkcanvas.qiqi.board.MAX_PAGES
+import hehs.inkcanvas.qiqi.board.SelectionToolRegion
+import hehs.inkcanvas.qiqi.board.Vec
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 
@@ -39,6 +42,7 @@ internal class CanvasChrome(context: Context) : FrameLayout(context) {
     private var focusDismissed = false
     private var gestures = SafeEdges()
     private var controlsLayout: BoardLayout? = null
+    private var floatingSelection: View? = null
     var shapeAnchor: View? = null
         private set
 
@@ -96,11 +100,14 @@ internal class CanvasChrome(context: Context) : FrameLayout(context) {
         val tool: InkTool, val color: Int, val undo: Boolean, val redo: Boolean,
         val page: Int, val pages: Int, val sideBoard: Boolean, val selection: Boolean, val formula: Boolean,
         val layer: Int, val layers: Int, val zoom: Int, val dirty: Boolean, val repeatShape: Boolean, val polygonSides: Int,
-        val multiSelect: Boolean, val selectionInteraction: Boolean, val widthEditable: Boolean,
+        val multiSelect: Boolean, val selectionInteraction: Boolean, val selectionRegion: SelectionToolRegion?,
+        val hasSelectionStyle: Boolean,
     ) {
         val selectionGlyph get() = if (tool == InkTool.LASSO) "LassoSelect" else "Select"
         val showSelectionBar get() = (selection || multiSelect) && !selectionInteraction
     }
+
+    private val compactSelectionRail get() = layout.compactSelection
 
     fun toggleChrome() {
         collapsed = !collapsed
@@ -124,7 +131,8 @@ internal class CanvasChrome(context: Context) : FrameLayout(context) {
             val state = Display(board.tool, board.inkColor, board.canUndo, board.canRedo, board.pageIndex,
                 board.pageCount, board.isSideBoard, board.hasSelection, board.selectedFormula != null, board.layerIndex, board.layerCount,
                 (board.zoom * 100).roundToInt(), host.hasUnsavedBoard, board.repeatShape, board.polygonSides,
-                board.multiSelect, board.selectionInteraction, board.canAdjustSelectionWidth)
+                board.multiSelect, board.selectionInteraction, board.selectionToolRegion,
+                board.canAdjustSelectionWidth || board.canRecolorSelection)
             if (state != previous) {
                 previous = state
                 rebuild(state)
@@ -178,6 +186,7 @@ internal class CanvasChrome(context: Context) : FrameLayout(context) {
     private fun rebuild(state: Display) {
         fitControlMargins()
         removeAllViews()
+        floatingSelection = null
         shapeAnchor = null
         start = null
         if (state.dirty || state.pages > 1 || state.selection || state.multiSelect || state.undo || state.redo || state.sideBoard)
@@ -202,6 +211,7 @@ internal class CanvasChrome(context: Context) : FrameLayout(context) {
             buildTools(state)
             if (layout.tablet) tabletHeader(state) else phoneHeader(state)
         }
+        if (state.showSelectionBar && !compactSelectionRail) selectionBar(state)
     }
 
     private fun tools(state: Display): List<InkChoice> {
@@ -210,7 +220,7 @@ internal class CanvasChrome(context: Context) : FrameLayout(context) {
             choices += InkChoice(tr(key), glyph, active, enabled, click = click)
         }
         val cap = layout.barCapacity
-        if ((state.selection || state.multiSelect) && layout.compactSelection) {
+        if ((state.selection || state.multiSelect) && compactSelectionRail) {
             item("board.toolbar.selectionOptions", state.selectionGlyph, active = true) { menus.selection() }
             item("controls.selectionPalette.multiSelect", "MultiSelect", active = state.multiSelect, click = menus::toggleMultiSelect)
             if (cap >= 6 && state.formula) item("modules.infinite.objects.editFormula", "Edit") { editFormula() }
@@ -219,8 +229,9 @@ internal class CanvasChrome(context: Context) : FrameLayout(context) {
             item("board.toolbar.more", "Tools") { menus.more() }
             return choices
         }
+        val selectionKey = if (state.selection || state.multiSelect) "board.toolbar.selectionOptions" else "board.toolbar.select"
         if (layout.tablet) {
-            item("board.toolbar.select", state.selectionGlyph, menus.selecting || state.selection) { menus.pickSelection() }
+            item(selectionKey, state.selectionGlyph, menus.selecting || state.selection) { menus.pickSelection() }
             item("modules.infinite.command.pan", "Move", state.tool == InkTool.HAND) { menus.tool(InkTool.HAND) }
         }
         item("board.dock.pen", "Pen", menus.writing) { menus.pickPen() }
@@ -231,7 +242,7 @@ internal class CanvasChrome(context: Context) : FrameLayout(context) {
         }
         item("board.toolbar.eraser", "Eraser", state.tool == InkTool.ERASER) { menus.pickEraser() }
         if (!layout.tablet && cap >= 5) {
-            item("board.toolbar.select", state.selectionGlyph, menus.selecting || state.selection) { menus.pickSelection() }
+            item(selectionKey, state.selectionGlyph, menus.selecting || state.selection) { menus.pickSelection() }
         }
         if (layout.tablet || cap >= 6 || menus.drawingShape) {
             item("board.toolbar.shape", "ShapesWpf", menus.drawingShape) { menus.shapes() }
@@ -360,7 +371,8 @@ internal class CanvasChrome(context: Context) : FrameLayout(context) {
         add(barButton(tr("board.toolbar.eraser"), "Eraser", state.tool == InkTool.ERASER,
             click = menus::pickEraser).apply { setOnLongClickListener { menus.eraser(); true } })
         if (showShape) add(shapeButton(state, caption = false))
-        if (roomy) add(barButton(tr("board.toolbar.select"), state.selectionGlyph, menus.selecting || state.selection,
+        val selectionKey = if (state.selection || state.multiSelect) "board.toolbar.selectionOptions" else "board.toolbar.select"
+        if (roomy) add(barButton(tr(selectionKey), state.selectionGlyph, menus.selecting || state.selection,
             click = menus::pickSelection).apply { setOnLongClickListener { menus.selection(); true } })
         separator()
         val marker = state.tool == InkTool.HIGHLIGHTER
@@ -389,7 +401,6 @@ internal class CanvasChrome(context: Context) : FrameLayout(context) {
             setOnLongClickListener { toggleChrome(); true }
         })
         place(header, Gravity.TOP or Gravity.START)
-        if (state.showSelectionBar) selectionBar(state, atTop = true)
     }
 
     private fun phoneHeader(state: Display) {
@@ -424,16 +435,6 @@ internal class CanvasChrome(context: Context) : FrameLayout(context) {
             header.addView(compactButton("mobile.share", "Share", click = menus::share))
         }
         place(header, Gravity.TOP or Gravity.START)
-        if (state.showSelectionBar && !layout.compactSelection) {
-            val selection = ui.commandBar()
-            selection.addView(barButton(tr("board.toolbar.selectionOptions"), state.selectionGlyph, selected = true, click = menus::selection))
-            selection.addView(multiSelectButton(state))
-            if (state.formula) selection.addView(compactButton("modules.infinite.objects.editFormula", "Edit", click = ::editFormula))
-            if (state.selection)
-                selection.addView(compactButton("controls.selectionToolbar.clone", "Copy") { board.duplicateSelection() })
-            selection.addView(compactButton("controls.selectionToolbar.deselect", "Cancel") { board.deselect() })
-            place(selection, Gravity.TOP or Gravity.START, vertical = layout.margin + 66)
-        }
     }
 
     private fun tabletHeader(state: Display) {
@@ -481,30 +482,90 @@ internal class CanvasChrome(context: Context) : FrameLayout(context) {
         view.addView(compactButton("board.toolbar.collapse", "FoldWpf", click = ::toggleChrome))
         place(view, Gravity.TOP or Gravity.END)
 
-        if (state.showSelectionBar) selectionBar(state)
     }
 
-    private fun multiSelectButton(state: Display) = barButton(tr("controls.selectionPalette.multiSelect"), "MultiSelect",
-        selected = state.multiSelect, click = menus::toggleMultiSelect).apply {
-        tooltipText = tr("controls.selectionPalette.multiSelectHint")
-    }
-
-    private fun selectionBar(state: Display, atTop: Boolean = false) {
-        val selection = ui.commandBar()
-        selection.addView(compactButton("board.toolbar.selectionOptions", state.selectionGlyph, click = menus::selection))
-        selection.addView(multiSelectButton(state))
-        if (state.formula) selection.addView(compactButton("modules.infinite.objects.editFormula", "Edit", click = ::editFormula))
-        if (state.selection)
-            selection.addView(compactButton("controls.selectionToolbar.clone", "Copy") { board.duplicateSelection() })
-        if (state.formula) {
-            selection.addView(compactButton("controls.selectionToolbar.enlarge", "ZoomIn") { board.scaleSelection(1.25f) })
-            selection.addView(compactButton("controls.selectionToolbar.shrink", "ZoomOut") { board.scaleSelection(.8f) })
-        } else if (state.widthEditable) {
-            selection.addView(compactButton("controls.selectionToolbar.thicker", "Add") { board.adjustSelectionWidth(1.25f) })
-            selection.addView(compactButton("controls.selectionToolbar.thinner", "ChromeMinimize") { board.adjustSelectionWidth(.8f) })
+    private fun selectionBar(state: Display) {
+        val reset = InkChoice(tr("controls.selectionToolbar.deselect"), "Cancel", click = board::deselect)
+        val multi = InkChoice(tr("controls.selectionPalette.multiSelect"), "MultiSelect", selected = state.multiSelect,
+            click = menus::toggleMultiSelect)
+        val primary = buildList {
+            if (state.selection) {
+                add(SelectionToolbarSection.CLONE)
+                if (state.hasSelectionStyle) add(SelectionToolbarSection.STYLE)
+                add(SelectionToolbarSection.TRANSFORM)
+                add(SelectionToolbarSection.LAYERS)
+            }
         }
-        if (state.selection) selection.addView(compactButton("dialogs.common.delete", "Delete") { board.deleteSelection() })
-        place(selection, (if (atTop) Gravity.TOP else Gravity.BOTTOM) or Gravity.CENTER_HORIZONTAL,
-            vertical = layout.margin + if (atTop) 64 else 76)
+        val capacity = ((layout.width - (layout.margin + MobileSizing.RAIL_PADDING) * 2) / MobileSizing.TOOL).coerceAtLeast(3)
+        val showDelete = state.selection && primary.size + 4 <= capacity
+        val direct = primary.take(capacity - if (showDelete) 4 else 3)
+        val visible = mutableListOf(multi)
+        visible += direct.map { menus.selectionToolbarAction(it) }
+        if (state.selection) {
+            val overflow = primary.drop(direct.size) + if (showDelete) emptyList() else listOf(SelectionToolbarSection.DELETE)
+            visible += InkChoice(tr("controls.selectionToolbar.more"), "Tools") { menus.selectionToolbarMore(overflow) }
+            if (showDelete) visible += menus.selectionToolbarAction(SelectionToolbarSection.DELETE)
+            visible += reset
+        } else {
+            visible += InkChoice(tr("board.toolbar.selectionOptions"), state.selectionGlyph, click = menus::selection)
+            if (visible.size < capacity) visible += reset
+        }
+
+        val captions = captionsAvailable && showToolLabels
+        val available = layout.width - 2 * (layout.margin + MobileSizing.RAIL_PADDING)
+        val cell = if (captions) (available / visible.size).coerceIn(MobileSizing.TOOL, 84) else MobileSizing.TOOL
+        val bar = ui.commandBar()
+        for (item in visible) {
+            val button = ui.action(item.title, item.glyph, stacked = captions, caption = captions, selected = item.selected,
+                color = item.color, action = item.click)
+            if (captions) (button.getChildAt(button.childCount - 1) as? TextView)?.maxLines = 2
+            if (item.glyph == "MultiSelect") button.tooltipText = tr("controls.selectionPalette.multiSelectHint")
+            bar.addView(button, dp(cell), dp(if (captions) 60 else MobileSizing.TOOL))
+        }
+        floatingSelection = bar
+        // The placement solver reports physical window coordinates for either layout direction.
+        place(bar, Gravity.TOP or Gravity.LEFT, horizontal = 0, vertical = 0)
+    }
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        super.onLayout(changed, l, t, r, b)
+        positionSelectionBar()
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        board.onSelectionVisualChanged = { postOnAnimation(::positionSelectionBar) }
+    }
+
+    override fun onDetachedFromWindow() {
+        board.onSelectionVisualChanged = null
+        super.onDetachedFromWindow()
+    }
+
+    private fun positionSelectionBar() {
+        val bar = floatingSelection ?: return
+        if (board.selectionInteraction) {
+            bar.visibility = INVISIBLE
+            return
+        }
+        val margin = dp(layout.margin)
+        val work = Box((paddingLeft + margin).toFloat(), (paddingTop + margin).toFloat(),
+            (width - paddingRight - margin).toFloat(), (height - paddingBottom - margin).toFloat())
+        val obstacles = ((0 until childCount).map(::getChildAt) + host.navigator).filter {
+            it !== bar && it.visibility == VISIBLE && it.width > 0 && it.height > 0
+        }.map { Box(it.x, it.y, it.x + it.width, it.y + it.height) }
+        val region = board.selectionToolRegion
+        if (region != null && !work.intersects(region.bounds)) {
+            bar.visibility = INVISIBLE
+            return
+        }
+        val anchor = region?.bounds ?: Box.at(Vec(work.center.x, work.top + dp(MobileSizing.TOOL)))
+        val position = placeSelectionToolbar(work, anchor, region?.handles.orEmpty(), obstacles,
+            Vec(bar.width.toFloat(), bar.height.toFloat()), dp(10).toFloat(), dp(15).toFloat())
+        bar.visibility = if (position != null) VISIBLE else INVISIBLE
+        if (position != null) {
+            bar.translationX = position.left - bar.left
+            bar.translationY = position.top - bar.top
+        }
     }
 }

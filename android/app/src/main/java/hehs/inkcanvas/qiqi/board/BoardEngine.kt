@@ -480,9 +480,18 @@ internal class BoardEngine {
 
     fun setWidth(factor: Float) {
         if (factor <= 0f || factor == 1f || !factor.isFinite()) return
-        updateSelected { item ->
+        changeSelectedWidth { it.style.width * factor }
+    }
+
+    fun restoreSelectionWidth(pen: Float, wash: Float) {
+        if (!pen.isFinite() || !wash.isFinite()) return
+        changeSelectedWidth { if (it.style.effectiveTaper == InkTaper.INK_WASH) wash else pen }
+    }
+
+    private fun changeSelectedWidth(widthFor: (Stroke) -> Float) {
+        updateSelected(retain = true) { item ->
             if (item !is Stroke || !item.source?.contours.isNullOrEmpty()) return@updateSelected item
-            val width = (item.style.width * factor).coerceIn(.1f, 120f)
+            val width = widthFor(item).coerceIn(.1f, 120f)
             if (width == item.style.width) return@updateSelected item
             val scale = width / item.style.width
             item.copy(style = item.style.copy(width = width), samples = item.samples.map { it.copy(width = it.width * scale) })

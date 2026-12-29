@@ -21,6 +21,7 @@ internal fun MotionEvent.pen(i: Int = actionIndex) =
     getToolType(i) == MotionEvent.TOOL_TYPE_STYLUS || getToolType(i) == MotionEvent.TOOL_TYPE_ERASER
 
 internal enum class StylusPressure { DISABLED, AXIS, UNKNOWN_DEVICE }
+internal data class SelectionToolRegion(val bounds: Box, val handles: List<Vec>)
 
 internal fun MotionEvent.stylusPressure(enabled: Boolean): StylusPressure {
     if (!enabled) return StylusPressure.DISABLED
@@ -160,6 +161,15 @@ internal class BoardInput(
     private val dp get() = board.density
     private val screen get() = board.worldToScreen
     private val selectionArea get() = editor.selectionFrame?.let { FrameOutline(it.bounds, it.transform.then(screen), dp) }
+    val selectionToolRegion: SelectionToolRegion?
+        get() {
+            if (selectionInteraction) return null
+            val frame = visibleSelection?.takeIf { it.ids == editor.selection && it.transform == screen }?.outline
+                ?: selectionArea ?: return null
+            val bounds = frame.corners.map(Box::at).reduce(Box::union)
+            val handles = if (board.multiSelect) emptyList() else Handle.entries.filter(frame::visible).map(frame::position) + frame.rotation
+            return SelectionToolRegion(bounds, handles)
+        }
 
     fun cancel() {
         shapeHold.clear(forgetInk = true)
@@ -694,6 +704,7 @@ internal class BoardInput(
     }
 
     private fun drawSelection(canvas: Canvas, preview: SmartScriptPreview.Frame?) {
+        val wasMorphed = visibleSelection != null
         visibleSelection = null
         if (mode == Mode.LASSO || mode == Mode.BOX || mode == Mode.ERASE_LASSO) {
             val values = if (mode == Mode.BOX) Box.between(from, last).corners() else lasso
@@ -720,6 +731,7 @@ internal class BoardInput(
         val selected = morph?.let { ObjectFrame(it, Affine.IDENTITY) } ?: editor.selectionFrame ?: return
         val outline = FrameOutline(selected.bounds, selected.transform.then(delta).then(screen), dp)
         if (morph != null) visibleSelection = VisibleSelection(editor.selection, screen, outline)
+        if (wasMorphed || morph != null) board.onSelectionVisualChanged?.invoke()
         val handle = outline.rotation
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = 1.5f * dp

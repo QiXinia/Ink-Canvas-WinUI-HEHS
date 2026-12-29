@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import hehs.inkcanvas.qiqi.board.Affine
 import hehs.inkcanvas.qiqi.board.BoardSelectionImage
+import hehs.inkcanvas.qiqi.board.InkTool
 import hehs.inkcanvas.qiqi.board.SelectionLayerOrder
 import hehs.inkcanvas.qiqi.features.target
 import java.io.File
@@ -13,13 +14,27 @@ import java.time.format.DateTimeFormatter
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 
-internal fun BoardMenus.selectionTransform(widthEditable: Boolean) {
+internal enum class SelectionToolbarSection { CLONE, STYLE, TRANSFORM, LAYERS, DELETE }
+
+internal fun BoardMenus.selectionToolbarAction(section: SelectionToolbarSection, back: (() -> Unit)? = null) = when (section) {
+    SelectionToolbarSection.CLONE -> InkChoice(tr("controls.selectionToolbar.clone"), "Copy", click = board::duplicateSelection)
+    SelectionToolbarSection.STYLE -> InkChoice(tr("controls.selectionToolbar.style"), "Color") { selectionStyle(back) }
+    SelectionToolbarSection.TRANSFORM -> InkChoice(tr("controls.selectionToolbar.transform"), "Rotate") {
+        selectionTransform(widthEditable = false, back = back)
+    }
+    SelectionToolbarSection.LAYERS -> InkChoice(tr("controls.selectionToolbar.layers"), "MapLayers",
+        enabled = board.editor.selectionLayerOrders().isNotEmpty()) { selectionArrange(back) }
+    SelectionToolbarSection.DELETE -> InkChoice(tr("dialogs.common.delete"), "Delete", color = ui.danger,
+        click = board::deleteSelection)
+}
+
+internal fun BoardMenus.selectionTransform(widthEditable: Boolean, back: (() -> Unit)? = { selection() }) {
     fun apply(change: Affine) {
         val center = board.editor.selectionBounds?.center ?: return
         board.editor.transformSelection(Affine.about(center, change), scaleWidth = false)
     }
     host.sheet(tr("controls.selectionToolbar.transform")) {
-        parent(::selection)
+        if (back != null) parent(back)
         choices(
             InkChoice(tr("controls.selectionToolbar.enlarge"), "ZoomIn") { apply(Affine.scale(1.25f)) },
             InkChoice(tr("controls.selectionToolbar.shrink"), "ZoomOut") { apply(Affine.scale(.8f)) },
@@ -55,9 +70,9 @@ internal fun BoardMenus.selectionTransform(widthEditable: Boolean) {
     }
 }
 
-private fun BoardMenus.selectionArrange(back: () -> Unit) {
+internal fun BoardMenus.selectionArrange(back: (() -> Unit)? = null) {
     host.sheet(tr("controls.selectionToolbar.layers")) {
-        parent(back)
+        if (back != null) parent(back)
         val available = board.editor.selectionLayerOrders()
         fun action(key: String, icon: String, order: SelectionLayerOrder) =
             InkChoice(tr("controls.selectionToolbar.$key"), icon, enabled = order in available) {
@@ -65,10 +80,10 @@ private fun BoardMenus.selectionArrange(back: () -> Unit) {
                 selectionArrange(back)
             }
         choices(
-            action("bringToFront", "LayerToFront", SelectionLayerOrder.TO_FRONT),
-            action("moveForward", "ChevronUp", SelectionLayerOrder.FORWARD),
-            action("moveBackward", "ChevronDown", SelectionLayerOrder.BACKWARD),
-            action("sendToBack", "LayerToBack", SelectionLayerOrder.TO_BACK),
+            action("bringToFront", "PositionToFront", SelectionLayerOrder.TO_FRONT),
+            action("moveForward", "PositionForward", SelectionLayerOrder.FORWARD),
+            action("moveBackward", "PositionBackward", SelectionLayerOrder.BACKWARD),
+            action("sendToBack", "PositionToBack", SelectionLayerOrder.TO_BACK),
         )
     }
 }
@@ -77,6 +92,54 @@ private fun BoardMenus.selectionColor(colors: IntArray, back: () -> Unit) {
     host.sheet(tr("controls.colorPalette.editColors")) {
         parent(back)
         swatches(colors, Color.TRANSPARENT) { color -> board.recolorSelection(color) }
+    }
+}
+
+internal fun BoardMenus.selectionStyle(back: (() -> Unit)? = null) {
+    fun reopen() = selectionStyle(back)
+    host.sheet(tr("controls.selectionToolbar.style")) {
+        if (back != null) parent(back)
+        if (board.canRecolorSelection) {
+            command(InkChoice(tr("controls.colorPalette.editColors"), "Color") {
+                selectionColor(palette + customColors(), ::reopen)
+            }, opensMenu = true)
+        }
+        if (board.canAdjustSelectionWidth) choices(
+            InkChoice(tr("controls.selectionToolbar.thicker"), "Add") { board.adjustSelectionWidth(1.25f) },
+            InkChoice(tr("controls.selectionToolbar.thinner"), "ChromeMinimize") { board.adjustSelectionWidth(.8f) },
+            InkChoice(tr("controls.selectionToolbar.resetThickness"), "Restart", click = ::restoreSelectionWidth),
+        )
+    }
+}
+
+internal fun BoardMenus.selectionToolbarMore(overflow: List<SelectionToolbarSection>) {
+    fun reopen() = selectionToolbarMore(overflow)
+    host.sheet(tr("controls.selectionToolbar.more")) {
+        for (section in overflow) {
+            val item = selectionToolbarAction(section, back = ::reopen)
+            when (section) {
+                SelectionToolbarSection.CLONE, SelectionToolbarSection.DELETE -> command(item.copy(click = {
+                    dismiss()
+                    item.click()
+                }))
+                else -> command(item, opensMenu = true)
+            }
+        }
+        if (board.hasHandwritingSelection) {
+            command(InkChoice(tr("controls.selectionToolbar.smartScript"), "Assistant") {
+                smartScript(selected = true, back = ::reopen)
+            }, opensMenu = true)
+        }
+        command(InkChoice(tr("controls.selectionToolbar.saveAsImage"), "SaveCopy") {
+            dismiss()
+            selectionImage()
+        })
+        val selectionGlyph = if (board.tool == InkTool.LASSO) "LassoSelect" else "Select"
+        command(InkChoice(tr("board.toolbar.selectionOptions"), selectionGlyph, click = ::selection), opensMenu = true)
+        command(InkChoice(tr("controls.selectionToolbar.deselect"), "Cancel") {
+            dismiss()
+            board.deselect()
+        })
     }
 }
 

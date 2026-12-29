@@ -196,6 +196,9 @@ internal class BoardMenus(internal val host: MainActivity) {
         if (!selecting) tool(lastSelect)
         board.multiSelect = !board.multiSelect
     }
+    fun restoreSelectionWidth() {
+        board.editor.restoreSelectionWidth(styles[lastPen]?.width ?: pen.width, inkWash.width)
+    }
     fun shapeTitle(shape: InkTool): String = if (shape == InkTool.POLYGON)
         "${tr("controls.shapeMenu.polygons")} · ${tr("controls.shapeMenu.verticesFormat", board.polygonSides)}"
     else tr("controls.shape.${requireNotNull(shape.shapeLabel)}")

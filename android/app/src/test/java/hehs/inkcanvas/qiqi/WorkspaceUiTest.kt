@@ -136,12 +136,12 @@ class WorkspaceUiTest {
                 settle()
                 chrome.assertTarget(host.str("board.toolbar.selectionOptions"), host)
                 chrome.assertTarget(host.str("controls.selectionToolbar.deselect"), host)
-                val bars = List(chrome.childCount) { chrome.getChildAt(it) }
+                val bars = List(chrome.childCount) { chrome.getChildAt(it) }.filter(View::isShown)
+                fun bounds(view: View) = Rect(view.x.toInt(), view.y.toInt(),
+                    (view.x + view.width).toInt(), (view.y + view.height).toInt())
                 for ((index, bar) in bars.withIndex()) {
-                    val rect = Rect(bar.left, bar.top, bar.right, bar.bottom)
                     for (other in bars.drop(index + 1))
-                        assertFalse("Bars overlap on $width x $height", Rect.intersects(rect,
-                            Rect(other.left, other.top, other.right, other.bottom)))
+                        assertFalse("Bars overlap on $width x $height", Rect.intersects(bounds(bar), bounds(other)))
                 }
                 if (width == 240 || width == 320) screenshot(chrome.parent as View, "compact-selection-$width")
                 chrome.tap(host.str("controls.selectionToolbar.deselect"))
@@ -2748,7 +2748,9 @@ class WorkspaceUiTest {
             }
             for ((name, code) in mapOf("Pen" to 0xF3DD, "Select" to 0xF6A1, "SelectWpf" to 0xF6A1,
                 "SelectAll" to 0xF6A1, "LRSwitch" to 0xF18E, "Tools" to 0xF467, "Formula" to 0xE7F1,
-                "Emoji" to 0xF3E0, "EmojiDrag" to 0xF3C1)) {
+                "Emoji" to 0xF3E0, "EmojiDrag" to 0xF3C1, "PositionToFront" to 0xE9C1,
+                "PositionForward" to 0xE9BD, "PositionBackward" to 0xE9BB, "PositionToBack" to 0xE9BF,
+                "Color" to 0xF2F6, "Rotate" to 0xF13E, "MapLayers" to 0xF7BE)) {
                 val glyph = ui.icon(name, 21f, ui.text) as TextView
                 assertEquals("Wrong $name for filled=$filled", String(Character.toChars(code)), glyph.text.toString())
                 assertTrue(name, glyph.paint.hasGlyph(glyph.text.toString()))

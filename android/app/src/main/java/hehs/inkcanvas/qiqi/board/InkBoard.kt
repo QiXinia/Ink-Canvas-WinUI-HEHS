@@ -52,6 +52,8 @@ class InkBoard @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
     internal fun cancelSelectionGesture(): Boolean = input.cancelSelectionGesture()
     internal fun cancelGestureForBack(): Boolean = input.cancelGestureForBack()
     internal val selectionInteraction get() = input.selectionInteraction
+    internal val selectionToolRegion get() = input.selectionToolRegion
+    internal var onSelectionVisualChanged: (() -> Unit)? = null
     internal fun selectionInteractionChanged() { onChanged?.invoke() }
     internal val smartPreview = SmartScriptPreview(::postInvalidateOnAnimation)
     private var handwriting: BoardSmartScript? = null
@@ -154,6 +156,9 @@ class InkBoard @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
     val hasSelection get() = editor.selection.isNotEmpty()
     internal val canAdjustSelectionWidth get() = hasSelection && editor.page.elements.any {
         it is Stroke && it.id in editor.selection && it.source?.contours.isNullOrEmpty()
+    }
+    internal val canRecolorSelection get() = hasSelection && editor.page.elements.any {
+        it.id in editor.selection && (it is Stroke || it is BoardObject && (it.kind == ObjectKind.TEXT || it.kind == ObjectKind.FORMULA))
     }
     internal val hasHandwritingSelection get() = editor.selection.isNotEmpty() && editor.page.elements.any {
         it is Stroke && it.id in editor.selection && !it.shape && it.source == null && !it.style.highlighter

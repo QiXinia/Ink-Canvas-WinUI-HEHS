@@ -146,6 +146,31 @@ class BoardSelectionActionsTest {
         assertOrder(first, second, base, picture, upper)
     }
 
+    @Test fun restoringThicknessUsesTheCurrentPenAndWashWidthsInOneEdit() {
+        val editor = BoardEngine()
+        val pen = stroke("pen", 40f, 55f)
+        val wash = stroke("wash", 82f, 112f).let { it.copy(style = it.style.copy(taper = InkTaper.INK_WASH)) }
+        val original = listOf(pen, wash)
+        editor.load(BoardFile(Deck(listOf(BoardPage(original)))))
+        editor.selectAll()
+        editor.restoreSelectionWidth(3f, 24f)
+        val updated = editor.page.elements.filterIsInstance<Stroke>()
+        assertEquals(listOf(3f, 24f), updated.map { it.style.width })
+        for ((before, after) in original.zip(updated)) {
+            for ((a, b) in before.samples.zip(after.samples)) {
+                assertEquals(a.width * after.style.width / before.style.width, b.width, .001f)
+                assertEquals(a.copy(width = b.width), b)
+            }
+        }
+        editor.undo()
+        assertEquals(original, editor.page.elements)
+        assertEquals(setOf(pen.id, wash.id), editor.selection)
+        assertFalse(editor.canUndo)
+        editor.redo()
+        assertEquals(updated, editor.page.elements)
+        assertEquals(setOf(pen.id, wash.id), editor.selection)
+    }
+
     private fun stroke(id: String, x: Float, y: Float) = Stroke(
         listOf(Sample(Vec(x, y), pressure = .28f, width = 5f, time = 0, hasPressure = true),
             Sample(Vec(x + 25f, y + 8f), pressure = .66f, width = 8f, time = 24, hasPressure = true)),
