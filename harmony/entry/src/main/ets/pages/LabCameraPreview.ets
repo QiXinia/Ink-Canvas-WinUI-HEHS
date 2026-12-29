@@ -4,7 +4,7 @@ import { image } from '@kit.ImageKit';
 import { display } from '@kit.ArkUI';
 import { colorSpaceManager } from '@kit.ArkGraphics2D';
 import { t } from '@inkcanvas/core';
-import { panelBackground } from '@inkcanvas/controls';
+import { panelBackground, themeTokens } from '@inkcanvas/controls';
 import { LivePaperCamera } from './LivePaperCamera';
 import { fitCameraView } from './PaperCameraGeometry';
 import type { CameraSize } from './PaperCameraGeometry';
@@ -301,18 +301,31 @@ export struct LabCameraPreview {
   build() {
     if (!this.authorized) {
       Stack({ alignContent: Alignment.Center }) {
-        Column({ space: 10 }) {
-          Text(t(this.spectroscopy ? 'app.presentation.labSpectrumTitle' : 'app.presentation.labCameraTitle'))
-            .fontSize(18).fontWeight(FontWeight.Medium).width('100%')
-            .fontColor(this.dark ? Color.White : '#172A40')
-          Text(t(this.spectroscopy ? 'app.presentation.labSpectrumHint' : 'app.presentation.labCameraHint')).fontSize(14).width('100%')
-            .fontColor(this.dark ? '#C4CCD9' : '#3F556F')
-          Row({ space: 8 }) {
-            Button(t('dialogs.common.cancel')).layoutWeight(1).height(44).onClick(() => this.finish(''))
-            Button(t('app.presentation.labCameraStart')).layoutWeight(1).height(44).enabled(!this.requesting)
-              .onClick(() => { void this.requestPermission(); })
-          }.width('100%')
-        }.width('90%').constraintSize({ maxWidth: 420 }).padding(14).borderRadius(14)
+        Scroll() {
+          Column({ space: 10 }) {
+            Text(t(this.spectroscopy ? 'app.presentation.labSpectrumTitle' : 'app.presentation.labCameraTitle'))
+              .fontSize(18).fontWeight(FontWeight.Medium).width('100%').fontColor(themeTokens(this.dark).textPrimary)
+            Text(t(this.spectroscopy ? 'app.presentation.labSpectrumHint' : 'app.presentation.labCameraHint'))
+              .fontSize(14).width('100%').fontColor(themeTokens(this.dark).textSecondary)
+            Row({ space: 8 }) {
+              Button({ type: ButtonType.Normal }) {
+                Text(t('dialogs.common.cancel')).fontSize(14).textAlign(TextAlign.Center)
+                  .fontColor(themeTokens(this.dark).textPrimary)
+              }.layoutWeight(1).constraintSize({ minHeight: 44 }).padding({ top: 8, bottom: 8, left: 8, right: 8 })
+                .borderRadius(8).backgroundColor(themeTokens(this.dark).surfaceAlt)
+                .border({ width: 1, color: themeTokens(this.dark).stroke })
+                .accessibilityText(t('dialogs.common.cancel')).onClick(() => this.finish(''))
+              Button({ type: ButtonType.Normal }) {
+                Text(t('app.presentation.labCameraStart')).fontSize(14).fontWeight(FontWeight.Medium)
+                  .textAlign(TextAlign.Center).fontColor(this.dark ? Color.Black : Color.White)
+              }.layoutWeight(1).constraintSize({ minHeight: 44 }).padding({ top: 8, bottom: 8, left: 8, right: 8 })
+                .borderRadius(8).backgroundColor(themeTokens(this.dark).accent)
+                .accessibilityText(t('app.presentation.labCameraStart')).enabled(!this.requesting)
+                .onClick(() => { void this.requestPermission(); })
+            }.width('100%')
+          }.width('100%').padding(14)
+        }.width('90%').constraintSize({ maxWidth: 420, maxHeight: Math.max(64, this.viewHeight - 16) })
+          .scrollBar(BarState.Auto).borderRadius(14)
           .backgroundColor(panelBackground(this.dark, false))
       }.width('100%').height('100%').backgroundColor('#70091420').onClick(() => {})
     } else {
