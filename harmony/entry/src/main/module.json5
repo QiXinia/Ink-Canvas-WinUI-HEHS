@@ -42,6 +42,11 @@
         "usedScene": { "abilities": ["EntryAbility"], "when": "inuse" }
       },
       {
+        "name": "ohos.permission.ACCESS_BLUETOOTH",
+        "reason": "$string:lab_bluetooth_reason",
+        "usedScene": { "abilities": ["EntryAbility"], "when": "inuse" }
+      },
+      {
         "name": "ohos.permission.CAMERA",
         "reason": "$string:paper_camera_reason",
         "usedScene": {

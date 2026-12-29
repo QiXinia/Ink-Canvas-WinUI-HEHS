@@ -19,6 +19,10 @@ import type { LabCameraExposure, LabCameraStats } from './LabCameraSample';
 import { LAB_SPECTRUM_RATE_LIMIT, labSpectrumEvent } from './LabSpectrumSample';
 import type { LabSpectrumSample } from './LabSpectrumSample';
 import { LAB_PRESENTATION_APPROVAL_MS, LAB_PRESENTATION_IDLE_MS, LabPresentationGrant } from './LabPresentationGrant';
+import { labBluetoothAvailable } from './LabBluetoothNative';
+import { LabBluetoothPreview } from './LabBluetoothPreview';
+import { LabBluetoothMetric, labBluetoothMetric, labBluetoothSamples } from './LabBluetoothSample';
+import { LabBluetoothSession } from './LabBluetoothSession';
 
 const LAB_HOST = 'inkcanvas-lab.invalid';
 const LAB_ORIGIN = 'https://' + LAB_HOST + '/';
@@ -106,6 +110,14 @@ export struct PhysicsLabPanel {
   @State private failed: boolean = false;
   @State private cameraOpen: boolean = false;
   @State private cameraViewGeneration: number = 0;
+  @State private bluetoothOpen: boolean = false;
+  @State private bluetoothViewGeneration: number = 0;
+  private bluetoothMetric: LabBluetoothMetric = LabBluetoothMetric.Temperature;
+  private bluetoothSession: LabBluetoothSession = new LabBluetoothSession({
+    now: (): number => systemDateTime.getUptime(systemDateTime.TimeType.STARTUP, true) / 1e6,
+    after: (callback: () => void, milliseconds: number): number => setTimeout(callback, milliseconds),
+    cancel: (timer: number): void => clearTimeout(timer)
+  });
   private cameraSource: string = 'camera';
   private cameraRate: number = LAB_CAMERA_RATE_LIMIT;
   private cameraStarted: number = -1;
@@ -154,7 +166,10 @@ export struct PhysicsLabPanel {
   }
 
   private visibilityChanged(): void {
-    if (!this.inBackground) return;
+    if (!this.inBackground) {
+      if (this.ready) this.configure(false);
+      return;
+    }
     this.stopSharing(true);
     this.stopRun();
     this.send(JSON.stringify({ type: 'pause' }));
@@ -183,6 +198,10 @@ export struct PhysicsLabPanel {
   }
 
   private back(): void {
+    if (this.bluetoothOpen) {
+      this.endBluetooth('');
+      return;
+    }
     if (this.cameraOpen) {
       this.endCamera('');
       return;
@@ -228,6 +247,7 @@ export struct PhysicsLabPanel {
     this.sources = this.motion.available();
     if (this.audio.microphoneAvailable()) this.sources.push('audio');
     if (this.location.available()) this.sources.push('location');
+    if (labBluetoothAvailable()) this.sources.push('bluetooth');
     if (this.cameraAllowed) {
       const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
       if (labCameraAvailable(context)) this.sources.push('camera');
@@ -264,7 +284,7 @@ export struct PhysicsLabPanel {
     if (!this.ready || this.inBackground) return;
     try {
       switch (event.type) {
-        case 'start': await this.startRun(event.run ?? 0, event.sources ?? [], event.rate ?? 0); break;
+        case 'start': await this.startRun(event.run ?? 0, event.sources ?? [], event.rate ?? 0, labBluetoothMetric(event.bleMetric)); break;
         case 'stop': if (event.run === this.run) this.stopRun(); break;
         case 'tone': await this.playTone(event); break;
         case 'insert': await this.insert(event); break;
@@ -281,22 +301,31 @@ export struct PhysicsLabPanel {
     }
   }
 
-  private async startRun(run: number, sources: string[], rate: number): Promise<void> {
+  private async startRun(run: number, sources: string[], rate: number, metric: LabBluetoothMetric | null): Promise<void> {
     this.stopRun();
     const mic = sources.includes('audio');
     const gps = sources.includes('location');
     const spectroscopy = sources.includes('spectroscopy');
     const optical = spectroscopy || sources.includes('camera');
+    const bluetooth = sources.includes('bluetooth');
     if (!run || rate < (mic ? 8000 : 1) || rate > (mic ? 48000 : 200) ||
       (spectroscopy && rate > LAB_SPECTRUM_RATE_LIMIT) ||
       (optical && (!this.cameraAllowed || sources.length !== 1)) ||
+      (bluetooth && (sources.length !== 1 || rate !== 1 || metric === null || !labBluetoothAvailable())) ||
       sources.some((source: string) => !this.sources.includes(source))) {
       this.error(t('app.presentation.labSourceUnavailable'), run);
+      if (bluetooth) this.send(JSON.stringify({ type: 'stopped', source: 'bluetooth', run }));
       return;
     }
     if (this.shareGrant !== null) this.stopSharing(true);
     this.run = run;
     this.captureSources = sources.slice();
+    if (bluetooth && metric !== null) {
+      this.bluetoothMetric = metric;
+      this.bluetoothViewGeneration = this.generation;
+      this.bluetoothOpen = true;
+      return;
+    }
     if (optical) {
       this.cameraSource = spectroscopy ? 'spectroscopy' : 'camera';
       this.cameraRate = Math.min(rate, spectroscopy ? LAB_SPECTRUM_RATE_LIMIT : LAB_CAMERA_RATE_LIMIT);
@@ -345,6 +374,7 @@ export struct PhysicsLabPanel {
   private stopRun(): void {
     const cameraRun = this.cameraOpen ? this.run : 0;
     const cameraSource = this.cameraSource;
+    const bluetoothRun = this.bluetoothOpen ? this.run : 0;
     this.generation++;
     this.toneVersion++;
     this.toneOnly = false;
@@ -354,11 +384,29 @@ export struct PhysicsLabPanel {
     this.cameraSource = 'camera';
     this.cameraStarted = -1;
     this.cameraLast = -1;
+    if (bluetoothRun !== 0) this.bluetoothSession.stop();
+    this.bluetoothOpen = false;
     this.motion.stop();
     this.location.stop();
     void this.audio.stopCapture();
     void this.audio.stopTone();
     if (cameraRun !== 0) this.send(JSON.stringify({ type: 'stopped', source: cameraSource, run: cameraRun }));
+    if (bluetoothRun !== 0) {
+      if (this.shareGrant?.sources.includes('bluetooth')) this.stopSharing(true);
+      this.send(JSON.stringify({ type: 'stopped', source: 'bluetooth', run: bluetoothRun }));
+    }
+  }
+
+  private endBluetooth(message: string): void {
+    if (!this.bluetoothOpen) return;
+    if (message) this.error(message, this.run);
+    this.stopRun();
+    if (message && this.ready && !this.inBackground && !labBluetoothAvailable()) this.configure(false);
+  }
+
+  private sendBluetoothSample(generation: number, seconds: number, value: number): void {
+    if (this.generation !== generation || !this.visible || this.inBackground || !this.bluetoothOpen || !this.run) return;
+    this.send(JSON.stringify(labBluetoothSamples(this.run, this.bluetoothMetric, seconds, value)));
   }
 
   private endCamera(message: string): void {
@@ -396,7 +444,7 @@ export struct PhysicsLabPanel {
   private async playTone(event: LabRequest): Promise<void> {
     const run = event.run ?? 0;
     if (!this.audio.toneAvailable()) return;
-    if (this.cameraOpen || (this.run !== 0 && run !== this.run && !this.toneOnly)) {
+    if (this.bluetoothOpen || this.cameraOpen || (this.run !== 0 && run !== this.run && !this.toneOnly)) {
       this.error(t('app.presentation.labSourceUnavailable'), run);
       return;
     }
@@ -583,6 +631,12 @@ export struct PhysicsLabPanel {
             if (this.generation === generation) this.sendSpectrum(sample, exposure, time);
           },
           onStop: (message: string): void => { if (this.generation === generation) this.endCamera(message); } })
+      }, (generation: number) => String(generation))
+      ForEach(this.bluetoothOpen ? [this.bluetoothViewGeneration] : [], (generation: number) => {
+        LabBluetoothPreview({ dark: this.dark, viewHeight: this.viewHeight, metric: this.bluetoothMetric,
+          inBackground: this.inBackground, session: this.bluetoothSession,
+          onSample: (seconds: number, value: number): void => this.sendBluetoothSample(generation, seconds, value),
+          onStop: (message: string): void => { if (this.generation === generation) this.endBluetooth(message); } })
       }, (generation: number) => String(generation))
     }.width('100%').height('100%')
   }

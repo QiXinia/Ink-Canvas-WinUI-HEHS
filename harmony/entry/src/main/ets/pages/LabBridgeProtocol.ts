@@ -1,4 +1,5 @@
 import { LAB_SPECTRUM_RATE_LIMIT } from './LabSpectrumSample';
+import { labBluetoothMetric } from './LabBluetoothSample';
 
 export interface LabChannel {
   name: string;
@@ -22,6 +23,7 @@ export interface LabRequest {
   run?: number;
   sources?: string[];
   rate?: number;
+  bleMetric?: string;
   frame?: LabFrame;
   dataset?: LabFrame;
   png?: string;
@@ -54,6 +56,7 @@ export interface LabChartData {
 const REQUESTS: string[] = ['ready', 'start', 'stop', 'tone', 'insert', 'export', 'import', 'share', 'frame', 'close', 'external'];
 const FRAME_FIELDS: string[] = ['v', 'seq', 'title', 'running', 'xName', 'xUnit', 'x', 'channels'];
 const CHANNEL_FIELDS: string[] = ['name', 'unit', 'values'];
+const BLUETOOTH_START_FIELDS: string[] = ['type', 'run', 'sources', 'rate', 'bleMetric'];
 
 function textField(value: string, min: number, max: number): boolean {
   if (typeof value !== 'string' || /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/.test(value)) return false;
@@ -150,9 +153,15 @@ export function readLabRequest(raw: string): LabRequest | null {
           typeof source !== 'string' || !/^[a-z]+$/.test(source)) ||
         !Number.isInteger(event.rate) || (event.rate ?? 0) < 1 || (event.rate ?? 0) > 48000 ||
         (sources.includes('spectroscopy') && (event.rate ?? 0) > LAB_SPECTRUM_RATE_LIMIT)) return null;
+      if (sources.includes('bluetooth')) {
+        const fields = Object.keys(event);
+        if (sources.length !== 1 || event.rate !== 1 || labBluetoothMetric(event.bleMetric) === null ||
+          fields.length !== BLUETOOTH_START_FIELDS.length || fields.some((field: string): boolean => !BLUETOOTH_START_FIELDS.includes(field))) return null;
+      } else if (event.bleMetric !== undefined) return null;
     } else if (event.type === 'stop' || event.type === 'tone') {
       if (!validLabRun(event.run)) return null;
     }
+    if (event.type !== 'start' && event.bleMetric !== undefined) return null;
     if ((event.type === 'insert' || event.type === 'frame' || (event.type === 'share' && event.enabled === true)) &&
       (event.frame === undefined || !validLabFrame(event.frame))) return null;
     if (event.dataset !== undefined && (event.type !== 'insert' || !validLabDataset(event.dataset))) return null;
