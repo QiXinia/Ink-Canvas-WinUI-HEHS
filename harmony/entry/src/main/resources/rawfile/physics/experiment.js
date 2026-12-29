@@ -15,7 +15,7 @@
       x:d.x,channels:d.channels.map(c=>({name:S.safe(c.name,32,'y'),unit:S.safe(c.unit,16),values:c.values})),metrics:[]}
   }
 
-  // Local recording replay accepts a single physical source with explicit
+  // Local recording replay accepts synchronized physical sources with explicit
   // units. A chart from a presentation or the sample gallery is not an input.
   const inputScales=new Map([
     ['acceleration',{'m/s²':1,'m/s^2':1,'m/s2':1,g:9.80665}],
@@ -32,12 +32,34 @@
     ['audio',{'':1,'a.u.':1,FS:1}]
   ])
   const timeScale=new Map([['s',1],['ms',1e-3],['µs',1e-6],['μs',1e-6],['us',1e-6]])
+  function recordingSources(s) {
+    if(!s.sources.length||s.id==='sonar'||s.plan?.sensors.some(sensor=>sensor.columns.some(c=>c.detail)))return []
+    if(s.sources.includes('bluetooth')){
+      const metric=S.environment.find(item=>item.bleMetric===s.bleMetric)?.bleMetric
+      return s.sources.length===1&&metric&&inputScales.has(metric)?[metric]:[]
+    }
+    if(s.sources.some(source=>!inputScales.has(source))||new Set(s.sources).size!==s.sources.length)return []
+    if(s.sources.length>1&&s.sources.some(source=>source==='audio'||source==='depth'))return []
+    return s.sources.reduce((n,source)=>n+(S.fields[source]||1),0)<=6?s.sources:[]
+  }
   function recordingType(s) {
-    if(s.sources.length!==1||s.id==='sonar')return null
-    const source=s.sources[0]==='bluetooth'?S.environment.find(item=>item.bleMetric===s.bleMetric)?.bleMetric:s.sources[0]
-    if(!inputScales.has(source))return null
-    if(s.plan?.sensors.some(sensor=>sensor.columns.some(c=>c.detail)))return null
-    return source
+    return recordingSources(s).join('+')||null
+  }
+  // A synchronized recording shares one timestamp. Require canonical source
+  // names in every column so acceleration, linear and gravity cannot be swapped
+  // just because they share units. Column order in the file is immaterial.
+  function recordingColumns(source) {
+    return S.fields[source]===3?['X','Y','Z'].map(axis=>source+' '+axis):[source]
+  }
+  function synchronizedInputs(d,sources) {
+    const labels=d.channels.map(c=>c.name.trim().replace(/\s+/g,' ').toLowerCase())
+    const required=sources.map(recordingColumns)
+    if(new Set(labels).size!==labels.length||required.reduce((n,names)=>n+names.length,0)!==labels.length)invalid()
+    return required.map(names=>names.map(name=>{
+      const index=labels.indexOf(name.toLowerCase())
+      if(index<0)invalid()
+      return index
+    }))
   }
   // Raw vector recordings must identify all three axes. Column order is
   // independent of axis order. The derived norm in our four-column export
@@ -56,42 +78,49 @@
     return indices
   }
   function recording(s,data){
-    const source=recordingType(s),scale=timeScale.get(data.xUnit)
-    if(!source||!scale||!S.valid(data,60000)||data.x.length<2)invalid()
-    const d=validate(data),indices=axes(d,source),units=inputScales.get(source)
-    const factors=indices.map(i=>{
-      const unit=d.channels[i].unit
-      if(!Object.prototype.hasOwnProperty.call(units,unit))invalid()
-      return units[unit]
+    const sources=recordingSources(s),scale=timeScale.get(data.xUnit)
+    if(!sources.length||!scale||!S.valid(data,60000)||data.x.length<2)invalid()
+    const d=validate(data),audio=sources[0]==='audio'
+    const groups=sources.length>1?synchronizedInputs(d,sources):[axes(d,sources[0])]
+    const inputs=sources.map((source,index)=>{
+      const indices=groups[index],units=inputScales.get(source)
+      const factors=indices.map(i=>{
+        const unit=d.channels[i].unit
+        if(!Object.prototype.hasOwnProperty.call(units,unit))invalid()
+        return units[unit]
+      })
+      return {source,key:s.sources[index],indices,factors}
     })
     const n=d.x.length,first=d.x[0]
     const duration=(d.x[n-1]-first)*scale
     if(duration<=0||duration>86400)invalid()
-    const hz=(n-1)/duration,rate=source==='audio'?Math.round(hz):hz
-    if(source==='audio'&&(![8000,16000,44100,48000].includes(rate)||
-      (s.plan&&rate!==s.hints.rate)))invalid()
+    const hz=(n-1)/duration,rate=audio?Math.round(hz):hz
+    if(audio&&(![8000,16000,44100,48000].includes(rate)||(s.plan&&rate!==s.hints.rate)))invalid()
     let prev=-1
     for(let index=0;index<n;index++){
       const x=(d.x[index]-first)*scale
-      if(x<=prev||!S.finite(x)||(source==='audio'&&Math.abs(x*rate-index)>.1))invalid()
+      if(x<=prev||!S.finite(x)||(audio&&Math.abs(x*rate-index)>.1))invalid()
       prev=x
-      for(let k=0;k<indices.length;k++){
+      for(const {source,key,indices,factors} of inputs)for(let k=0;k<indices.length;k++){
         const v=d.channels[indices[k]].values[index]*factors[k]
-        if(s.sources[0]==='bluetooth'){
+        if(key==='bluetooth'){
           if(!S.validEnvironmentReading(source,v))invalid()
           continue
         }
         if(!S.finite(v)||((source==='pressure'||source==='depth')&&v<=0)||
-          ((source==='proximity'||source==='light')&&v<0)||(source==='audio'&&Math.abs(v)>1)||
+          ((source==='proximity'||source==='light')&&v<0)||(audio&&Math.abs(v)>1)||
           (source==='humidity'&&(v<0||v>100)))invalid()
       }
     }
-    const columns=indices.map(i=>nameOf(d.channels[i].name,d.channels[i].unit))
-    return {source,rate,duration,n,columns,feed(engine,start,end){
-      if(source==='audio')return engine.audio(start/rate,rate,d.channels[0].values.slice(start,end))
-      const rows=[]
-      for(let i=start;i<end;i++)rows.push([(d.x[i]-first)*scale,...indices.map((j,k)=>d.channels[j].values[i]*factors[k])])
-      return engine.ingest(s.sources[0],rows)
+    const columns=inputs.flatMap(input=>input.indices.map(i=>nameOf(d.channels[i].name,d.channels[i].unit)))
+    return {source:sources.join('+'),rate,duration,n,columns,feed(engine,start,end){
+      if(audio)return engine.audio(start/rate,rate,d.channels[0].values.slice(start,end))
+      for(const {key,indices,factors} of inputs){
+        const rows=[]
+        for(let i=start;i<end;i++)rows.push([(d.x[i]-first)*scale,...indices.map((j,k)=>d.channels[j].values[i]*factors[k])])
+        if(engine.ingest(key,rows)!==end-start)invalid()
+      }
+      return end-start
     }}
   }
 
@@ -223,5 +252,5 @@
     return result
   }
 
-  return {read,write,validate,recordingType,recording,csv,readCsv,xlsx,zip,readExperiment:experiments.parse}
+  return {read,write,validate,recordingSources,recordingColumns,recordingType,recording,csv,readCsv,xlsx,zip,readExperiment:experiments.parse}
 })

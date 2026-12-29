@@ -1,5 +1,6 @@
 // End-to-end drawing and measurement checks in the isolated lab WebView.
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { setTimeout as delay } from 'node:timers/promises'
 
 const locationFields=['t','lat','lon','z','zwgs84','v','dir','accuracy','zAccuracy','status','satellites']
@@ -315,6 +316,28 @@ export async function checkLabViews(js,screenshot,resize,command) {
   await js("tap('dismiss');InkLab.receive({type:'frame',frame:{title:'Remote',xUnit:'s',x:[0,1],channels:[{name:'Depth',unit:'m',values:[1,2]}]}})")
   assert.equal(await js("el('recording').hidden"),true)
   assert.equal(await js("sent.filter(e=>['start','tone','flashlight'].includes(e.type)).length"),beforePreview)
+  // A single time base drives two physical sources without opening any hardware.
+  const rotationCsv=readFileSync(new URL('../shared/physics/examples/rotation.csv',import.meta.url),'utf8')
+  const rotationFile=csv=>"InkLab.receive("+JSON.stringify({type:'file',name:'rotation.csv',content:csv})+")"
+  await js("InkLab.receive({...configure,sources:[]});chooseExperiment('向心加速度')")
+  await js(rotationFile(rotationCsv.replace('gyro X','linear X'))+";tap('recording')")
+  assert.equal(await js("el('panel').querySelector('button.primary')===null"),true)
+  assert.match(await js("el('panel').textContent"),/gyro X.*linear X/)
+  await js("tap('dismiss');"+rotationFile(rotationCsv)+";tap('recording')")
+  assert.match(await js("el('panel').textContent"),/陀螺仪.*线性加速度/)
+  await screenshot('phone-synchronized-inputs')
+  await js("el('panel').querySelector('button.primary').click()")
+  await delay(180)
+  await js("tap('insert')")
+  const rotating=await js("lastMessage('insert').dataset")
+  assert.deepEqual(rotating.x,[0,.1,.2,.3,.4])
+  assert.deepEqual(rotating.channels[2].values,[.25,.25,.25,.25,.25])
+  assert.equal(rotating.channels[2].unit,'m')
+  await screenshot('phone-synchronized-result')
+  await js("tap('run');tap('insert')")
+  assert.equal(await js("lastMessage('insert').dataset.channels.length"),6)
+  assert.equal(await js("sent.filter(e=>['start','tone','flashlight'].includes(e.type)).length"),beforePreview)
+  console.log('PASS synchronized local gyro and acceleration, six channels, board chart and original recording')
   // Spectra arrive atomically as a small set of column means. Never use
   // standard sample rows or a previous exposure for a new optical scan.
   const spectral=`(()=>{

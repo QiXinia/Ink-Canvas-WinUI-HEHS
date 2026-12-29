@@ -49,7 +49,61 @@ test('Replay checks time and complete source schema before any input is applied'
     const row=header.split(',').map(()=>1).join(',')
     assert.throws(()=>F.recording(S.lookup('acceleration'),csv('t [s],'+header+'\n0,'+row+'\n1,'+row)),/invalid/)
   }
-  for(const id of ['camera','elevator','location','tone','sonar'])assert.equal(F.recordingType(S.lookup(id)),null)
+  for(const id of ['camera','location','tone','sonar'])assert.equal(F.recordingType(S.lookup(id)),null)
+})
+
+test('One timestamp column feeds both motion sensors with axis and unit checks',()=>{
+  const path=new URL('../shared/physics/examples/rotation.csv',import.meta.url)
+  const raw=csv(readFileSync(path,'utf8')),copy=structuredClone(raw)
+  const e=apply('centrifugal',raw),d=e.view()
+  assert.deepEqual(raw,copy)
+  assert.deepEqual(d.x,[0,.1,.2,.3,.4])
+  assert.deepEqual(d.channels.map(c=>c.unit),['rad/s','m/s²','m'])
+  assert.deepEqual(d.channels[0].values,[2,2,4,4,2])
+  assert.deepEqual(d.channels[1].values,[1,1,4,4,1])
+  assert.deepEqual(d.channels[2].values,[.25,.25,.25,.25,.25])
+  assert.deepEqual(F.recordingSources(S.lookup('centrifugal')),['gyro','linear'])
+  const replay=F.recording(S.lookup('centrifugal'),raw)
+  const chunked=new S.Engine(S.lookup('centrifugal'))
+  assert.equal(replay.feed(chunked,0,2),2)
+  assert.equal(replay.feed(chunked,2,5),3)
+  assert.deepEqual(chunked.view(),d)
+  assert.throws(()=>replay.feed({ingest:(id,rows)=>id==='linear'?0:rows.length},0,2),/invalid/)
+})
+
+test('Pressure and gravity-bearing acceleration use the same time origin in an elevator',()=>{
+  const raw=csv('Time [ms],acceleration Z [g],pressure [Pa],Acceleration X [m/s²],acceleration Y [g]\n120,1,101325,0,0\n320,1.1,101320,0,0\n520,1,101315,0,0')
+  const model=apply('elevator',raw), d=model.view()
+  assert.deepEqual(d.x,[0,.2,.4])
+  assert.equal(d.channels[0].values[0],0)
+  assert(d.channels[0].values[1]>0)
+  assert(d.channels[1].values[2]>0)
+  assert(Math.abs(d.channels[2].values[1]-.980665)<1e-8)
+  assert.deepEqual(d.channels.map(c=>c.unit),['m','m/s','m/s²'])
+  for(const change of [
+    r=>{r.channels[1].values[2]=0},r=>{r.channels[0].name='linear Z'},r=>{r.channels[0].name='Z'},
+    r=>{r.channels[1].name='pressure X'},r=>{r.channels[1].unit='m'},r=>{r.channels[0].name='acceleration Y'},
+    r=>{r.channels.pop()},r=>{r.channels.push(r.channels[1])},r=>{r.x[2]=r.x[1]}
+  ]){
+    const modified=structuredClone(raw);change(modified)
+    assert.throws(()=>F.recording(S.lookup('elevator'),modified),/invalid/)
+  }
+})
+
+test('Mixed recordings require unambiguous names and a supported full set of physical columns',()=>{
+  const spec={sources:['acceleration','gravity']}
+  const csvText='t [s],acceleration X [m/s²],acceleration Y [m/s²],gravity X [g],gravity Y [g],gravity Z [g],acceleration Z [g]\n0,1,0,0,0,1,0\n1,0,2,0,0,1,0'
+  const received={}
+  const replay=F.recording(spec,csv(csvText))
+  replay.feed({ingest:(id,rows)=>{received[id]=rows;return rows.length}},0,2)
+  assert.deepEqual(received,{acceleration:[[0,1,0,0],[1,0,2,0]],gravity:[[0,0,0,9.80665],[1,0,0,9.80665]]})
+  for(const bad of [['light','light'],['gravity','linear','pressure'],['audio','gyro'],['bluetooth','pressure'],
+    ['spectroscopy','light'],['pressure','location'],['camera','linear'],['depth','light']]){
+    assert.equal(F.recordingType({sources:bad}),null)
+  }
+  assert.throws(()=>F.recording(spec,csv(csvText.replace('acceleration X','gravity X'))),/invalid/)
+  assert.throws(()=>F.recording(spec,csv(csvText.replace('gravity Z','other Z'))),/invalid/)
+  assert.equal(F.recordingType({...spec,plan:{sensors:[{columns:[{detail:true}]}]}}),null)
 })
 
 test('Bluetooth environment replay accepts only compatible columns and never requests hardware',()=>{

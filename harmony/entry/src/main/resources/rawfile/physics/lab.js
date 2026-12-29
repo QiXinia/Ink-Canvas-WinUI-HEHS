@@ -300,18 +300,24 @@
   function inspectFile(){
     if(!staticData||!imported||!F.recordingType(spec))return
     const p=dialog(t('分析本地记录|Analyse recording'))
-    const source=F.recordingType(spec),raw=S.lookup(source==='audio'?'scope':source)
+    const sources=F.recordingSources(spec)
+    const raw=source=>S.lookup(source==='audio'?'scope':source)
     p.appendChild(element('strong',S.title(spec,zh)))
     let input
     try{input=F.recording(spec,imported)}catch(_){
-      const unit=source==='audio'?t('归一化振幅|normalised amplitude'):S.unit(raw,0)
-      const columns=S.fields[source]===3?'X, Y, Z':S.title(raw,zh)
-      p.appendChild(element('p',t('所需数据|Expected data')+' · t [s], '+columns+' ['+unit+']'))
+      const columns=sources.map(source=>{
+        const unit=source==='audio'?t('归一化振幅|normalised amplitude'):S.unit(raw(source),0)
+        if(sources.length>1)return F.recordingColumns(source).map(name=>name+' ['+unit+']').join(', ')
+        const names=S.fields[source]===3?'X, Y, Z':S.title(raw(source),zh)
+        return names+' ['+unit+']'
+      })
+      p.appendChild(element('p',t('所需数据|Expected data')+' · t [s], '+columns.join(', ')))
+      if(sources.length>1)p.appendChild(element('p',t('各传感器共用第一列时间。请保留列名中的传感器名称与轴向。|Use one time column for all sensors. Keep the sensor and axis names in each heading.')))
       p.appendChild(element('p',t('请核对时间顺序、采样范围和单位。时间须严格递增，支持 2 至 60,000 点。|Check the units, range and time order. Use 2 to 60,000 samples with increasing timestamps.')))
-      if(source==='audio')p.appendChild(element('p',t('声音样本范围为 −1 到 1，须等间隔采样。|Audio samples must be equally spaced and between −1 and 1.')))
+      if(sources[0]==='audio')p.appendChild(element('p',t('声音样本范围为 −1 到 1，须等间隔采样。|Audio samples must be equally spaced and between −1 and 1.')))
       return
     }
-    p.appendChild(element('p',S.title(raw,zh)+' · '+input.columns.join(' / ')))
+    p.appendChild(element('p',sources.map(source=>S.title(raw(source),zh)).join(' + ')+' · '+input.columns.join(' / ')))
     p.appendChild(element('p',input.n+t(' 点 · | samples · ')+fmt(input.duration,6)+' s · '+fmt(input.rate,6)+' Hz'))
     p.appendChild(element('p',t('将使用文件里的全部原始数据，不启用传感器。|Uses the whole original recording. Sensors stay off.')))
     const start=action('data',t('开始分析|Analyse'),()=>analyzeFile(input,opts))
