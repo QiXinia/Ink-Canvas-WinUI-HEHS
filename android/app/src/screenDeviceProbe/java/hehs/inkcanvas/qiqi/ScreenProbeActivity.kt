@@ -41,6 +41,10 @@ internal class ScreenProbeActivity : MainActivity() {
             if (!isFinishing && !isDestroyed) proveBoardSelection(intent.getIntExtra("selection-phase", 0))
         } else if (intent.getBooleanExtra("board-pdf-vector-probe", false)) window.decorView.post {
             if (!isFinishing && !isDestroyed) proveBoardPdfVector()
+        } else {
+            intent.getStringExtra("smart-script-style-panel")?.let { panel -> window.decorView.post {
+                if (!isFinishing && !isDestroyed) showSmartScriptStylePanel(panel)
+            } }
         }
     }
 

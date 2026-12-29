@@ -16,6 +16,7 @@ import hehs.inkcanvas.qiqi.board.PressureCalibration
 import hehs.inkcanvas.qiqi.board.PressureCurve
 import hehs.inkcanvas.qiqi.board.SmartScriptMode
 import hehs.inkcanvas.qiqi.board.SmartScriptSettings
+import hehs.inkcanvas.qiqi.board.SmartScriptStyle
 import hehs.inkcanvas.qiqi.board.Stroke
 import hehs.inkcanvas.qiqi.board.StrokePathMode
 import hehs.inkcanvas.qiqi.board.isHyperbola
@@ -107,6 +108,8 @@ internal class BoardMenus(internal val host: MainActivity) {
             straighten = prefs.getBoolean("smartScriptStraightenStrokes", true),
             alignLines = prefs.getBoolean("smartScriptAlignLines", true),
             optimizeCjk = prefs.getBoolean("smartScriptOptimizeCjk", true),
+            style = SmartScriptStyle.entries.firstOrNull { it.name == prefs.getString("smartScriptStyle", null) }
+                ?: SmartScriptStyle.NATURAL,
         )
         board.tool = styles.keys.firstOrNull {
             it != InkTool.HIGHLIGHTER && it.name == prefs.getString("pen", "")
@@ -144,6 +147,7 @@ internal class BoardMenus(internal val host: MainActivity) {
             putFloat("pressureSensitivity", writing.calibration.sensitivity)
             val smart = board.smartScriptSettings
             putString("smartScript", smart.mode.name)
+            putString("smartScriptStyle", smart.style.name)
             putFloat("smartScriptCharacterSpacing", smart.characterSpacing)
             putFloat("smartScriptLineSpacing", smart.lineSpacing)
             putBoolean("smartScriptStraightenStrokes", smart.straighten)

@@ -53,6 +53,11 @@ internal object SmartScriptLayout {
             }
         }
 
+        val profile = SmartScriptStyles.profile(options.style)
+        if (options.stylized) {
+            line.body.forEach { SmartScriptStyles.refineCjk(it, line.cell, options, profile) }
+            line.refreshBounds()
+        }
         val latin = line.body.filter { it.script == HandwritingScript.LATIN }
         analyzeLatin(line, latin)
         if (options.levelBaseline && (line.body.size >= 3 || line.bounds.width > line.cell * 2.2f)) {
@@ -72,10 +77,11 @@ internal object SmartScriptLayout {
                 analyzeLatin(line, latin)
             }
         }
-        if (options.harmonizeSlant) harmonizeSlant(line, latin, options.strength)
-        alignGlyphs(line, latin, options)
-        val explicitSpacing = abs(options.characterSpacing - 1f) > .01f
-        if (options.harmonizeSpacing || explicitSpacing) SmartScriptSpacing.characters(line, options.characterSpacing,
+        if (options.harmonizeSlant) harmonizeSlant(line, latin, options.strength, profile.targetLatinSlant)
+        alignGlyphs(line, latin, options, profile)
+        val spacing = (options.characterSpacing * profile.spacing).coerceIn(.6f, 1.8f)
+        val explicitSpacing = abs(spacing - 1f) > .01f
+        if (options.harmonizeSpacing || explicitSpacing) SmartScriptSpacing.characters(line, spacing,
             opticalWeight = if (options.harmonizeSpacing) .60f * options.strength else 0f,
             adjustmentWeight = maxOf(.82f, options.strength), manual = false)
         line.refreshBounds()
@@ -109,7 +115,8 @@ internal object SmartScriptLayout {
         }
     }
 
-    private fun alignGlyphs(line: SmartLine, latin: List<SmartGlyph>, options: SmartScriptOptions) {
+    private fun alignGlyphs(line: SmartLine, latin: List<SmartGlyph>, options: SmartScriptOptions,
+                            profile: SmartScriptStyleProfile) {
         val cell = line.cell
         val cjkAnchors = line.body.filter { it.script == HandwritingScript.CJK && !it.flat }.map(SmartGlyph::center)
         val center = cjkAnchors.ifEmpty {
@@ -138,17 +145,17 @@ internal object SmartScriptLayout {
                     box.bottom
                 }
                 HandwritingScript.CJK -> {
-                    if (options.levelBaseline) dy = offset(center - glyph.center, cell, strength)
+                    if (options.levelBaseline) dy = offset(center - glyph.center, cell, strength, profile.baselineGain)
                     if (options.harmonizeHeight && !glyph.flat && !glyph.narrow && line.body.size >= 3 && box.height > 4f)
-                        scale = heightScale(box.height / cell, .75f, 1.25f, strength)
+                        scale = heightScale(box.height / cell, .75f, 1.25f, strength, profile.heightGain)
                     glyph.center
                 }
                 HandwritingScript.LATIN -> {
                     if (options.levelBaseline) dy = offset(if (glyph.descender) latinBaseline - line.xHeight - box.top
-                        else latinBaseline - glyph.baseline, cell, strength)
+                        else latinBaseline - glyph.baseline, cell, strength, profile.baselineGain)
                     val protected = glyph.descender || glyph.ascender || glyph.narrowStem
                     if (options.harmonizeHeight && !protected && latin.size >= 3 && box.height > 4f)
-                        scale = heightScale(box.height / line.xHeight, .72f, 1.30f, strength)
+                        scale = heightScale(box.height / line.xHeight, .72f, 1.30f, strength, profile.heightGain)
                     glyph.baseline
                 }
             }
@@ -157,16 +164,16 @@ internal object SmartScriptLayout {
         }
     }
 
-    private fun offset(delta: Float, cell: Float, strength: Float) =
-        if (abs(delta) > .5f && abs(delta) <= .65f * cell) delta * .65f * strength else 0f
+    private fun offset(delta: Float, cell: Float, strength: Float, gain: Float) =
+        if (abs(delta) > .5f && abs(delta) <= .65f * cell) delta * gain * strength else 0f
 
-    private fun heightScale(ratio: Float, min: Float, max: Float, strength: Float): Float {
+    private fun heightScale(ratio: Float, min: Float, max: Float, strength: Float, gain: Float): Float {
         if (ratio in min..max) return 1f
-        val scale = (1f / ratio).pow(.5f * strength).coerceIn(.82f, 1.22f)
+        val scale = (1f / ratio).pow(gain * strength).coerceIn(.82f, 1.22f)
         return if (abs(scale - 1f) > .03f) scale else 1f
     }
 
-    private fun harmonizeSlant(line: SmartLine, latin: List<SmartGlyph>, strength: Float) {
+    private fun harmonizeSlant(line: SmartLine, latin: List<SmartGlyph>, strength: Float, styleSlant: Float?) {
         val angles = latin.mapNotNull { glyph -> slope(glyph)?.let { glyph to it } }.toMap()
         if (angles.size < 2) return
         val global = weightedMedian(angles.values)
@@ -179,7 +186,9 @@ internal object SmartScriptLayout {
                 line.body[end].bounds.left - line.body[end - 1].bounds.right <= wordGap) end++
             val word = line.body.subList(start, end)
             val weighted = word.mapNotNull(angles::get)
-            val target = if (weighted.size >= 2) weightedMedian(weighted) * .65f + global * .35f else global
+            val wordSlant = if (weighted.size >= 2) weightedMedian(weighted) else global
+            val target = if (styleSlant != null) styleSlant * .62f + wordSlant * .38f
+                else if (weighted.size >= 2) wordSlant * .65f + global * .35f else global
             for (glyph in word) {
                 val current = angles[glyph] ?: continue
                 val factor = if (glyph.narrowStem) .5f else 1f

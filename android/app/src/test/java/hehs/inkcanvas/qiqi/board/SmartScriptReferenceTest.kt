@@ -75,6 +75,53 @@ class SmartScriptReferenceTest {
         }
     }
 
+    @Test fun windowsHandwritingStylesMatchOnExplicitSelectedStrokes() {
+        val name = "shared/mobile/ink-styles.json"
+        val cases = JSONObject(listOf(File(name), File("../../$name")).first(File::isFile).readText()).getJSONArray("cases")
+        val mismatches = mutableListOf<String>()
+        for (i in 0 until cases.length()) {
+            val reference = cases.getJSONObject(i)
+            val raw = reference.getJSONArray("strokes")
+            val originals = List(raw.length()) { raw.getJSONObject(it).stroke() }
+            val indices = reference.getJSONArray("selectedIndices")
+            val selected = List(indices.length()) { originals[indices.getInt(it)] }
+            val config = SmartScriptSettings(mode = SmartScriptMode.entries[reference.getInt("mode")],
+                straighten = reference.getBoolean("straightenStrokes"), alignLines = reference.getBoolean("alignLines"),
+                optimizeCjk = reference.getBoolean("optimizeCjk"))
+            val styles = reference.getJSONArray("styles")
+            assertEquals(SmartScriptStyle.entries.size, styles.length())
+            for (j in 0 until styles.length()) {
+                val style = styles.getJSONObject(j)
+                val caption = "${reference.getString("id")} ${style.getString("name")}"
+                try {
+                    val changes = SmartScriptEngine.refine(selected, config.copy(style = SmartScriptStyle.entries[style.getInt("style")]).options())
+                    val expected = style.getJSONArray("expected")
+                    assertTrue(changes.keys.all { id -> selected.any { it.id == id } })
+                    assertEquals(caption, expected.length(), changes.size)
+                    for (k in 0 until expected.length()) {
+                        val replacement = expected.getJSONObject(k)
+                        val before = originals[replacement.getInt("index")]
+                        val after = requireNotNull(changes[before.id]) { "$caption did not refine stroke $k" }
+                        val vector = replacement.getJSONObject("stroke").stroke()
+                        assertTrue(replacement.getBoolean("idPreserved"))
+                        assertEquals(before.copy(samples = after.samples), after)
+                        assertEquals(vector.samples.size, after.samples.size)
+                        for (point in after.samples.indices) {
+                            val expectedPoint = vector.samples[point]
+                            val actual = after.samples[point]
+                            coordinate("$caption stroke $k point $point", expectedPoint.pos, actual.pos)
+                            assertEquals("$caption stroke $k point $point width", expectedPoint.width, actual.width, .002f)
+                            assertEquals(before.samples[point].copy(pos = actual.pos, width = actual.width), actual)
+                        }
+                    }
+                } catch (mismatch: AssertionError) {
+                    mismatches += mismatch.message.orEmpty()
+                }
+            }
+        }
+        assertTrue(mismatches.joinToString("\n"), mismatches.isEmpty())
+    }
+
     private fun coordinate(label: String, expected: Vec, actual: Vec) {
         assertEquals("$label x", expected.x, actual.x, .002f)
         assertEquals("$label y", expected.y, actual.y, .002f)

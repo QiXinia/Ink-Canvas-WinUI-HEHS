@@ -201,6 +201,12 @@ class InkBoard @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
         handwriting().arrange(smartScriptSettings, selectionOnly, complete)
     }
 
+    internal fun refineSelectionStyle(style: SmartScriptStyle, complete: (SmartScriptEditResult) -> Unit) {
+        handwriting().arrange(smartScriptSettings.copy(style = style), true, complete)
+    }
+
+    internal fun handwritingStyle() = handwriting?.style()
+
     internal fun adjustHandwritingSpacing(characters: Float?, lines: Float?, complete: (SmartScriptEditResult) -> Unit) {
         handwriting().spaceSelection(characters, lines, smartScriptSettings.optimizeCjk, complete)
     }

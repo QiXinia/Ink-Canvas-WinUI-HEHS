@@ -1,8 +1,10 @@
 package hehs.inkcanvas.qiqi
 
+import android.widget.TextView
 import hehs.inkcanvas.qiqi.board.SmartScriptMode
 import hehs.inkcanvas.qiqi.board.SmartScriptEditResult
 import hehs.inkcanvas.qiqi.board.SmartScriptSettings
+import hehs.inkcanvas.qiqi.board.SmartScriptStyle
 import kotlin.math.roundToInt
 
 internal fun BoardMenus.smartScript(selected: Boolean = false, back: (() -> Unit)? = null) {
@@ -21,10 +23,20 @@ internal fun BoardMenus.smartScript(selected: Boolean = false, back: (() -> Unit
             host.message(tr(message))
         }
         val applyKey = if (selected) "controls.selectionToolbar.smartScriptApply" else "app.smartScript.refinePage"
+        val columns = if (host.layout.tablet) 5 else 3
+        val selectedStyles = if (selected) SmartScriptStyleChoices(ui, columns, board.handwritingStyle()) { style, show ->
+            board.refineSelectionStyle(style) { result ->
+                if (result.changed) show(board.handwritingStyle()) else completed(result)
+            }
+        } else null
         primary(option(applyKey, "Assistant") {
-            board.refineHandwriting(selected, ::completed)
+            board.refineHandwriting(selected) { result ->
+                if (result.changed) selectedStyles?.show(board.handwritingStyle()) else completed(result)
+            }
         })
         if (selected) {
+            section(tr("settings.writing.smartScript.style"))
+            add(requireNotNull(selectedStyles).view)
             val spacing = board.handwritingSpacing()
             section(tr("settings.writing.smartScript.characterSpacing"))
             choices(
@@ -68,6 +80,11 @@ internal fun BoardMenus.smartScript(selected: Boolean = false, back: (() -> Unit
                     smartScript(back = back)
                 }
             }, columns = if (host.layout.tablet) 4 else 2)
+            section(tr("settings.writing.smartScript.style"))
+            add(SmartScriptStyleChoices(ui, columns, value.style) { style, show ->
+                update(board.smartScriptSettings.copy(style = style))
+                show(style)
+            }.view)
             slider(tr("settings.writing.smartScript.characterSpacing"), (value.characterSpacing * 100f).roundToInt(),
                 60..180, suffix = "%", inline = true) {
                 update(board.smartScriptSettings.copy(characterSpacing = it / 100f))
@@ -86,6 +103,33 @@ internal fun BoardMenus.smartScript(selected: Boolean = false, back: (() -> Unit
                 update(board.smartScriptSettings.copy(alignLines = it))
             }
             text(tr("settings.writing.smartScript.note"))
+        }
+    }
+}
+
+private class SmartScriptStyleChoices(
+    private val ui: InkUi, columns: Int, selected: SmartScriptStyle?,
+    choose: (SmartScriptStyle, (SmartScriptStyle?) -> Unit) -> Unit,
+) {
+    private val context = ui.context
+    private val fontScale = context.resources.configuration.fontScale.coerceIn(1f, 2f)
+    val view = InkGrid(context, columns, (34 + 48 * fontScale).toInt(), spacingDp = 6, balance = true).apply {
+        layoutDirection = ui.strings.direction
+        setPadding(context.dp(3), context.dp(3), context.dp(3), context.dp(3))
+        for (style in SmartScriptStyle.entries) {
+            addView(ui.action(ui.tr(style.label), "", tinted = true, action = { choose(style, ::show) }))
+        }
+    }
+
+    init { show(selected) }
+
+    fun show(selected: SmartScriptStyle?) {
+        for ((index, style) in SmartScriptStyle.entries.withIndex()) {
+            val button = view.getChildAt(index) as android.widget.LinearLayout
+            val active = style == selected
+            button.isSelected = active
+            button.background = ui.clickable(if (active) ui.highlight else ui.card)
+            (button.getChildAt(0) as TextView).setTextColor(if (active) ui.accent else ui.text)
         }
     }
 }

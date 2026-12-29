@@ -65,6 +65,25 @@ class SmartScriptPreviewTest {
         assertNull(preview.frame())
     }
 
+    @Test fun styleWidthOnlyInterpolatesAndRetargetsWithoutChangingPressure() {
+        val original = stroke("from")
+        fun widen(factor: Float) = original.copy(samples = original.samples.map { it.copy(width = it.width * factor) })
+        val wider = widen(2f)
+        preview.begin(listOf(original), mapOf(original.id to wider), automatic = false)
+        assertEquals(original.samples, current(wider))
+        time = fixture.getLong("selectionMs") / 2
+        val halfway = current(wider)
+        for (i in halfway.indices) {
+            assertEquals(original.samples[i].width * 1.875f, halfway[i].width, .0002f)
+            assertEquals(wider.samples[i], halfway[i].copy(width = wider.samples[i].width))
+        }
+        val narrower = widen(.5f)
+        preview.begin(listOf(wider), mapOf(original.id to narrower), automatic = false)
+        assertEquals(halfway, current(narrower))
+        time += fixture.getLong("selectionMs")
+        assertNull(preview.frame())
+    }
+
     @Test fun disabledAnimationsAndLargeSelectionsUseCommittedInkWithoutFrameWork() {
         val from = stroke("from")
         val target = withGeometry(from, "target")

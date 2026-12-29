@@ -15,11 +15,13 @@ internal class SmartScriptPreview(
                               val selectionBounds: (List<Element>, Set<String>) -> Box?)
 
     private data class Transition(
-        val from: List<Vec>, val target: Stroke, val bounds: Box, val started: Long, val duration: Long, val cost: Int,
+        val from: List<Vec>, val fromWidths: FloatArray, val target: Stroke, val bounds: Box,
+        val started: Long, val duration: Long, val cost: Int,
     ) {
         fun finished(at: Long) = at - started >= duration
 
         fun position(index: Int, progress: Float) = mix(from[index], target.samples[index].pos, progress)
+        fun width(index: Int, progress: Float) = fromWidths[index] + (target.samples[index].width - fromWidths[index]) * progress
 
         fun progress(at: Long): Float {
             val elapsed = ((at - started).toFloat() / duration).coerceIn(0f, 1f)
@@ -35,7 +37,7 @@ internal class SmartScriptPreview(
             var bottom = Float.NEGATIVE_INFINITY
             for (i in from.indices) {
                 val point = position(i, progress)
-                val radius = max(.025f, target.samples[i].width * .5f)
+                val radius = max(.025f, width(i, progress) * .5f)
                 left = min(left, point.x - radius)
                 top = min(top, point.y - radius)
                 right = max(right, point.x + radius)
@@ -61,15 +63,20 @@ internal class SmartScriptPreview(
                 val target = targets[stroke.id] ?: continue
                 if (stroke.samples.size !in 1..MAX_POINTS || target.samples.isEmpty()) continue
                 val running = transitions[stroke.id]?.takeIf { it.target === stroke }
+                val progress = running?.progress(drawnAt.coerceAtLeast(running.started)) ?: 0f
                 val from = if (running != null) {
-                    val progress = running.progress(drawnAt.coerceAtLeast(running.started))
                     running.from.indices.map { index -> running.position(index, progress) }
                 } else stroke.samples.map(Sample::pos)
                 val positions = resample(from, target.samples.size)
-                if (positions.indices.none { (positions[it] - target.samples[it].pos).lengthSquared() > .16f }) continue
+                val widths = FloatArray(positions.size) { i ->
+                    if (positions.size != stroke.samples.size) target.samples[i].width
+                    else running?.width(i, progress) ?: stroke.samples[i].width
+                }
+                if (positions.indices.none { (positions[it] - target.samples[it].pos).lengthSquared() > .16f ||
+                        kotlin.math.abs(widths[it] - target.samples[it].width) > .10f }) continue
                 var bounds = target.bounds.union(stroke.bounds)
-                for (i in positions.indices) bounds = bounds.union(Box.at(positions[i]).inflated(target.samples[i].width / 2))
-                updated[stroke.id] = Transition(positions, target, bounds, at, duration, cost(target))
+                for (i in positions.indices) bounds = bounds.union(Box.at(positions[i]).inflated(widths[i] / 2))
+                updated[stroke.id] = Transition(positions, widths, target, bounds, at, duration, cost(target))
             }
         }
         var budget = updated.values.sumOf(Transition::cost)
@@ -96,8 +103,7 @@ internal class SmartScriptPreview(
         val samples: (Stroke) -> List<Sample>? = { stroke ->
             transition(stroke)?.let { track ->
                 val progress = track.progress(at)
-                // Width, pressure, tilt and timestamps are the committed values even during interpolation.
-                track.target.samples.mapIndexed { i, sample -> sample.copy(pos = track.position(i, progress)) }
+                track.target.samples.mapIndexed { i, sample -> sample.copy(pos = track.position(i, progress), width = track.width(i, progress)) }
             }
         }
         return Frame({ stroke -> transition(stroke)?.bounds }, samples) { elements, selected ->

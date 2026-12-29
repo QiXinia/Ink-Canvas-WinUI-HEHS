@@ -16,13 +16,16 @@ internal data class SmartScriptSettings(
     val straighten: Boolean = true,
     val alignLines: Boolean = true,
     val optimizeCjk: Boolean = true,
+    val style: SmartScriptStyle = SmartScriptStyle.NATURAL,
 ) {
     fun options(manual: Boolean = false): SmartScriptOptions {
-        val preset = if (manual && mode == SmartScriptMode.OFF) SmartScriptMode.BALANCED else mode
+        val preset = if (manual && mode == SmartScriptMode.OFF) {
+            if (style == SmartScriptStyle.NATURAL) SmartScriptMode.BALANCED else SmartScriptMode.STRONG
+        } else mode
         val balance = preset == SmartScriptMode.BALANCED || preset == SmartScriptMode.STRONG
         return SmartScriptOptions(preset.strength, preset != SmartScriptMode.OFF && alignLines, balance, balance, balance,
             characterSpacing.takeIf(Float::isFinite)?.coerceIn(.6f, 1.8f) ?: 1f,
-            lineSpacing.takeIf(Float::isFinite)?.coerceIn(.8f, 2f) ?: 1f, straighten, optimizeCjk)
+            lineSpacing.takeIf(Float::isFinite)?.coerceIn(.8f, 2f) ?: 1f, straighten, optimizeCjk, style)
     }
 }
 
@@ -30,12 +33,16 @@ internal data class SmartScriptOptions(
     val strength: Float, val levelBaseline: Boolean, val harmonizeSlant: Boolean,
     val harmonizeHeight: Boolean, val harmonizeSpacing: Boolean, val characterSpacing: Float,
     val lineSpacing: Float, val straighten: Boolean, val optimizeCjk: Boolean,
+    val style: SmartScriptStyle = SmartScriptStyle.NATURAL,
 ) {
     val adjustsSpacing get() = characterSpacing != 1f || lineSpacing != 1f
-    val tracksGlyphs get() = optimizeCjk || adjustsSpacing
+    val stylized get() = style != SmartScriptStyle.NATURAL
+    val tracksGlyphs get() = optimizeCjk || adjustsSpacing || stylized
+    val protectsPlacement get() = !adjustsSpacing && !stylized
 }
 
-internal class SmartScriptStroke(val source: Stroke, val points: MutableList<Vec>, val micro: Boolean) {
+internal class SmartScriptStroke(val source: Stroke, val points: MutableList<Vec>, val micro: Boolean,
+                                 val originalLength: Float = 0f) {
     var changed = false
     var bounds = smartBounds(points, source.style.width)
         private set
@@ -72,18 +79,19 @@ internal object SmartScriptEngine {
                glyphOwners: MutableMap<String, String>? = null): Map<String, Stroke> {
         if (strokes.isEmpty() || options.strength <= 0f) return emptyMap()
         val work = gather(strokes)
+        val profile = SmartScriptStyles.profile(options.style)
         for (entry in work) {
             if (entry.micro) continue
             val refined = SmartScriptGeometry.refine(entry.points, entry.source.style.width, options.strength,
-                options.straighten, options.optimizeCjk)
+                options.straighten, options.optimizeCjk, profile.horizontalLift, profile.roundCorners)
             entry.changed = refined.indices.any { i -> (refined[i] - entry.points[i]).lengthSquared() > .04f }
             for (i in refined.indices) entry.points[i] = refined[i]
             entry.updateBoundsAfterRefinement()
         }
         val layout = options.levelBaseline || options.harmonizeSlant || options.harmonizeHeight || options.harmonizeSpacing ||
-            abs(options.characterSpacing - 1f) > .01f || abs(options.lineSpacing - 1f) > .01f
+            options.stylized || abs(options.characterSpacing - 1f) > .01f || abs(options.lineSpacing - 1f) > .01f
         if (work.size >= 2 && layout) SmartScriptLayout.refine(work, options, glyphOwners)
-        return rebuild(work, options.strength, preserveWidths = false)
+        return rebuild(work, options.strength, preserveWidths = false, profile.widths)
     }
 
     fun online(latest: Stroke, recent: List<Stroke>, options: SmartScriptOptions,
@@ -147,8 +155,9 @@ internal object SmartScriptEngine {
 
     private fun gather(strokes: List<Stroke>) = strokes.mapNotNull { stroke ->
         if (!eligible(stroke)) return@mapNotNull null
-        val micro = stroke.samples.size < 4 || arc(stroke) < maxOf(8f, stroke.style.width * 2.5f)
-        SmartScriptStroke(stroke, stroke.samples.mapTo(ArrayList(stroke.samples.size), Sample::pos), micro)
+        val length = arc(stroke)
+        val micro = stroke.samples.size < 4 || length < maxOf(8f, stroke.style.width * 2.5f)
+        SmartScriptStroke(stroke, stroke.samples.mapTo(ArrayList(stroke.samples.size), Sample::pos), micro, length)
     }
 
     private fun arc(stroke: Stroke): Float {
@@ -157,26 +166,31 @@ internal object SmartScriptEngine {
         return length
     }
 
-    private fun rebuild(work: List<SmartScriptStroke>, strength: Float, preserveWidths: Boolean) = buildMap {
+    private fun rebuild(work: List<SmartScriptStroke>, strength: Float, preserveWidths: Boolean,
+                        profile: SmartScriptStyleProfile.WidthProfile? = null) = buildMap {
         for (entry in work) {
-            if (!entry.changed || entry.points.any { !it.valid() }) continue
             val source = entry.source
-            val hasPressure = source.samples.any(Sample::hasPressure)
             val polishWidth = !preserveWidths && source.style.writing.curve != PressureCurve.CONSTANT
-            val modulate = polishWidth && source.style.effectiveTaper != InkTaper.NONE && source.samples.size >= 4 &&
+            val stylizeWidth = polishWidth && profile != null && !entry.micro
+            if ((!entry.changed && !stylizeWidth) || entry.points.any { !it.valid() }) continue
+            val hasPressure = source.samples.any(Sample::hasPressure)
+            val styled = if (stylizeWidth) SmartScriptStyles.widths(source, entry.points, requireNotNull(profile), strength,
+                hasPressure) else null
+            val modulate = styled == null && polishWidth && source.style.effectiveTaper != InkTaper.NONE && source.samples.size >= 4 &&
                 !hasPressure
             val scale = if (modulate) SmartScriptGeometry.widthScale(entry.points, source.style.width, strength) else null
-            val hardwareWidths = if (hasPressure && polishWidth && source.samples.size >= 5)
+            val hardwareWidths = if (styled == null && hasPressure && polishWidth && source.samples.size >= 5)
                 SmartScriptGeometry.hardwareWidths(source.samples, strength) else null
             val samples = source.samples.mapIndexed { i, sample ->
                 val width = when {
+                    styled != null -> styled[i]
                     hardwareWidths != null -> hardwareWidths[i]
                     scale != null && sample.width > 0f -> maxOf(.25f, sample.width * scale[i])
                     else -> sample.width
                 }
                 sample.copy(pos = entry.points[i], width = width)
             }
-            put(source.id, source.copy(samples = samples, frame = null))
+            if (entry.changed || samples != source.samples) put(source.id, source.copy(samples = samples, frame = null))
         }
     }
 }

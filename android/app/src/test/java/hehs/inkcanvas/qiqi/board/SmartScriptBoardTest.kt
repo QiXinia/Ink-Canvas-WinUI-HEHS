@@ -127,6 +127,55 @@ class SmartScriptBoardTest {
         assertFalse(board.canUndo)
     }
 
+    @Test fun fiveSelectionStylesReplayTheSameOriginalAndKeepTheirOwnUndoSteps() = withBoard { board ->
+        val source = turn(24f, 72f)
+        val marker = turn(160f, 72f, marker = true)
+        val shape = turn(244f, 72f, shape = true)
+        val fixedInk = turn(91f, 202f)
+        val elements = listOf(source, marker, shape, fixedInk)
+        board.editor.load(BoardFile(Deck(listOf(BoardPage(elements = elements)))))
+        board.editor.selectRegion(full = true) { it.id != fixedInk.id }
+        val selected = board.editor.selection
+
+        fun apply(style: SmartScriptStyle): SmartScriptEditResult {
+            var outcome: SmartScriptEditResult? = null
+            board.refineSelectionStyle(style) { outcome = it }
+            waitFor { outcome != null }
+            return requireNotNull(outcome)
+        }
+
+        val states = SmartScriptStyle.entries.map { style ->
+            val options = SmartScriptSettings(style = style).options(manual = true)
+            val expected = SmartScriptEngine.refine(listOf(source), options).getValue(source.id)
+            assertEquals(SmartScriptEditResult.APPLIED, apply(style))
+            assertEquals(style, board.handwritingStyle())
+            assertEquals(selected, board.editor.selection)
+            assertEquals(listOf(expected, marker, shape, fixedInk), board.editor.page.elements)
+            assertEquals(SmartScriptMode.OFF, board.smartScriptSettings.mode)
+            assertEquals(SmartScriptStyle.NATURAL, board.smartScriptSettings.style)
+            board.editor.page.elements
+        }
+        val version = board.revision
+        assertEquals(SmartScriptEditResult.NO_CHANGE, apply(SmartScriptStyle.ROUNDED))
+        assertEquals(version, board.revision)
+        for (i in states.lastIndex downTo 0) {
+            assertEquals(states[i], board.editor.page.elements)
+            assertEquals(SmartScriptStyle.entries[i], board.handwritingStyle())
+            board.undo()
+        }
+        assertEquals(elements, board.editor.page.elements)
+        assertNull(board.handwritingStyle())
+        for (state in states) {
+            board.redo()
+            assertEquals(state, board.editor.page.elements)
+            assertEquals(selected, board.editor.selection)
+        }
+        val archive = ByteArrayOutputStream().also(board::save).toByteArray()
+        board.load(archive.inputStream())
+        assertEquals(states.last(), board.editor.page.elements)
+        assertNull(board.handwritingStyle())
+    }
+
     @Test fun switchingPagesCancelsPendingRefinementWithoutChangingEitherPage() = withBoard { board ->
         val first = turn(45f, 82f)
         val second = turn(160f, 112f)

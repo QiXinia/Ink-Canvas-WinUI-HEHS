@@ -23,12 +23,15 @@ internal class BoardSmartScript(private val editor: BoardEngine, private val inp
         val page: PageVersion, val revision: Long, val settings: Int, val automatic: Boolean,
         val selection: Set<String>?, val calculate: () -> Map<String, Stroke>,
         val complete: ((SmartScriptEditResult) -> Unit)? = null,
-        val idleTicket: Int? = null, val retrySpacing: (() -> Unit)? = null,
+        val idleTicket: Int? = null, val retrySelectionEdit: (() -> Unit)? = null,
     )
     private data class Completed(val request: Request, val changes: Map<String, Stroke>, val work: Long,
                                  val failure: SmartScriptEditResult?)
     private data class SpacingState(
         val page: PageVersion, val selection: Set<String>, val baseline: List<Element>, val spacing: HandwritingSpacing,
+    )
+    private data class StyleState(
+        val page: PageVersion, val selection: Set<String>, val baseline: List<Element>, val style: SmartScriptStyle?,
     )
 
     private val main = Handler(Looper.getMainLooper())
@@ -43,6 +46,7 @@ internal class BoardSmartScript(private val editor: BoardEngine, private val inp
     private val settled = ArrayDeque<Stroke>()
     private val displayed = HashMap<String, Stroke>()
     private val spacingStates = ArrayDeque<SpacingState>()
+    private val styleStates = ArrayDeque<StyleState>()
     private var trackedPage: PageVersion? = null
     private var idleOptions: SmartScriptOptions? = null
     private val settle = Runnable(::settleBatch)
@@ -119,31 +123,58 @@ internal class BoardSmartScript(private val editor: BoardEngine, private val inp
                 SmartScriptEngine.boundedOnlineContext(contacts, raw)?.let { context ->
                     val owners = if (options.tracksGlyphs) HashMap<String, String>() else null
                     SmartScriptTopology.preserve(context, SmartScriptEngine.online(newest, raw.dropLast(1), options, owners),
-                        anchor = newest.id, limitShift = !options.adjustsSpacing, glyphOwners = owners.orEmpty(),
+                        anchor = newest.id, limitShift = options.protectsPlacement, glyphOwners = owners.orEmpty(),
                         movableIds = raw.mapTo(HashSet(), Stroke::id), joinDetached = options.optimizeCjk)
                 }.orEmpty()
             }))
     }
 
     fun arrange(settings: SmartScriptSettings, onlySelection: Boolean, complete: (SmartScriptEditResult) -> Unit) {
+        val page = version()
+        val selected = editor.selection.takeIf { onlySelection }
+        if (selected?.isEmpty() == true) { complete(SmartScriptEditResult.NO_CHANGE); return }
         gestureStarted()
         clearContext()
-        val version = version()
-        val selected = editor.selection.takeIf { onlySelection }
+        val previous = selected?.let { matchingStyle(page, it) }
+        val initial = previous?.baseline ?: page.elements
         val options = settings.options(manual = true)
         // A whole-layer operation enumerates even a very large document on the worker, off the UI thread.
-        submit(Request(version, editor.revision, generation, automatic = false, selection = selected, calculate = {
-            val targets = version.elements.asSequence().filterIsInstance<Stroke>().filter { stroke ->
-                if (selected == null) stroke.layer == version.layer else stroke.id in selected
-            }.filter(SmartScriptEngine::inkCandidate).toList()
-            val budget = SmartScriptBatch(targets)
-            val owners = if (options.tracksGlyphs) HashMap<String, String>() else null
-            val changes = SmartScriptEngine.refine(targets, options, owners)
-            val contacts = if (selected == null) targets else budget.nearby(version.elements, changes)
-            SmartScriptTopology.preserve(contacts, changes, limitShift = !options.adjustsSpacing, glyphOwners = owners.orEmpty(),
-                movableIds = selected, joinDetached = options.optimizeCjk, budget = budget)
-        }, complete = complete))
+        submit(Request(page, editor.revision, generation, automatic = false, selection = selected,
+            calculate = { arrangeFromBaseline(page, selected, initial, options) },
+            complete = { result ->
+                if (result.changed && selected != null) {
+                    if (previous == null) rememberStyle(StyleState(page, selected, initial, null))
+                    rememberStyle(StyleState(version(), selected, initial, settings.style))
+                }
+                complete(result)
+            }, retrySelectionEdit = selected?.let { { arrange(settings, true, complete) } }))
     }
+
+    private fun arrangeFromBaseline(page: PageVersion, selected: Set<String>?, initial: List<Element>,
+                                   options: SmartScriptOptions): Map<String, Stroke> {
+        val targets = initial.asSequence().filterIsInstance<Stroke>().filter { stroke ->
+            if (selected == null) stroke.layer == page.layer else stroke.id in selected
+        }.filter(SmartScriptEngine::inkCandidate).toList()
+        val budget = SmartScriptBatch(targets)
+        val owners = if (options.tracksGlyphs) HashMap<String, String>() else null
+        val changes = SmartScriptEngine.refine(targets, options, owners)
+        val contacts = if (selected == null) targets else budget.nearby(page.elements, changes)
+        val refined = SmartScriptTopology.preserve(contacts, changes, limitShift = options.protectsPlacement,
+            glyphOwners = owners.orEmpty(), movableIds = selected, joinDetached = options.optimizeCjk, budget = budget)
+        if (selected == null || initial === page.elements) return refined
+        if (refined.isEmpty() && (changes.isNotEmpty() || options.stylized)) return emptyMap()
+        val current = page.elements.asSequence().filterIsInstance<Stroke>()
+            .filter { it.id in selected }.associateBy(Stroke::id)
+        return buildMap {
+            for (original in targets) {
+                val id = original.id
+                val result = refined[id] ?: original.takeUnless { id in changes } ?: continue
+                if (result != current[id]) put(id, result)
+            }
+        }
+    }
+
+    fun style() = matchingStyle(version(), editor.selection)?.style
 
     fun spacing() = matchingSpacing(version(), editor.selection)?.spacing ?: HandwritingSpacing.STANDARD
 
@@ -169,7 +200,7 @@ internal class BoardSmartScript(private val editor: BoardEngine, private val inp
                     rememberSpacing(SpacingState(version(), selected, initial, next))
                 }
                 complete(applied)
-            }, retrySpacing = { spaceSelection(characters, lines, optimizeCjk, complete) }))
+            }, retrySelectionEdit = { spaceSelection(characters, lines, optimizeCjk, complete) }))
     }
 
     private fun spaceFromBaseline(initial: List<Element>, current: List<Element>, selected: Set<String>,
@@ -209,6 +240,15 @@ internal class BoardSmartScript(private val editor: BoardEngine, private val inp
     private fun rememberSpacing(state: SpacingState) {
         spacingStates.addLast(state)
         if (spacingStates.size > 80) spacingStates.removeFirst()
+    }
+
+    private fun matchingStyle(page: PageVersion, selected: Set<String>) = styleStates.lastOrNull {
+        it.page.same(page) && it.selection == selected
+    }
+
+    private fun rememberStyle(state: StyleState) {
+        styleStates.addLast(state)
+        if (styleStates.size > 80) styleStates.removeFirst()
     }
 
     fun gestureFinished() {
@@ -255,9 +295,9 @@ internal class BoardSmartScript(private val editor: BoardEngine, private val inp
                 }
                 if (next != null) {
                     if (current(next)) submit(next)
-                    else if (applied && request.retrySpacing != null && next.retrySpacing != null &&
+                    else if (applied && request.retrySelectionEdit != null && next.retrySelectionEdit != null &&
                         next.settings == generation && next.page.same(request.page) && next.selection == editor.selection) {
-                        next.retrySpacing.invoke()
+                        next.retrySelectionEdit.invoke()
                     } else next.complete?.invoke(SmartScriptEditResult.CANCELLED)
                 }
             }
@@ -316,6 +356,7 @@ internal class BoardSmartScript(private val editor: BoardEngine, private val inp
     fun resetDocument() {
         invalidate(clearHistory = true)
         spacingStates.clear()
+        styleStates.clear()
     }
 
     override fun close() {

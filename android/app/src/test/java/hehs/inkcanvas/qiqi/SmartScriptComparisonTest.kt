@@ -5,6 +5,7 @@ import hehs.inkcanvas.qiqi.board.HANDWRITING_PREVIEW_HEIGHT
 import hehs.inkcanvas.qiqi.board.HANDWRITING_PREVIEW_WIDTH
 import hehs.inkcanvas.qiqi.board.SmartScriptMode
 import hehs.inkcanvas.qiqi.board.SmartScriptSettings
+import hehs.inkcanvas.qiqi.board.SmartScriptStyle
 import hehs.inkcanvas.qiqi.board.Stroke
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -27,6 +28,9 @@ class SmartScriptComparisonTest {
         assertNotEquals(refined, sample.refine(settings.copy(optimizeCjk = false)))
         assertNotEquals(refined, sample.refine(settings.copy(characterSpacing = 1.8f)))
         assertNotEquals(refined, sample.refine(settings.copy(lineSpacing = 1.6f)))
+        val styled = SmartScriptStyle.entries.map { sample.refine(settings.copy(style = it)) }
+        assertEquals(SmartScriptStyle.entries.size, styled.toSet().size)
+        for (style in SmartScriptStyle.entries) assertSame(sample.original, sample.refine(SmartScriptSettings(style = style)))
         assertEquals(original, sample.original)
     }
 
@@ -34,7 +38,9 @@ class SmartScriptComparisonTest {
         val sample = SmartScriptSample(-1)
         val settings = SmartScriptMode.entries.flatMap { mode ->
             listOf(.6f, 1f, 1.8f).flatMap { characters ->
-                listOf(.8f, 1f, 2f).map { lines -> SmartScriptSettings(mode, characters, lines) }
+                listOf(.8f, 1f, 2f).flatMap { lines ->
+                    SmartScriptStyle.entries.map { SmartScriptSettings(mode, characters, lines, style = it) }
+                }
             }
         }
         for (profile in settings) {
