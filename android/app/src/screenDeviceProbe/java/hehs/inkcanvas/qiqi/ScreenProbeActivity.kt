@@ -21,6 +21,7 @@ internal class ScreenProbeActivity : MainActivity() {
     private val frame = Runnable { publish() }
     private var reader: PdfReader? = null
     private var morph: ScreenMorphProbe? = null
+    private var enb: ScreenEnbProbe? = null
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -28,7 +29,20 @@ internal class ScreenProbeActivity : MainActivity() {
             if (!isFinishing && !isDestroyed) showSyntheticReader()
         } else if (intent.getBooleanExtra("synthetic-morph", false)) window.decorView.post {
             if (!isFinishing && !isDestroyed) morph = ScreenMorphProbe(this).also { it.show() }
+        } else if (intent.getBooleanExtra("synthetic-enb", false)) window.decorView.post {
+            if (!isFinishing && !isDestroyed) enb = ScreenEnbProbe(this).also { it.start() }
         }
+    }
+
+    override fun pick(mimes: List<String>, result: (Uri?) -> Unit) {
+        val probe = enb
+        if (probe == null) super.pick(mimes, result) else result(probe.pick())
+    }
+
+    override fun saveAs(name: String, mime: String, result: (Uri?) -> Unit) {
+        val probe = enb
+        if (probe == null || mime != hehs.inkcanvas.qiqi.board.ENB_MIME) super.saveAs(name, mime, result)
+        else result(probe.output())
     }
 
     private fun showSyntheticReader() {
@@ -72,6 +86,7 @@ internal class ScreenProbeActivity : MainActivity() {
     override fun onDestroy() {
         reader?.close()
         morph?.close()
+        enb?.close()
         super.onDestroy()
     }
 

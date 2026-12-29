@@ -10,6 +10,8 @@
     <application>
         <activity android:name=".MainActivity" tools:node="remove" />
         <service android:name=".plugins.InkCastCaptureService" tools:node="remove" />
+        <provider android:name=".ScreenEnbProbeProvider" android:authorities="${applicationId}.enb-qa"
+            android:exported="false" />
         <activity android:name=".ScreenProbeActivity" android:exported="true"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|uiMode|density|fontScale|layoutDirection|locale"
             android:excludeFromRecents="true" android:resizeableActivity="true" android:windowSoftInputMode="adjustResize" />
