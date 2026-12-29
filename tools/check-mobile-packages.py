@@ -1,4 +1,4 @@
-"""Verify that both app packages ship the same offline document and physics engines.
+"""Verify the shared document and physics engines and pinned presenter package.
 
 Run after building both clients. Pass explicit .apk or .hap paths for single-package checks.
 Use --office-only for the standalone Office device harness.
@@ -55,7 +55,15 @@ def verify(path, include_pdf=True):
         pdf_base = "assets/pdf-fallback/" if android else "resources/rawfile/pdf-fallback/"
         for file in pdf_assets:
             compare(pdf_base + file.relative_to(PDF_ENGINE).as_posix(), file)
-        if include_pdf:  # The Office-only test harness does not host the lab.
+        if include_pdf:  # The Office-only test harness does not host the lab or presenter.
+            plugins = json.loads((ROOT / "shared/plugins/catalog.json").read_text(encoding="utf-8"))["Plugins"]
+            version = next(p["Version"] for p in plugins if p["Id"] == "inkcanvas.visualizer")
+            filename = f"visualizer-{version}.icplugin"
+            directory = "assets/plugins/" if android else "resources/rawfile/plugins/"
+            compare(directory + filename, ENGINE.parent / "plugins" / filename)
+            for name in entries:
+                if name.startswith(directory + "visualizer-") and name != directory + filename:
+                    issues.append(f"Unexpected presenter package {name}")
             lab_base = "assets/physics/" if android else "resources/rawfile/physics/"
             for name in LAB_FILES:
                 compare(lab_base + name, LAB_ENGINE / name)
@@ -89,7 +97,7 @@ def verify(path, include_pdf=True):
     if issues:
         print(f"FAIL {path.name}", *issues, sep="\n  ")
         return False
-    pdf_summary = f", {len(pdf_assets)} PDF assets, {len(LAB_FILES)} lab assets" if include_pdf else ""
+    pdf_summary = f", {len(pdf_assets)} PDF assets, {len(LAB_FILES)} lab assets, 1 presenter package" if include_pdf else ""
     print(f"PASS {path.name} - {len(assets)} renderer assets{pdf_summary}, {len(notices)} notices, both icon fonts, {language_count} JSON locales")
     return True
 

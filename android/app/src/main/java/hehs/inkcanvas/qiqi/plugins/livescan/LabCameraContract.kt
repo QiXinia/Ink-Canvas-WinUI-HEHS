@@ -11,12 +11,12 @@ import android.os.IBinder
 import android.os.Parcel
 import android.os.ResultReceiver
 
-/** A separate LiveScan activity sends bounded numeric readings. This route grants no URI access. */
+/** A private camera activity sends bounded numeric readings. This route grants no URI access. */
 internal object LabCameraContract {
     private const val HOST = LiveScanContract.HOST
     private const val PLUGIN = LiveScanContract.PLUGIN
     private const val ACTION = "$PLUGIN.LAB_CAMERA_V1"
-    private val camera = ComponentName(PLUGIN, "$PLUGIN.LabCameraActivity")
+    private val camera = ComponentName(HOST, "$PLUGIN.LabCameraActivity")
     private val host = ComponentName(HOST, "$HOST.MainActivity")
     private const val GRANTS = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
         Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
@@ -49,9 +49,10 @@ internal object LabCameraContract {
     @Suppress("DEPRECATION")
     fun available(context: Context): Boolean = runCatching {
         val pm = context.packageManager
-        if (context.packageName != HOST || !pm.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY) || !sameSigner(pm)) return false
+        if (context.packageName != HOST || !pm.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)) return false
         val info = pm.getActivityInfo(camera, 0)
-        info.enabled && info.applicationInfo.enabled && info.exported
+        info.enabled && info.applicationInfo.enabled && !info.exported &&
+            info.packageName == context.packageName && info.applicationInfo.uid == context.applicationInfo.uid
     }.getOrDefault(false)
 
     fun intent(request: Request, labels: Labels, receiver: ResultReceiver, lifetime: IBinder = Binder()): Intent =
@@ -65,7 +66,7 @@ internal object LabCameraContract {
         }
 
     fun receive(activity: Activity): Pending? {
-        if (activity.packageName != PLUGIN || activity.callingActivity != host || !sameSigner(activity.packageManager)) return null
+        if (activity.callingActivity != host || !available(activity)) return null
         return validate(activity.intent)
     }
 
@@ -117,11 +118,9 @@ internal object LabCameraContract {
             }
         }
     }
-
-    private fun sameSigner(pm: PackageManager) = pm.checkSignatures(HOST, PLUGIN) == PackageManager.SIGNATURE_MATCH
 }
 
-/** Parcel the Binder as the framework class, so a companion never needs the host callback subclass. */
+/** Parcel the Binder as the framework class, so the private activity does not need the host callback subclass. */
 internal fun ResultReceiver.forRemoteProcess(): ResultReceiver {
     val parcel = Parcel.obtain()
     return try {

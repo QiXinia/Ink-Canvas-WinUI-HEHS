@@ -14,7 +14,6 @@ $root = Split-Path -Parent $PSScriptRoot
 $cache = Join-Path $root '.android-cache'
 $apk = Join-Path $root 'android/app/build/outputs/apk/debug/app-debug.apk'
 $evidencePath = Join-Path $root 'artifacts/android-ui'
-$scannerApk = Join-Path $root 'android/livescan/build/outputs/apk/debug/livescan-debug.apk'
 
 function Assert-AndroidStep([string] $operation) {
     if ($LASTEXITCODE -ne 0) { throw "$operation failed ($LASTEXITCODE)" }
@@ -53,9 +52,6 @@ try {
         $arguments += "-PandroidEvidenceDir=$evidencePath"
     }
     $arguments += ':app:testDebugUnitTest', ':app:assembleDebug', ':app:lintDebug'
-    if ($LiveScan) {
-        $arguments += ':livescan:testDebugUnitTest', ':livescan:assembleDebug', ':livescan:lintDebug'
-    }
     & $gradle @arguments
     $buildExit = $LASTEXITCODE
     if (Test-Path -LiteralPath $apk) { & (Join-Path $PSScriptRoot 'prune-builds.ps1') }
@@ -70,19 +66,8 @@ try {
         }
     }
     if ($LiveScan) {
-        if (-not $sdk -or -not (Test-Path -LiteralPath $signer)) {
-            throw 'Build Tools 35.0.0 is required to check the LiveScan APK signature.'
-        }
-        # LiveScan checks its caller and the host checks LiveScan. Both need the same signing identity.
-        $digests = foreach ($package in $apk, $scannerApk) {
-            $certificates = & $signer verify --print-certs $package
-            Assert-AndroidStep 'LiveScan and Ink Canvas APK signatures'
-            $lines = @($certificates | Where-Object { $_ -match '^Signer #\d+ certificate SHA-256 digest: [\da-f]{64}$' })
-            if ($lines.Count -ne 1) { throw "Expected one signing certificate for $package" }
-            $lines[0]
-        }
-        if ($digests[0] -ne $digests[1]) { throw 'The LiveScan and main APK signing certificates differ.' }
-        Write-Output "LiveScan debug APK $scannerApk (matching signer)"
+        # Keep the former switch compatible. The camera and its tests now ship in :app.
+        Write-Output "Camera and video presenter verified in the main APK $apk"
     }
     & python.exe tools/check-mobile-packages.py $apk
     Assert-AndroidStep 'APK shared assets'

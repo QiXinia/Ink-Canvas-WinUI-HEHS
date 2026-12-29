@@ -22,8 +22,8 @@
 | 画布漫游 | 从画纸与视图设置开启漫游缩略图，点击或拖动可跳转到画布上的指定位置。收起工具栏可同时隐藏缩略图。 |
 | 智能书写 | 在「更多 → 快捷工具」或「设置 → 书写」开启。可整理当前图层，也可选中笔迹后单独调整字距和行距。 |
 | 分享 | 点击分享，选择当前页 PNG、当前板 PDF 或含主板与侧板的 ICINK。系统分享面板会等待用户选择接收方。 |
-| 纸张扫描 | 可用系统相机拍照或从图库导入。安装同签名的 [LiveScan 插件](livescan/README.md) 后，点「实时」即可在取景时查看纸边，再拍摄并校正。 |
-| 视频展台 | 从「更多功能」或文件菜单的「插入」打开。安装同签名的 [LiveScan 插件](livescan/README.md) 后，可取景、冻结画面、标注，再把照片作为可移动对象插入当前白板，或经配对发送至 Windows。 |
+| 纸张扫描 | 可用系统相机拍照或从图库导入。点「实时」即可在[应用内取景器](VISUALIZER.md)查看纸边，再拍摄并校正。 |
+| 视频展台 | 从「更多功能」或文件菜单的「插入」打开。在主应用中安装[展台资源包](VISUALIZER.md)即可取景、冻结画面、标注，再把照片作为可移动对象插入当前白板，或经配对发送至 Windows。 |
 | 手机或平板翻页 | 在「更多功能 → 学科与扩展 → 跨端笔迹插件」点「白板翻页器」，扫码连接 Windows 电脑。可查看页码、翻动已有白板页面、刷新状态和断开。 |
 
 调色盘支持色相、饱和度、亮度和 `#RRGGBB` 输入，可记住最近 9 个自定义颜色。长按色块可移除。黑板、绿板与浅色纸张之间切换时，默认笔色会随底色调整。
@@ -126,14 +126,14 @@ python.exe tools/check-mobile-packages.py android/app/build/outputs/apk/debug/ap
 pwsh -NoProfile -File tools/prune-builds.ps1
 ```
 
-Windows 一键验证脚本会检查共享资源，若已设置 `ANDROID_HOME` 还会调用 SDK 签名校验器。加 `-Evidence` 生成界面截图和 PDF 样例，并用 Node 24 运行与鸿蒙共用的 PDF 批注脚本。已有完整项目工具缓存时可加 `-UseProjectCache -Offline`。加 `-LiveScan` 可同时构建、测试和检查[取景插件](livescan/README.md)，验证两个 APK 的签名证书一致。
+Windows 一键验证脚本会检查共享资源，若已设置 `ANDROID_HOME` 还会调用 SDK 签名校验器。加 `-Evidence` 生成界面截图和 PDF 样例，并用 Node 24 运行与鸿蒙共用的 PDF 批注脚本。已有完整项目工具缓存时可加 `-UseProjectCache -Offline`。主应用的测试已包括[取景、展台](VISUALIZER.md)和物理实验相机，旧命令中的 `-LiveScan` 仍可使用。
 
 ```powershell
-pwsh -NoProfile -File tools/android-build.ps1 -Evidence -LiveScan
+pwsh -NoProfile -File tools/android-build.ps1 -Evidence
 node tools/android-pdf-interop.mjs artifacts/android-ui/reader-erase-docx.pdf artifacts/android-ui/reader-erase-pptx.pdf
 ```
 
-主包路径为 `android/app/build/outputs/apk/debug/app-debug.apk`，可选插件路径为 `android/livescan/build/outputs/apk/debug/livescan-debug.apk`。两者都使用本地调试签名。请使用自己的发布密钥完成正式签名，勿提交密钥。构建目录和本机工具缓存不进入版本库。
+主包路径为 `android/app/build/outputs/apk/debug/app-debug.apk`，使用本地调试签名。请使用自己的发布密钥完成正式签名，勿提交密钥。构建目录和本机工具缓存不进入版本库。
 
 ## 互通与验证范围
 
@@ -149,7 +149,7 @@ node tools/android-pdf-interop.mjs artifacts/android-ui/reader-erase-docx.pdf ar
 - PDF 阅读器的另存副本会用仓库中的离线 pdf-lib 重写 PDF，保留原始页面文字流、书签、链接和其他批注。旋转、裁切和页面单位计入批注位置。只在缓存副本中移除已完整解码的 Ink Canvas 批注，并添加新的可编辑 Stamp。另存时会比对来源和目标文件的内容 URI 与文档 ID，误选源文件或取消选择后可继续编辑。此流程会生成新文件，不能用于数字签名或需要永久涂销原文的场景。
 - 白板 PDF 导出把纸张、图片、文字和公式作为背景，笔迹另存为可见的矢量 Stamp，并写入 Windows 和鸿蒙可读取的 ICK4 笔迹、原始图层字节和可选轮廓。导入时仅在缓存副本中剥离已成功解码的批注，保留原始文件。导入白板后背景为图像，原 PDF 书签、表单和可选文本不会转入新白板。
 - 普通 PDF 的页面结构另存和旧版专用墨迹解包受共享解析器的 48 MiB 限制。大文件增量另存保留原页序和已存在的批注。遇到旧批注无法恢复时，应用会在复制页面前提示。PDF 搜索依赖文档内的文字层，最多返回 500 个结果。
-- 系统文件选择器负责导入和另存。普通相机通过临时内容 URI 写入私有缓存，扫码配对只接收相机返回的内存缩略图。应用只声明网络权限，禁用明文流量。退出前可保存或丢弃更改，未保存的白板使用应用内单份恢复草稿。
+- 系统文件选择器负责导入和另存。普通相机通过临时内容 URI 写入私有缓存，扫码配对只接收相机返回的内存缩略图。相机、麦克风和位置按所选功能申请权限。跨应用批注需单独允许显示悬浮窗，屏幕共享由系统逐次确认。退出前可保存或丢弃更改，未保存的白板使用应用内单份恢复草稿。
 - JVM 测试使用 API 35 Robolectric 原生图形渲染，界面证据保存到 `artifacts/android-ui`。PDF 阅读器测试回放真实画板渲染的页面，Office 与扫描界面测试回放解析响应。真机 PDFium、系统 WebView、相机、硬件压感和跨设备传输需另行实测。
 - 可选 `-CheckInterop` 会额外构建 Windows 读取器，验证 Android 的白板 PDF、保留源文件文字层和链接的旋转页副本、逆序与旋转后的批注位置和笔尖方向、鸿蒙 Office 重绘的 PDF，并运行三端 ICINK / UInk 验证。先还原 `tools/InkCanvas.VectorGen` 的 .NET 11 依赖并准备 [独立 Kotlin 编译器](BOARD.md)。
 

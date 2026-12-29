@@ -2,11 +2,7 @@ package hehs.inkcanvas.qiqi.lab
 
 import android.content.ComponentName
 import android.content.Intent
-import android.content.pm.ActivityInfo
-import android.content.pm.ApplicationInfo
-import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
-import android.content.pm.Signature
 import android.net.Uri
 import android.os.Bundle
 import android.os.Parcel
@@ -56,7 +52,7 @@ class LabCameraEventsTest {
         assertEquals("spectroscopy", LabCameraEvents.stopped(spectrum).getString("source"))
     }
 
-    @Test fun companionRejectsGrantsWrongProtocolAndMalformedMeasurements() {
+    @Test fun privateCameraRejectsGrantsWrongProtocolAndMalformedMeasurements() {
         val intent = Camera.intent(light, labels, ResultReceiver(null))
         assertEquals(light, Camera.validate(intent)?.request)
         assertNull(Camera.validate(Intent(intent).setData(Uri.parse("content://example/exposure"))))
@@ -75,7 +71,7 @@ class LabCameraEventsTest {
         assertNull(invalidSpectrum(spectrumValues.copyOf().apply { this[1] = 39.0 }))
     }
 
-    @Test fun theCameraIntentParcelsOnlyPlatformTypesAcrossApplications() {
+    @Test fun theCameraIntentParcelsOnlyPlatformTypes() {
         val callback = object : ResultReceiver(null) {
             override fun onReceiveResult(code: Int, result: Bundle?) = Unit
         }
@@ -91,36 +87,15 @@ class LabCameraEventsTest {
         assertTrue(decoded.lifetime.isBinderAlive)
     }
 
-    @Suppress("DEPRECATION")
-    @Test fun oldAndDifferentlySignedCompanionsDoNotAdvertiseCameraExperiments() {
+    @Test fun cameraExperimentsNeedASupportedPrivateActivityAndHardware() {
         val context = RuntimeEnvironment.getApplication()
         val pm = shadowOf(context.packageManager)
-        val host = context.packageManager.getPackageInfo(LiveScanContract.HOST, 0)
-        val signer = Signature(byteArrayOf(1, 7, 3))
-        host.signatures = arrayOf(signer)
-        pm.installPackage(host)
+        val camera = ComponentName(LiveScanContract.HOST, "${LiveScanContract.PLUGIN}.LabCameraActivity")
+        val info = context.packageManager.getActivityInfo(camera, 0)
+        assertFalse(info.exported)
         pm.setSystemFeature(PackageManager.FEATURE_CAMERA_ANY, true)
-        val plugin = PackageInfo().apply {
-            packageName = LiveScanContract.PLUGIN
-            applicationInfo = ApplicationInfo().apply { packageName = LiveScanContract.PLUGIN; enabled = true }
-            signatures = arrayOf(signer)
-            activities = emptyArray()
-        }
-        pm.installPackage(plugin)
-        assertFalse(Camera.available(context))
-        plugin.activities = arrayOf(ActivityInfo().apply {
-            packageName = LiveScanContract.PLUGIN
-            name = "${LiveScanContract.PLUGIN}.LabCameraActivity"
-            applicationInfo = plugin.applicationInfo
-            enabled = true
-            exported = true
-        })
-        plugin.signatures = arrayOf(Signature(byteArrayOf(2, 9, 5)))
-        pm.installPackage(plugin)
-        assertFalse(Camera.available(context))
-        plugin.signatures = arrayOf(signer)
-        pm.installPackage(plugin)
         assertTrue(Camera.available(context))
+        assertEquals(camera, Camera.intent(light, labels, ResultReceiver(null)).component)
         pm.setSystemFeature(PackageManager.FEATURE_CAMERA_ANY, false)
         assertFalse(Camera.available(context))
     }

@@ -19,10 +19,11 @@ internal interface FeatureHost {
     fun str(key: String, vararg args: Any): String
     /** A successful consumer owns the temporary image and deletes it after use. */
     fun capturePhoto(result: (File?) -> Unit)
-    /** Optional same-signer capture. Cancellation never starts a second camera. */
+    /** Private in-app capture. Cancellation never starts a second camera. */
     fun hasLiveScan(): Boolean = false
     fun captureLiveScan(result: (File?) -> Unit) = result(null)
     fun openVisualizer(share: (File?) -> Unit) {}
+    fun offerVisualizerInstall() = message(str("app.extensions.mobilePackageHint"))
     fun hasLivePresentation(): Boolean = false
     fun startLivePresentation(frame: (ByteArray) -> Unit, finished: () -> Unit) = finished()
     fun stopLivePresentation() {}

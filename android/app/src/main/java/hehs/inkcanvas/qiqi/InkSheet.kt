@@ -303,6 +303,7 @@ internal class InkSheet(
         window.setLayout(width, root.measuredHeight.coerceAtMost(height))
     }
 
+    val showing: Boolean get() = dialog.isShowing
     fun dismiss() = dialog.dismiss()
 
     fun hideHeader() {

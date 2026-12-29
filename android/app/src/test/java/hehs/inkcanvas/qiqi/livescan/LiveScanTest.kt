@@ -6,7 +6,6 @@ import android.content.ClipData
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.content.pm.Signature
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Rect
@@ -15,6 +14,7 @@ import android.net.Uri
 import android.util.Range
 import android.view.View
 import android.view.ViewGroup
+import hehs.inkcanvas.qiqi.ExchangeProvider
 import hehs.inkcanvas.qiqi.plugins.livescan.LiveScanContract as Contract
 import org.junit.Assert.*
 import org.junit.Test
@@ -43,17 +43,14 @@ class LiveScanTest {
     }
 
     @Suppress("DEPRECATION")
-    @Test fun signedHostCanAskOnceAndRefusalReturnsWithoutStartingAnotherCamera() {
+    @Test fun privateHostCanAskOnceAndRefusalReturnsWithoutStartingAnotherCamera() {
         val owner = Robolectric.buildActivity(LiveScanActivity::class.java, request())
         val activity = owner.get()
         val shadow = shadowOf(activity)
-        val pm = shadowOf(activity.packageManager)
-        val caller = ComponentName(Contract.HOST, "${Contract.HOST}.MainActivity")
-        val signature = Signature(byteArrayOf(1, 2, 3))
-        pm.addActivityIfNotPresent(caller)
-        pm.getInternalMutablePackageInfo(Contract.HOST).signatures = arrayOf(signature)
-        pm.getInternalMutablePackageInfo(Contract.PLUGIN).signatures = arrayOf(signature)
-        shadow.setCallingActivity(caller)
+        val target = ExchangeProvider.file(activity, output)
+        target.parentFile!!.mkdirs()
+        assertTrue(target.createNewFile())
+        shadow.setCallingActivity(ComponentName(Contract.HOST, "${Contract.HOST}.MainActivity"))
         shadowOf(activity.application).denyPermissions(Manifest.permission.CAMERA)
         owner.create()
         try {
@@ -73,16 +70,13 @@ class LiveScanTest {
         } finally { owner.destroy() }
     }
 
-    @Suppress("DEPRECATION")
-    @Test fun hostNameWithoutMatchingSignatureDoesNotReachTheCamera() {
+    @Test fun unexpectedHostActivityDoesNotReachTheCamera() {
         val owner = Robolectric.buildActivity(LiveScanActivity::class.java, request())
         val activity = owner.get()
-        val pm = shadowOf(activity.packageManager)
-        val caller = ComponentName(Contract.HOST, "${Contract.HOST}.MainActivity")
-        pm.addActivityIfNotPresent(caller)
-        pm.getInternalMutablePackageInfo(Contract.HOST).signatures = arrayOf(Signature(byteArrayOf(1)))
-        pm.getInternalMutablePackageInfo(Contract.PLUGIN).signatures = arrayOf(Signature(byteArrayOf(2)))
-        shadowOf(activity).setCallingActivity(caller)
+        val target = ExchangeProvider.file(activity, output)
+        target.parentFile!!.mkdirs()
+        assertTrue(target.createNewFile())
+        shadowOf(activity).setCallingActivity(ComponentName(Contract.HOST, "${Contract.HOST}.OtherActivity"))
         owner.create()
         try {
             assertTrue(activity.isFinishing)
@@ -90,17 +84,36 @@ class LiveScanTest {
         } finally { owner.destroy() }
     }
 
-    @Test fun acceptsOnlyTheExplicitWriteGrantForOneHostJpeg() {
+    @Test fun rejectsMissingAndNonemptyOutputBeforeAskingForPermission() {
+        for (exists in listOf(false, true)) {
+            val owner = Robolectric.buildActivity(LiveScanActivity::class.java, request())
+            val activity = owner.get()
+            val target = ExchangeProvider.file(activity, output)
+            if (exists) {
+                target.parentFile!!.mkdirs()
+                target.writeText("keep")
+            }
+            shadowOf(activity).setCallingActivity(ComponentName(Contract.HOST, "${Contract.HOST}.MainActivity"))
+            owner.create()
+            try {
+                assertTrue(activity.isFinishing)
+                assertNull(shadowOf(activity).lastRequestedPermission)
+                if (exists) assertEquals("keep", target.readText())
+            } finally { owner.destroy() }
+        }
+    }
+
+    @Test fun acceptsOnlyAPrivateRequestWithoutGrantsForOneHostJpeg() {
         val intent = request()
-        assertEquals(Intent.FLAG_GRANT_WRITE_URI_PERMISSION, intent.flags)
-        assertEquals(Contract.PLUGIN, intent.component?.packageName)
+        assertEquals(0, intent.flags)
+        assertEquals(Contract.HOST, intent.component?.packageName)
         assertEquals(output, Contract.validate(intent) { it == output }?.output)
         assertNull(Contract.validate(request()) { false })
         fun rejected(change: Intent.() -> Unit) = assertNull(Contract.validate(request().apply(change)) { true })
         rejected { addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }
         rejected { addFlags(Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION) }
         rejected { addFlags(Intent.FLAG_GRANT_PREFIX_URI_PERMISSION) }
-        rejected { flags = 0 }
+        rejected { addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
         rejected { action = Intent.ACTION_VIEW }
         rejected { component = ComponentName(Contract.PLUGIN, "untrusted") }
         rejected { clipData!!.addItem(ClipData.Item(output)) }

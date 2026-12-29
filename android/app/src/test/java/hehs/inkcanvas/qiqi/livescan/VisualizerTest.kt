@@ -13,6 +13,9 @@ import android.net.Uri
 import android.util.Range
 import android.view.View
 import android.view.ViewGroup
+import hehs.inkcanvas.qiqi.plugins.PackageSource
+import hehs.inkcanvas.qiqi.plugins.VisualizerPackageRequest
+import hehs.inkcanvas.qiqi.plugins.VisualizerPackages
 import hehs.inkcanvas.qiqi.plugins.livescan.LiveScanContract as Contract
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -29,7 +32,8 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class VisualizerTest {
     private val uri = Uri.parse("content://hehs.inkcanvas.qiqi.exchange/19d97cb1-f6b6-43ba-af93-941e1b141e66.jpg")
-    private val names = mapOf(Contract.VISUALIZER to "Document Camera", Contract.CLOSE to "Back", Contract.CAPTURE to "Capture",
+    private val names = mapOf(Contract.VISUALIZER to "Document Camera", Contract.BACK to "Back",
+        Contract.START to "Start camera", Contract.COLOR to "Ink", Contract.WIDTH to "Line width", Contract.CAPTURE to "Capture",
         Contract.FREEZE to "Freeze", Contract.LIVE to "Live", Contract.RESUME to "Resume live", Contract.TORCH to "Fill light",
         Contract.ROTATE to "Rotate", Contract.MIRROR to "Mirror", Contract.INSERT to "Insert on board", Contract.SHARE to "Share to PC",
         Contract.GALLERY to "Open image", Contract.RETRY to "Retry camera", Contract.UNDO to "Undo", Contract.ANNOTATE to "Annotate",
@@ -37,7 +41,7 @@ class VisualizerTest {
     private fun name(key: String) = names[key] ?: key.substringAfterLast('.')
     private fun request() = Contract.requestVisualizer(uri, ::name)
 
-    @Test fun visualizerIsAnAdditiveSignedLaneInTheOriginalCaptureContract() {
+    @Test fun visualizerAddsControlsToThePrivateScannerContract() {
         val original = requireNotNull(Contract.validate(Contract.request(uri, ::name)) { true })
         val extended = requireNotNull(Contract.validate(request()) { it == uri })
         assertFalse(original.visualizer)
@@ -89,11 +93,47 @@ class VisualizerTest {
         clean.recycle()
     }
 
+    @Test fun eachStrokeKeepsItsPackageColorAndWidthAfterTransformUndoAndSnapshot() {
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        val pack = VisualizerPackages.verify(VisualizerPackageRequest().read(context, PackageSource.BUNDLED), PackageSource.BUNDLED)
+        val source = Bitmap.createBitmap(800, 800, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.WHITE) }
+        val photo = VisualizerPhoto(source, 0, false)
+        fun line(y: Float, color: Int, width: Int) {
+            assertTrue(photo.start(CameraPoint(.25f, y), pack.palette[color], pack.strokeWidths[width]))
+            photo.append(CameraPoint(.75f, y))
+            assertTrue(photo.end())
+        }
+        line(.25f, 2, 2)
+        line(.75f, 3, 0)
+        photo.rotate()
+        photo.flip()
+        val snapshot = photo.copyForOutput()
+        photo.undo()
+        val result = Bitmap.createBitmap(800, 800, Bitmap.Config.ARGB_8888)
+        val area = RectF(0f, 0f, 800f, 800f)
+        snapshot.draw(Canvas(result), area)
+        assertEquals(pack.palette[2], result.getPixel(202, 400))
+        assertEquals(pack.palette[3], result.getPixel(600, 400))
+        assertEquals(Color.WHITE, result.getPixel(602, 400))
+        photo.draw(Canvas(result), area)
+        assertEquals(Color.WHITE, result.getPixel(600, 400))
+        assertTrue(photo.edited)
+        photo.undo()
+        assertTrue(photo.edited)
+        photo.flip()
+        repeat(3) { photo.rotate() }
+        assertFalse(photo.edited)
+        source.recycle()
+        result.recycle()
+    }
+
     @Test fun phoneAndTabletKeepLiveFrozenAndFallbackActionsWithinReach() {
         val controller = Robolectric.buildActivity(Activity::class.java).setup()
         val labels = requireNotNull(Contract.validate(request()) { true }).labels
         val actions = mutableListOf<VisualizerAction>()
-        val panel = VisualizerView(controller.get(), labels, false, { actions += it }, {}, {}, {})
+        val data = VisualizerPackageRequest().read(controller.get(), PackageSource.BUNDLED)
+        val pack = VisualizerPackages.verify(data, PackageSource.BUNDLED)
+        val panel = VisualizerView(controller.get(), labels, false, { actions += it }, {}, {}, {}, pack)
         val size = FrameSize(1280, 960)
         val lens = Lens("0", CameraFormats(size, FrameSize(1600, 1200), null), false, 90,
             CaptureRequest.CONTROL_AF_MODE_AUTO, Range(-2, 2), 3f, Rect(0, 0, 4000, 3000), torch = true)

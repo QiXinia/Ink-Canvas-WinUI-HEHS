@@ -5,6 +5,7 @@ import android.app.Activity
 import android.content.ClipData
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Color
@@ -29,6 +30,7 @@ import hehs.inkcanvas.qiqi.board.InkBoard
 import hehs.inkcanvas.qiqi.features.FeatureSet
 import hehs.inkcanvas.qiqi.features.target
 import hehs.inkcanvas.qiqi.plugins.InkCastScreenCapture
+import hehs.inkcanvas.qiqi.plugins.NativePluginRuntime
 import hehs.inkcanvas.qiqi.plugins.livescan.LabCameraContract
 import hehs.inkcanvas.qiqi.plugins.livescan.LiveScanContract
 import java.io.File
@@ -57,6 +59,7 @@ internal open class MainActivity : Activity(), FeatureHost {
     private lateinit var viewport: FrameLayout
     private lateinit var busy: FrameLayout
     private var pickerResult: ((Uri?) -> Unit)? = null
+    private var cameraPermissionResult: ((Boolean) -> Unit)? = null
     private var labPermissionResult: (() -> Unit)? = null
     private var labCamera: LabCameraSession? = null
     private var pairingResult: ((Bitmap?) -> Unit)? = null
@@ -65,7 +68,7 @@ internal open class MainActivity : Activity(), FeatureHost {
     private var pendingDocument: IncomingDocument? = null
     private var foreground = false
     private var shortcutsLanguage: String? = null
-    private val capturing get() = pickerResult != null || pairingResult != null || galleryOpen
+    private val capturing get() = pickerResult != null || pairingResult != null || galleryOpen || cameraPermissionResult != null
     private var captureUri: Uri? = null
     private var captureForBoard = false
     private var visualizerCommand: ((Int, File?) -> Unit)? = null
@@ -397,21 +400,15 @@ internal open class MainActivity : Activity(), FeatureHost {
 
     private var livePresentationOpen = false
 
-    override fun hasLivePresentation() = LiveScanContract.installed(this, presentation = true)
+    override fun hasLivePresentation() = features.nativePlugins.ready(NativePluginRuntime.VISUALIZER)
+
+    override fun offerVisualizerInstall() {
+        if (!closed && !isFinishing) visualizerPanel()
+    }
 
     override fun openVisualizer(share: (File?) -> Unit) {
         if (closed || working || capturing) return
-        if (!LiveScanContract.installed(this, visualizer = true)) {
-            sheet(str(LiveScanContract.VISUALIZER)) {
-                text(str("app.inkCast.liveScanRequired"))
-                choices(
-                    InkChoice(str(LiveScanContract.CAPTURE), "Camera") { dismiss(); capture() },
-                    InkChoice(str(LiveScanContract.GALLERY), "ImageExport") { dismiss(); gallery() },
-                    InkChoice(str(LiveScanContract.SHARE), "Share") { dismiss(); share(null) }
-                )
-            }
-            return
-        }
+        if (!hasLivePresentation()) return offerVisualizerInstall()
         val target = target()
         val uri = runCatching { ExchangeProvider.create(this, "jpg") }.getOrElse {
             message(str("mobile.unavailable"))
@@ -421,7 +418,6 @@ internal open class MainActivity : Activity(), FeatureHost {
         visualizerCommand = { result, still ->
             when (result) {
                 LiveScanContract.REQUEST_SHARE, LiveScanContract.REQUEST_SHARE_STILL -> share(still)
-                LiveScanContract.REQUEST_GALLERY -> gallery()
             }
         }
         launchPicker(LiveScanContract.requestVisualizer(uri, ::str), uri) { source ->
@@ -442,15 +438,12 @@ internal open class MainActivity : Activity(), FeatureHost {
             }
         }
         val target = target()
-        val visualizer = LiveScanContract.installed(this, presentation = true, visualizer = true)
-        val request = if (visualizer) LiveScanContract.requestVisualizer(uri, ::str, receiver)
-            else LiveScanContract.request(uri, ::str, receiver)
+        val request = LiveScanContract.requestVisualizer(uri, ::str, receiver)
         livePresentationOpen = true
         launchPicker(request, uri) { result ->
             livePresentationOpen = false
             finished()
-            if (visualizer) files.acceptVisualizer(result, target)
-            else result?.let { ExchangeProvider.file(this, it).delete() }
+            files.acceptVisualizer(result, target)
         }
     }
 
@@ -519,7 +512,14 @@ internal open class MainActivity : Activity(), FeatureHost {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == LAB_PERMISSION_REQUEST) {
+        if (requestCode == CAMERA_PERMISSION_REQUEST) {
+            val result = cameraPermissionResult
+            cameraPermissionResult = null
+            val granted = permissions.singleOrNull() == Manifest.permission.CAMERA &&
+                grantResults.singleOrNull() == PackageManager.PERMISSION_GRANTED && cameraGranted()
+            if (!closed) result?.invoke(granted)
+            drainDocument()
+        } else if (requestCode == LAB_PERMISSION_REQUEST) {
             val result = labPermissionResult
             labPermissionResult = null
             result?.invoke()
@@ -534,9 +534,22 @@ internal open class MainActivity : Activity(), FeatureHost {
         } else result(file)
     }
 
+    private fun cameraGranted() = checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+
+    private fun afterCameraGrant(callback: (Boolean) -> Unit) {
+        if (closed || working || capturing || labPermissionResult != null) return callback(false)
+        if (cameraGranted()) return callback(true)
+        cameraPermissionResult = callback
+        try { requestPermissions(arrayOf(Manifest.permission.CAMERA), CAMERA_PERMISSION_REQUEST) }
+        catch (_: RuntimeException) {
+            cameraPermissionResult = null
+            callback(false)
+        }
+    }
+
     @Suppress("DEPRECATION")
-    override fun scanPairingPhoto(result: (Bitmap?) -> Unit) {
-        if (closed || working || capturing) return result(null)
+    override fun scanPairingPhoto(result: (Bitmap?) -> Unit) = afterCameraGrant { granted ->
+        if (!granted) return@afterCameraGrant result(null)
         pairingResult = result
         // Deliberately omit EXTRA_OUTPUT, ClipData and URI grants. The pairing code never
         // enters a board document, the capture exchange directory or saved instance state.
@@ -548,12 +561,11 @@ internal open class MainActivity : Activity(), FeatureHost {
         }
     }
 
-    private fun launchCamera(forBoard: Boolean, callback: (Uri?) -> Unit) {
-        if (closed || working || capturing) return callback(null)
+    private fun launchCamera(forBoard: Boolean, callback: (Uri?) -> Unit) = afterCameraGrant { granted ->
+        if (!granted) return@afterCameraGrant callback(null)
         val uri = runCatching { ExchangeProvider.create(this, "jpg") }.getOrElse {
             message(str("mobile.unavailable"))
-            callback(null)
-            return
+            return@afterCameraGrant callback(null)
         }
         val intent = Intent(MediaStore.ACTION_IMAGE_CAPTURE)
             .putExtra(MediaStore.EXTRA_OUTPUT, uri)
@@ -635,8 +647,7 @@ internal open class MainActivity : Activity(), FeatureHost {
                 acceptsDocument(it)
             }
             deliverResult(source)
-            if (command != null && (resultCode == LiveScanContract.REQUEST_SHARE ||
-                    resultCode == LiveScanContract.REQUEST_GALLERY)) command(resultCode, null)
+            if (command != null && resultCode == LiveScanContract.REQUEST_SHARE) command(resultCode, null)
         } else super.onActivityResult(requestCode, resultCode, data)
     }
 
@@ -758,6 +769,7 @@ internal open class MainActivity : Activity(), FeatureHost {
         stopLabCamera()
         screenCapture.stop()
         pairingResult = null
+        cameraPermissionResult = null
         labPermissionResult = null
         worker.shutdownNow()
         super.onDestroy()
@@ -770,5 +782,6 @@ internal open class MainActivity : Activity(), FeatureHost {
         private const val LAB_PERMISSION_REQUEST = 1178
         private const val SCREEN_CAPTURE_REQUEST = 1179
         private const val LAB_CAMERA_REQUEST = 1180
+        private const val CAMERA_PERMISSION_REQUEST = 1182
     }
 }

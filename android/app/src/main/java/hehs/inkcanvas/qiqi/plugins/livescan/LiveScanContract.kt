@@ -6,28 +6,23 @@ import android.content.ClipDescription
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Process
 import android.os.ResultReceiver
+import hehs.inkcanvas.qiqi.ExchangeProvider
 
-/** Both APKs compile this class. The only file crossing the boundary is an empty,
- * one-shot host URI. The camera process has no network or storage permission. */
+/** An unexported host activity writes one pre-created JPEG. No ambient URI grant is required. */
 internal object LiveScanContract {
     const val HOST = "hehs.inkcanvas.qiqi"
     const val PLUGIN = "$HOST.livescan"
     private const val ACTION = "$PLUGIN.CAPTURE_V1"
     private const val LABELS = "$PLUGIN.LABELS"
     private const val PREVIEW = "$PLUGIN.PREVIEW"
-    private const val PRESENTATION_VERSION = "$PLUGIN.presentationV1"
-    private const val VISUALIZER_VERSION = "$PLUGIN.visualizerV2"
     private const val VISUALIZER_LABELS = "$PLUGIN.VISUALIZER_LABELS"
     const val PREVIEW_FRAME = 1
     const val FRAME_BYTES = "$PLUGIN.FRAME_BYTES"
     const val REQUEST_SHARE = Activity.RESULT_FIRST_USER + 1
-    const val REQUEST_GALLERY = Activity.RESULT_FIRST_USER + 2
     const val REQUEST_SHARE_STILL = Activity.RESULT_FIRST_USER + 3
-    private val camera = ComponentName(PLUGIN, "$PLUGIN.LiveScanActivity")
+    private val camera = ComponentName(HOST, "$PLUGIN.LiveScanActivity")
     private val host = ComponentName(HOST, "$HOST.MainActivity")
     private val jpeg = Regex("content://hehs[.]inkcanvas[.]qiqi[.]exchange/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}[.]jpg")
     private const val GRANTS = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
@@ -59,18 +54,22 @@ internal object LiveScanContract {
     const val UNDO = "board.toolbar.undo"
     const val SHARE = "app.inkCast.sendMedia"
     const val GALLERY = "modules.other.visualizer.layout.openLocalImage"
+    const val START = "app.presentation.labCameraStart"
+    const val BACK = "dialogs.common.back"
+    const val COLOR = "modules.infinite.pens.inkColor"
+    const val WIDTH = "modules.geometry.plotWindow.lineWidth"
+    const val CANCEL = "dialogs.common.cancel"
+    const val DISCARD = "dialogs.common.discardChanges"
     private val keys = listOf(LIVE, CAPTURE, SWITCH, CLOSE, FOCUS, EV, ZOOM_IN, ZOOM_OUT, DENIED, UNAVAILABLE, FAILED, NO_FRAME)
     private val visualizerKeys = listOf(VISUALIZER, CAMERA_SWITCH, TORCH, RETRY, TAP_FOCUS, FREEZE, RESUME,
-        ROTATE, MIRROR, INSERT, ANNOTATE, UNDO, SHARE, GALLERY)
+        ROTATE, MIRROR, INSERT, ANNOTATE, UNDO, SHARE, GALLERY, START, BACK, COLOR, WIDTH, CANCEL, DISCARD)
 
     @Suppress("DEPRECATION")
-    fun installed(context: Context, presentation: Boolean = false, visualizer: Boolean = false): Boolean = runCatching {
-        val pm = context.packageManager
-        if (context.packageName != HOST || pm.checkSignatures(HOST, PLUGIN) != PackageManager.SIGNATURE_MATCH) return false
-        val info = pm.getActivityInfo(camera, if (presentation || visualizer) PackageManager.GET_META_DATA else 0)
-        info.enabled && info.applicationInfo.enabled && info.exported &&
-            (!presentation || info.metaData?.getBoolean(PRESENTATION_VERSION) == true) &&
-            (!visualizer || info.metaData?.getBoolean(VISUALIZER_VERSION) == true)
+    fun installed(context: Context): Boolean = runCatching {
+        if (context.packageName != HOST) return false
+        val info = context.packageManager.getActivityInfo(camera, 0)
+        info.enabled && info.applicationInfo.enabled && !info.exported &&
+            info.packageName == context.packageName && info.applicationInfo.uid == context.applicationInfo.uid
     }.getOrDefault(false)
 
     fun request(uri: Uri, label: (String) -> String): Intent = request(uri, label, null)
@@ -79,7 +78,6 @@ internal object LiveScanContract {
         require(jpeg.matches(uri.toString()))
         return Intent(ACTION).setComponent(camera).apply {
             clipData = ClipData(ClipDescription("LiveScan", arrayOf("image/jpeg")), ClipData.Item(uri))
-            addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
             putStringArrayListExtra(LABELS, keys.mapTo(ArrayList()) { label(it).take(200) })
             if (preview != null) putExtra(PREVIEW, preview.forRemoteProcess())
         }
@@ -93,18 +91,17 @@ internal object LiveScanContract {
                        val visualizer: Boolean = false)
 
     fun receive(activity: Activity): Pending? {
-        if (activity.packageName != PLUGIN || activity.callingActivity != host ||
-            activity.packageManager.checkSignatures(HOST, PLUGIN) != PackageManager.SIGNATURE_MATCH) return null
+        if (activity.callingActivity != host || !installed(activity)) return null
         return validate(activity.intent) { uri ->
-            activity.checkUriPermission(uri, Process.myPid(), Process.myUid(),
-                Intent.FLAG_GRANT_WRITE_URI_PERMISSION) == PackageManager.PERMISSION_GRANTED
+            val output = ExchangeProvider.file(activity, uri)
+            output.isFile && output.length() == 0L && !java.nio.file.Files.isSymbolicLink(output.toPath())
         }
     }
 
     @Suppress("DEPRECATION")
     internal fun validate(intent: Intent, writable: (Uri) -> Boolean): Pending? {
         if (intent.action != ACTION || intent.component != camera || intent.data != null ||
-            intent.flags and GRANTS != Intent.FLAG_GRANT_WRITE_URI_PERMISSION) return null
+            intent.flags and GRANTS != 0) return null
         val clip = intent.clipData ?: return null
         if (clip.itemCount != 1 || !clip.description.hasMimeType("image/jpeg")) return null
         val item = clip.getItemAt(0)

@@ -28,4 +28,3 @@ dependencyResolutionManagement {
 
 rootProject.name = 'InkCanvas'
 include ':app'
-include ':livescan'

@@ -10,6 +10,8 @@ import android.graphics.Path
 import android.graphics.RectF
 import android.media.ExifInterface
 import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import java.io.OutputStream
 import java.nio.ByteBuffer
 import kotlin.math.min
@@ -22,14 +24,21 @@ internal class VisualizerPhoto(val bitmap: Bitmap, initialRotation: Int, initial
         private set
     var mirror = initialMirror
         private set
-    private val strokes = ArrayList<List<CameraPoint>>()
+    private data class Stroke(val color: Int, val width: Int, val points: List<CameraPoint>)
+    private val initialOrientation = initialRotation to initialMirror
+    private val strokes = ArrayList<Stroke>()
     private var active: MutableList<CameraPoint>? = null
+    private var ink = 0xffe5484d.toInt()
+    private var weight = 4
+    val edited get() = annotated || rotation != initialOrientation.first || mirror != initialOrientation.second
     val annotated get() = strokes.isNotEmpty() || active != null
 
     fun rotate() { rotation = (rotation + 90) % 360 }
     fun flip() { mirror = !mirror }
-    fun start(point: CameraPoint): Boolean {
-        if (strokes.size >= 200) return false
+    fun start(point: CameraPoint, color: Int = 0xffe5484d.toInt(), width: Int = 4): Boolean {
+        if (strokes.size >= 200 || width !in 1..20 || active != null) return false
+        ink = color
+        weight = width
         active = mutableListOf(point)
         return true
     }
@@ -40,7 +49,7 @@ internal class VisualizerPhoto(val bitmap: Bitmap, initialRotation: Int, initial
 
     fun end(): Boolean {
         val stroke = active ?: return false
-        strokes += stroke
+        strokes += Stroke(ink, weight, stroke.toList())
         active = null
         return true
     }
@@ -80,20 +89,21 @@ internal class VisualizerPhoto(val bitmap: Bitmap, initialRotation: Int, initial
     }
 
     fun draw(canvas: Canvas, available: RectF) {
-        render(canvas, viewImage(available), strokes + listOfNotNull(active))
+        val current = active?.let { Stroke(ink, weight, it) }
+        render(canvas, viewImage(available), if (current == null) strokes else strokes + current)
     }
 
-    private fun render(canvas: Canvas, target: RectF, paths: List<List<CameraPoint>>) {
+    private fun render(canvas: Canvas, target: RectF, paths: List<Stroke>) {
         val saved = canvas.save()
         canvas.concat(transform(target))
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         canvas.drawBitmap(bitmap, 0f, 0f, paint)
-        paint.color = 0xffe42b33.toInt()
-        paint.strokeWidth = (min(bitmap.width, bitmap.height) / 200f).coerceAtLeast(2f)
         paint.strokeCap = Paint.Cap.ROUND
         paint.strokeJoin = Paint.Join.ROUND
         val path = Path()
-        for (points in paths) {
+        for ((color, width, points) in paths) {
+            paint.color = color
+            paint.strokeWidth = (min(bitmap.width, bitmap.height) * (width / 800f)).coerceAtLeast(1f)
             val start = points.first()
             if (points.size == 1) {
                 paint.style = Paint.Style.FILL
@@ -133,9 +143,28 @@ internal class VisualizerPhoto(val bitmap: Bitmap, initialRotation: Int, initial
     }
 
     companion object {
+        private const val MAX_IMAGE = 24 * 1024 * 1024
+
+        fun decode(input: InputStream): Bitmap? {
+            val buffer = ByteArray(16 * 1024)
+            val data = ByteArrayOutputStream()
+            while (true) {
+                if (Thread.currentThread().isInterrupted) return null
+                val count = input.read(buffer)
+                if (count < 0) break
+                if (count == 0 || data.size() + count > MAX_IMAGE) return null
+                data.write(buffer, 0, count)
+            }
+            return decodeImage(data.toByteArray())
+        }
+
         fun decode(data: ByteBuffer): Bitmap? {
-            if (data.remaining() !in 4..24 * 1024 * 1024) return null
-            val bytes = ByteArray(data.remaining()).also(data::get)
+            if (data.remaining() !in 4..MAX_IMAGE) return null
+            return decodeImage(ByteArray(data.remaining()).also(data::get))
+        }
+
+        private fun decodeImage(bytes: ByteArray): Bitmap? {
+            if (bytes.size !in 4..MAX_IMAGE) return null
             val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
             if (opts.outWidth <= 0 || opts.outHeight <= 0 || opts.outWidth.toLong() * opts.outHeight > 16_777_216)

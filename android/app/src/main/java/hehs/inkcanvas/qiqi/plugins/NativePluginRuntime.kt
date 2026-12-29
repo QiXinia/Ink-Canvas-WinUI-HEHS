@@ -43,9 +43,14 @@ internal class NativePluginRuntime(
 
     private fun disabled() = MobilePlugins.all().filterNot(::isEnabled).map(MobilePlugin::id)
 
-    private fun key(id: String) = "native-plugin-enabled:$id"
-
     companion object {
+        private fun key(id: String) = "native-plugin-enabled:$id"
+
+        fun isEnabled(context: android.content.Context, id: String): Boolean {
+            val declared = MobilePlugins.get(id) ?: return false
+            return context.getSharedPreferences("native-plugins", 0).getBoolean(key(id), declared.defaultEnabled)
+        }
+
         const val INKCAST = "inkcanvas.inkcast"
         const val EASYTIER = "inkcanvas.easytier"
         const val CLOUD = "inkcanvas.cloud-sync"

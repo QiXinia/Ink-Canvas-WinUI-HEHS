@@ -1188,12 +1188,83 @@ class WorkspaceUiTest {
         } finally { controller.pause().stop().destroy() }
     }
 
+    @Test fun visualizerCanBeInstalledDisabledAndRemovedWithoutStartingTheCamera() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val host = controller.get()
+        try {
+            host.preferences.edit().putString("locale", "zh-Hans").commit()
+            host.reloadAppearance()
+            layout(host, 360, 760)
+            val activity = shadowOf(host)
+            val original = host.board.revision
+            host.features.showVisualizer()
+            settle()
+            screenshot(measuredSheet(), "phone-presenter-install")
+            measuredSheet().tap(host.str("app.extensions.mobileInstallBundled"))
+            await { host.hasLivePresentation() }
+            screenshot(measuredSheet(), "phone-presenter-installed")
+            assertNull(activity.lastRequestedPermission)
+            assertNull(activity.nextStartedActivityForResult)
+            val toggle = measuredSheet().walk().filterIsInstance<android.widget.Switch>().single()
+            assertTrue(toggle.isChecked)
+            toggle.performClick()
+            settle()
+            assertFalse(host.hasLivePresentation())
+            assertFalse(measuredSheet().walk().first { it.contentDescription == host.str("dialogs.common.open") }.isEnabled)
+            measuredSheet().walk().filterIsInstance<android.widget.Switch>().single().performClick()
+            settle()
+            assertTrue(host.hasLivePresentation())
+            host.menus.pluginDirectory()
+            settle()
+            screenshot(measuredSheet(), "phone-plugin-directory")
+            measuredSheet().tap(host.str("app.module.visualizer"))
+            measuredSheet().tap(host.str("app.extensions.mobileRemovePackage"))
+            measuredSheet().tap(host.str("board.common.cancel"))
+            assertTrue(host.hasLivePresentation())
+            measuredSheet().tap(host.str("app.extensions.mobileRemovePackage"))
+            measuredSheet().tap(host.str("app.extensions.mobileRemovePackage"))
+            assertFalse(host.hasLivePresentation())
+            assertTrue(host.hasLiveScan())
+            assertNull(activity.lastRequestedPermission)
+            assertNull(activity.nextStartedActivityForResult)
+            assertEquals(original, host.board.revision)
+        } finally { controller.pause().stop().destroy() }
+    }
+
+    @Test fun visualizerSearchFindsTheActualModuleAndBackReturnsToTheSameCategory() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val host = controller.get()
+        try {
+            host.preferences.edit().putString("locale", "zh-Hans").commit()
+            host.reloadAppearance()
+            layout(host, 1024, 768)
+            host.menus.settings()
+            settle()
+            val search = measuredSheet().walk().filterIsInstance<EditText>().first()
+            search.setText("视频展台")
+            settle()
+            val title = host.str("app.module.visualizer")
+            val results = measuredSheet().walk().filter { it.contentDescription == title && it.isClickable }.toList()
+            assertTrue("Module search result missing", results.isNotEmpty())
+            results.last().performClick()
+            settle()
+            val modules = measuredSheet()
+            assertTrue(modules.walk().any { it.tag == "inkcanvas.visualizer" && it.isShown })
+            screenshot(modules, "tablet-plugin-settings")
+            modules.tap(title)
+            measuredSheet().tap(host.str("dialogs.common.back"))
+            assertTrue(measuredSheet().walk().any { it.tag == "inkcanvas.visualizer" && it.isShown })
+            assertNull(shadowOf(host).lastRequestedPermission)
+        } finally { controller.pause().stop().destroy() }
+    }
+
     @Test fun pairingCameraReceivesOnlyATemporaryInMemoryThumbnail() {
         val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
         val host = controller.get()
         try {
             val shadow = shadowOf(host)
             val results = mutableListOf<Bitmap?>()
+            shadowOf(host.application).grantPermissions(android.Manifest.permission.CAMERA)
             host.scanPairingPhoto { results += it }
             val first = shadow.nextStartedActivityForResult.intent
             assertEquals(android.provider.MediaStore.ACTION_IMAGE_CAPTURE, first.action)
@@ -2358,8 +2429,16 @@ class WorkspaceUiTest {
             assertEquals(Intent.ACTION_CREATE_DOCUMENT, save.action)
             shadow.receiveResult(save, Activity.RESULT_CANCELED, null)
             assertEquals(2, count)
+            shadowOf(host.application).denyPermissions(android.Manifest.permission.CAMERA)
             host.capture()
+            val permission = requireNotNull(shadow.lastRequestedPermission)
+            assertEquals("android.content.pm.action.REQUEST_PERMISSIONS", shadow.nextStartedActivityForResult.intent.action)
+            assertNull(shadow.nextStartedActivityForResult)
+            shadowOf(host.application).grantPermissions(android.Manifest.permission.CAMERA)
+            host.onRequestPermissionsResult(permission.requestCode, permission.requestedPermissions,
+                intArrayOf(android.content.pm.PackageManager.PERMISSION_GRANTED))
             val camera = shadow.nextStartedActivityForResult.intent
+            assertEquals(android.provider.MediaStore.ACTION_IMAGE_CAPTURE, camera.action)
             val uri = camera.clipData!!.getItemAt(0).uri
             val target = ExchangeProvider.file(host, uri)
             assertTrue(target.exists())
@@ -2612,6 +2691,7 @@ class WorkspaceUiTest {
             settle()
             dialog().window!!.decorView.tap(host.str("board.common.cancel"))
             assertEquals(before, host.board.revision)
+            shadowOf(host.application).grantPermissions(android.Manifest.permission.CAMERA)
             controller.newIntent(requireNotNull(actions.getValue(LaunchAction.CAMERA.id).intent))
             val shadow = shadowOf(host)
             val camera = shadow.nextStartedActivityForResult.intent

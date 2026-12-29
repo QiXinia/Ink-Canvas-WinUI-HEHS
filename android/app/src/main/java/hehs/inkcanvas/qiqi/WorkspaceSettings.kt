@@ -148,7 +148,7 @@ internal fun BoardMenus.settingsRows(state: SettingsState, reopen: () -> Unit) =
     }
     link(LOTTERY, "settings.lottery.openPanel.title", "People") { lottery.open() }
 
-    link(MODULES, "settings.nav.modules", "Library") { pluginDirectory(reopen) }
+    addAll(pluginRows(reopen))
 
     preference(ARCHIVE, "settings.archive.clearSaveInk.title", "clearSaveInk", false, "archive.clearSaveInk")
     link(ARCHIVE, "settings.archive.backupNow.title", "SaveCopy") { files.library.createSnapshot() }

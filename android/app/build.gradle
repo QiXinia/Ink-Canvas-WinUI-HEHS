@@ -156,6 +156,10 @@ def syncInkAssets = tasks.register('syncInkAssets', Sync) {
     from(new File(projectRoot, 'harmony/entry/src/main/resources/rawfile/physics')) {
         into 'physics'
     }
+    from(new File(projectRoot, 'harmony/entry/src/main/resources/rawfile/plugins')) {
+        include 'visualizer-*.icplugin'
+        into 'plugins'
+    }
     from(new File(projectRoot, 'harmony/entry/src/main/resources/rawfile/TimerDownNotice.wav'))
     from(new File(projectRoot, 'parity/i18n/locales.json'))
     from(new File(projectRoot, 'parity/icon-map.json'))

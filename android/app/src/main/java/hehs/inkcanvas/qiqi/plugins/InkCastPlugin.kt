@@ -420,7 +420,7 @@ internal class InkCastPlugin(
         }
         if (peer.mode == InkCastMode.LIVE && !host.hasLivePresentation()) {
             cancel()
-            host.message(s("app.inkCast.liveScanRequired"))
+            host.offerVisualizerInstall()
             return
         }
         panel(s(if (pages) "app.inkCast.pages" else if (peer.mode.streamsVideo) action else "app.inkCast.title")) {

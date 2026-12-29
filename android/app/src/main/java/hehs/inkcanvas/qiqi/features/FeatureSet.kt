@@ -16,6 +16,7 @@ import hehs.inkcanvas.qiqi.lab.LabSharing
 import hehs.inkcanvas.qiqi.plugins.EasyTierRoutes
 import hehs.inkcanvas.qiqi.plugins.InkCastPlugin
 import hehs.inkcanvas.qiqi.plugins.NativePluginRuntime
+import hehs.inkcanvas.qiqi.plugins.VisualizerPackages
 import hehs.inkcanvas.qiqi.plugins.livescan.LiveScanContract
 import hehs.inkcanvas.qiqi.pluginDirectory
 
@@ -118,7 +119,7 @@ internal class FeatureSet(private val host: FeatureHost) : AutoCloseable {
 
     fun showVisualizer() {
         if (closed) return
-        if (!enabled(NativePluginRuntime.VISUALIZER)) { disabled(); return }
+        if (!nativePlugins.ready(NativePluginRuntime.VISUALIZER)) { host.offerVisualizerInstall(); return }
         host.openVisualizer { file ->
             if (nativePlugins.ready(NativePluginRuntime.INKCAST)) plugins.openVisualizerShare(file)
             else { file?.delete(); disabled() }
@@ -147,7 +148,9 @@ internal class FeatureSet(private val host: FeatureHost) : AutoCloseable {
 
     private fun unavailable() = buildList {
         if (easyTier.candidates().isEmpty()) add(NativePluginRuntime.EASYTIER)
-        if (!LiveScanContract.installed(host.activity, visualizer = true)) add(NativePluginRuntime.VISUALIZER)
+        if (!LiveScanContract.installed(host.activity) || VisualizerPackages.current(host.activity) == null) {
+            add(NativePluginRuntime.VISUALIZER)
+        }
         if (!labPackaged) add(NativePluginRuntime.PHYSICS)
     }
 

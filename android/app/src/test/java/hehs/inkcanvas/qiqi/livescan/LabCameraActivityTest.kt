@@ -1,9 +1,7 @@
 package hehs.inkcanvas.qiqi.livescan
 
 import android.content.ComponentName
-import android.content.pm.ApplicationInfo
-import android.content.pm.PackageInfo
-import android.content.pm.Signature
+import android.content.pm.PackageManager
 import android.os.Binder
 import android.os.IBinder
 import android.os.Looper
@@ -52,7 +50,7 @@ class LabCameraActivityTest {
         }
     }
 
-    @Test fun aDeadMainAppClosesTheCompanionAndUnregistersTheWatcher() {
+    @Test fun aDeadSessionClosesPrivateCaptureAndUnregistersTheWatcher() {
         var death: IBinder.DeathRecipient? = null
         val lifetime = object : Binder() {
             override fun linkToDeath(recipient: IBinder.DeathRecipient, flags: Int) { death = recipient }
@@ -77,16 +75,7 @@ class LabCameraActivityTest {
     private fun confirmedHost(lifetime: IBinder = Binder()) = Robolectric.buildActivity(LabCameraActivity::class.java,
         Camera.intent(request, labels, ResultReceiver(null), lifetime)).apply {
         val activity = get()
-        val pm = shadowOf(activity.packageManager)
-        val signer = Signature(byteArrayOf(5, 11, 2))
-        val companion = activity.packageManager.getPackageInfo(LiveScanContract.PLUGIN, 0)
-        companion.signatures = arrayOf(signer)
-        pm.installPackage(companion)
-        pm.installPackage(PackageInfo().apply {
-            packageName = LiveScanContract.HOST
-            applicationInfo = ApplicationInfo().apply { packageName = LiveScanContract.HOST; enabled = true }
-            signatures = arrayOf(signer)
-        })
+        shadowOf(activity.packageManager).setSystemFeature(PackageManager.FEATURE_CAMERA_ANY, true)
         shadowOf(activity).setCallingActivity(ComponentName(LiveScanContract.HOST, "${LiveScanContract.HOST}.MainActivity"))
     }
 }

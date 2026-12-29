@@ -2,6 +2,7 @@ package hehs.inkcanvas.qiqi.livescan
 
 import android.Manifest
 import android.app.Activity
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Bitmap
@@ -16,7 +17,16 @@ import android.view.View
 import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.widget.Toast
+import android.window.OnBackInvokedDispatcher
+import hehs.inkcanvas.qiqi.BoardLayout
+import hehs.inkcanvas.qiqi.InkChoice
+import hehs.inkcanvas.qiqi.InkSheet
+import hehs.inkcanvas.qiqi.InkStrings
+import hehs.inkcanvas.qiqi.InkUi
 import hehs.inkcanvas.qiqi.WorkspaceInsetsController
+import hehs.inkcanvas.qiqi.acceptsDocument
+import hehs.inkcanvas.qiqi.plugins.NativePluginRuntime
+import hehs.inkcanvas.qiqi.plugins.VisualizerPackages
 import hehs.inkcanvas.qiqi.plugins.livescan.LiveScanContract as Contract
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.Executors
@@ -46,6 +56,15 @@ class LiveScanActivity : Activity(), SurfaceHolder.Callback, DisplayManager.Disp
     private var photo: VisualizerPhoto? = null
     private var annotate = false
     private var saving = false
+    private var cameraSelected = false
+    private var selectingImage = false
+    private var loadingImage = false
+    private var leavePrompt: InkSheet? = null
+    private val controlsUi by lazy {
+        val prefs = getSharedPreferences("workspace", MODE_PRIVATE)
+        val strings = InkStrings(assets, prefs.getString("locale", null), resources.configuration.locales[0])
+        InkUi(this, strings, prefs.getBoolean("filled", false))
+    }
     private var framePending = false
     private var frameChanged = false
     private val timeout = Runnable { fail(Contract.NO_FRAME) }
@@ -54,23 +73,29 @@ class LiveScanActivity : Activity(), SurfaceHolder.Callback, DisplayManager.Disp
         super.onCreate(savedInstanceState)
         setResult(RESULT_CANCELED)
         pending = runCatching { Contract.receive(this) }.getOrNull() ?: run { finish(); return }
+        cameraSelected = !pending.visualizer || pending.preview != null
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         selected = savedInstanceState?.getInt("selected") ?: 0
         extraRotation = savedInstanceState?.getInt("rotation") ?: 0
         extraMirror = savedInstanceState?.getBoolean("mirror") ?: false
         if (pending.visualizer) {
+            val pack = activePackage() ?: run { finish(); return }
             val stage = VisualizerView(this, pending.labels, pending.preview != null, ::visualizerAction,
-                { camera?.focus(it) }, ::magnify, ::photoChanged)
+                { camera?.focus(it) }, ::magnify, ::photoChanged, pack)
+            stage.layoutDirection = controlsUi.strings.direction
+            if (Build.VERSION.SDK_INT >= 33) {
+                onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) { leave() }
+            }
             visualizer = stage
             safeRegion = WorkspaceInsetsController(this, stage)
-            configureVisualizerWindow()
             setContentView(stage)
+            configureVisualizerWindow()
         } else {
             view = LiveView(this, pending.labels, presentation = pending.preview != null, onAction = ::action)
             setContentView(view)
         }
         preview.holder.addCallback(this)
-        if (!granted()) {
+        if (cameraSelected && !granted()) {
             if (savedInstanceState == null) requestCamera()
             else if (savedInstanceState.getBoolean("requesting")) requesting = true
             else fail(Contract.DENIED)
@@ -94,6 +119,11 @@ class LiveScanActivity : Activity(), SurfaceHolder.Callback, DisplayManager.Disp
         } else window.decorView.systemUiVisibility = window.decorView.systemUiVisibility and
             (View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR).inv()
     }
+
+    private fun activePackage() = if (NativePluginRuntime.isEnabled(this, NativePluginRuntime.VISUALIZER) &&
+        (pending.preview == null || canShare())) VisualizerPackages.current(this) else null
+
+    private fun canShare() = NativePluginRuntime.isEnabled(this, NativePluginRuntime.INKCAST)
 
     private fun requestCamera() {
         if (requesting || isFinishing) return
@@ -120,13 +150,15 @@ class LiveScanActivity : Activity(), SurfaceHolder.Callback, DisplayManager.Disp
     override fun onResume() {
         super.onResume()
         if (isFinishing) return
+        if (pending.visualizer && activePackage() == null) return finish()
         resumed = true
         getSystemService(DisplayManager::class.java)?.registerDisplayListener(this, main)
+        update()
         start()
     }
 
     private fun start() {
-        if (!resumed || requesting || isFinishing || photo != null || error != null) return
+        if (!cameraSelected || selectingImage || loadingImage || !resumed || requesting || isFinishing || photo != null || error != null) return
         if (!granted()) return fail(Contract.DENIED)
         lenses = runCatching { Lens.discover(requireNotNull(getSystemService(CameraManager::class.java))) }
             .getOrDefault(emptyList())
@@ -161,7 +193,8 @@ class LiveScanActivity : Activity(), SurfaceHolder.Callback, DisplayManager.Disp
     }
 
     private fun connect() {
-        if (!resumed || requesting || lenses.isEmpty() || camera != null || isFinishing || photo != null || error != null) return
+        if (!cameraSelected || selectingImage || loadingImage || !resumed || requesting || lenses.isEmpty() || camera != null ||
+            isFinishing || photo != null || error != null) return
         val holder = preview.holder
         val size = lens.formats.preview
         if (!holder.surface.isValid || holder.surfaceFrame.width() != size.width ||
@@ -218,17 +251,16 @@ class LiveScanActivity : Activity(), SurfaceHolder.Callback, DisplayManager.Disp
     }
 
     private fun visualizerAction(kind: VisualizerAction) {
-        if (isFinishing || saving) return
+        if (isFinishing || saving || leavePrompt?.showing == true) return
+        if (kind == VisualizerAction.BACK) return leave()
+        if (taking || requesting || selectingImage || loadingImage) return
         when (kind) {
-            VisualizerAction.BACK -> finish()
-            VisualizerAction.SHARE -> if (photo == null) finishFor(Contract.REQUEST_SHARE)
-                else output(Contract.REQUEST_SHARE_STILL)
-            VisualizerAction.GALLERY -> finishFor(Contract.REQUEST_GALLERY)
-            VisualizerAction.RETRY -> {
-                error = null
-                if (granted()) start() else requestCamera()
-                update()
+            VisualizerAction.BACK -> Unit
+            VisualizerAction.SHARE -> if (pending.preview == null && canShare()) {
+                if (photo == null) finishFor(Contract.REQUEST_SHARE) else output(Contract.REQUEST_SHARE_STILL)
             }
+            VisualizerAction.GALLERY -> if (pending.preview == null) beforeReplace(::pickImage)
+            VisualizerAction.START, VisualizerAction.RETRY -> chooseCamera()
             VisualizerAction.SWITCH -> if (!taking && lenses.size > 1) {
                 selected = (selected + 1) % lenses.size
                 select()
@@ -257,15 +289,103 @@ class LiveScanActivity : Activity(), SurfaceHolder.Callback, DisplayManager.Disp
                 } else current.flip()
                 photoChanged()
             }
-            VisualizerAction.RESUME -> {
-                discardPhoto()
-                error = null
-                start()
-            }
+            VisualizerAction.RESUME -> beforeReplace(::chooseCamera)
             VisualizerAction.ANNOTATE -> { annotate = !annotate; update() }
             VisualizerAction.UNDO -> { photo?.undo(); photoChanged() }
             VisualizerAction.INSERT -> output(RESULT_OK)
         }
+    }
+
+    @Deprecated("Handled by OnBackInvokedDispatcher on Android 13 and later")
+    override fun onBackPressed() = leave()
+
+    private fun leave() {
+        if (!saving && !isFinishing) beforeReplace { finish() }
+    }
+
+    private fun beforeReplace(action: () -> Unit) {
+        if (photo?.edited != true) return action()
+        if (leavePrompt?.showing == true) return
+        val config = resources.configuration
+        val layout = BoardLayout.forSize(config.screenWidthDp, config.screenHeightDp)
+        val title = pending.labels.getValue(Contract.VISUALIZER) + " · " + controlsUi.tr("modules.pdf.status.unsaved")
+        val prompt = InkSheet(controlsUi, title, layout, visualizer)
+        leavePrompt = prompt
+        prompt.apply {
+            onClose = { if (leavePrompt === prompt) leavePrompt = null }
+            command(InkChoice(pending.labels.getValue(Contract.INSERT), "Add") { dismiss(); output(RESULT_OK) })
+            command(InkChoice(pending.labels.getValue(Contract.DISCARD), "Delete", color = controlsUi.danger) {
+                dismiss()
+                action()
+            })
+            command(InkChoice(pending.labels.getValue(Contract.CANCEL), "Cancel") { dismiss() })
+            show()
+        }
+    }
+
+    private fun chooseCamera() {
+        if (activePackage() == null) return finish()
+        discardPhoto()
+        cameraSelected = true
+        error = null
+        update()
+        if (granted()) start() else requestCamera()
+        update()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun pickImage() {
+        selectingImage = true
+        stop()
+        try {
+            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "image/*"
+            }, PICK_IMAGE)
+        } catch (_: RuntimeException) {
+            selectingImage = false
+            imageFailed()
+        }
+    }
+
+    @Deprecated("Handles the system image picker")
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode != PICK_IMAGE) return super.onActivityResult(requestCode, resultCode, data)
+        if (!selectingImage || isFinishing || isDestroyed) return
+        selectingImage = false
+        if (resultCode != RESULT_OK) {
+            update()
+            start()
+            return
+        }
+        val uri = data?.data?.takeIf { acceptsDocument(it) } ?: return imageFailed()
+        loadingImage = true
+        update()
+        imageWorker.value.execute {
+            val bitmap = runCatching {
+                contentResolver.openInputStream(uri)?.use(VisualizerPhoto::decode)
+            }.getOrNull()
+            main.post {
+                loadingImage = false
+                if (isFinishing || isDestroyed) {
+                    bitmap?.recycle()
+                } else if (bitmap == null) imageFailed()
+                else {
+                    discardPhoto()
+                    cameraSelected = false
+                    error = null
+                    photo = VisualizerPhoto(bitmap, 0, false)
+                    photoChanged()
+                }
+            }
+        }
+    }
+
+    private fun imageFailed() {
+        Toast.makeText(this, pending.labels.getValue(Contract.FAILED), Toast.LENGTH_SHORT).show()
+        update()
+        start()
     }
 
     private fun finishFor(result: Int) {
@@ -365,8 +485,9 @@ class LiveScanActivity : Activity(), SurfaceHolder.Callback, DisplayManager.Disp
     private fun update() {
         val current = lenses.getOrNull(selected)
         if (::view.isInitialized) view.state(current, ready && !taking, lenses.size > 1, exposure, zoom)
-        visualizer?.state(current, ready, taking || saving || requesting, lenses.size > 1, torch, zoom, photo,
-            annotate, error?.let(pending.labels::getValue))
+        visualizer?.state(current, ready, taking || saving || requesting || selectingImage || loadingImage,
+            lenses.size > 1, torch, zoom, photo, annotate, error?.let(pending.labels::getValue),
+            idle = !cameraSelected && photo == null, canShare = canShare())
     }
 
     private fun stop() {
@@ -398,6 +519,7 @@ class LiveScanActivity : Activity(), SurfaceHolder.Callback, DisplayManager.Disp
     }
 
     override fun onDestroy() {
+        leavePrompt?.dismiss()
         if (::view.isInitialized || visualizer != null) preview.holder.removeCallback(this)
         stop()
         discardPhoto()
@@ -423,5 +545,8 @@ class LiveScanActivity : Activity(), SurfaceHolder.Callback, DisplayManager.Disp
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) = connect()
     override fun surfaceDestroyed(holder: SurfaceHolder) = stop()
 
-    private companion object { const val CAMERA = 1 }
+    private companion object {
+        const val CAMERA = 1
+        const val PICK_IMAGE = 2
+    }
 }

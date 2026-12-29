@@ -24,10 +24,10 @@
 | Word、PowerPoint | 本地打开 DOC、DOCX、PPT、PPTX、PPS、PPSX，查看与查找文字，在当前页书写，另存带可编辑笔迹的 PDF。 | 两端使用相同的页面引擎。鸿蒙可优先走系统能力并有原生正文读取路径。嵌入对象、动画、媒体和外部放映各有适用条件，见[阅读引擎](OFFICE-ENGINE.md)和[安卓放映](ANDROID-PRESENTATION.md)。 |
 | PDF | 支持单页、连续单页、连续双页、缩略图、页面整理、书写和图层批注。200 MiB 和 2,000 页样本支持离线阅读和批注另存。 | 大文件与加密 PDF 的增量另存仅追加可编辑的固定线宽墨迹，保留原页序、既有表单和第三方批注。加密副本保留原加密和权限。鸿蒙和 Android 的页面结构另存上限仍为 48 MiB。 |
 | 断点恢复 | 按文稿标识和原件校验重新定位未另存的笔迹，Word 另校验批注页图像。 | 本地恢复文件各自管理。需要保留跨端批注位置时，分享带固定页面底图的 PDF 副本。详见[恢复与防错页](MOBILE-INK-RECOVERY.md)。 |
-| 拍照和扫描 | 可导入照片、校正透视、增强纸面并插入白板，纸边跟踪采用[同一批样例](../shared/mobile/paper-tracking.json)。 | 安卓实时取景需要安装同签名的 [LiveScan](../android/livescan/README.md)，鸿蒙通过系统相机能力判断可用性。普通拍摄和图库导入保留。 |
+| 拍照和扫描 | 可导入照片、校正透视、增强纸面并插入白板，纸边跟踪采用[同一批样例](../shared/mobile/paper-tracking.json)。 | 安卓取景与扫描已[合入主应用](../android/VISUALIZER.md)，鸿蒙通过系统相机能力判断可用性。普通拍摄和图库导入保留。 |
 | 课堂和数学 | 倒计时、点名、课堂练习、计算、交互几何和函数绘图。 | [课堂工具](ANDROID-CLASSROOM.md)和[几何文件](../android/GEOMETRY.md)说明了安卓交互。GGB 支持的对象以两端实际识别范围为准。 |
 | 助教与云同步 | 本地处理文档后，由用户选择要交给助教的内容。可使用自托管服务同步文稿副本。 | 网络操作需要可用服务和相应凭据。阅读、书写和本地导出不依赖账号。[安卓同步](ANDROID-CLOUD.md)与鸿蒙各自处理登录和文件选择。 |
-| 跨端操作 | [InkCast](INKCAST.md) 可离线交换笔迹模板。手机和平板可与 Windows 在私有网络内配对，分别授权笔迹、当前白板翻页、文件展示或实时展台。照片可在 Windows 定格批注后插入白板，PDF 可按页导入。 | 每次配对只有一个用途。Android 实时展台需要同签名 LiveScan 插件。翻页只发送步长，返回页码、总页数和忙碌状态。手机没有桌面全局按键、任意脚本或跨应用控制入口。 |
+| 跨端操作 | [InkCast](INKCAST.md) 可离线交换笔迹模板。手机和平板可与 Windows 在私有网络内配对，分别授权笔迹、当前白板翻页、文件展示或实时展台。照片可在 Windows 定格批注后插入白板，PDF 可按页导入。 | 每次配对只有一个用途。两端均从应用内安装展台资源包。翻页只发送步长，返回页码、总页数和忙碌状态。手机没有桌面全局按键、任意脚本或跨应用控制入口。 |
 | 物理实验 | 用[物理实验室](../shared/physics/README.md)打开本地实验、记录数据、插入白板和双击回编。选中的曲线可通过同传或云协作展示。 | 蓝牙环境测量需手动选择已配对设备。实际输入取决于设备和权限。每条本地曲线最多 65,536 点，演示最多 256 点。外部实验采用受限的本地子集。 |
 | 插件与远程连接 | 按[三端插件目录](../shared/plugins/README.md)校验能力和依赖。EasyTier 扩展依赖同传，在已有专网内选择对端。 | 桌面核对本机的 EasyTier 工具、对端和路由，移动系统需已建立可用的 VPN。远程连接仍需按用途配对和确认。 |
 
@@ -54,7 +54,7 @@ node tools/parity-check.mjs --final
 node --no-warnings --experimental-transform-types --experimental-loader ./parity/ts-resolve-loader.mjs --test parity/*.test.mjs
 node --no-warnings --experimental-transform-types --experimental-loader ./parity/ts-resolve-loader.mjs parity/run-vectors.mjs
 pwsh -NoProfile -File tools/check-inkcast-interop.ps1
-pwsh -NoProfile -File tools/android-build.ps1 -UseProjectCache -Offline -Evidence -CheckInterop -LiveScan
+pwsh -NoProfile -File tools/android-build.ps1 -UseProjectCache -Offline -Evidence -CheckInterop
 ```
 
 完成[鸿蒙构建](HARMONY-PLUGIN-INTEROP.md#云真机与构建验证)和安卓构建后，执行 `python.exe -B tools/check-mobile-packages.py`，逐项核对包内 Office、PDF 渲染资源以及语言与图标文件。结果记录分别列出纯逻辑测试、宿主与浏览器联调、[安卓设备](ANDROID-DEVICE.md)和[鸿蒙云真机](HARMONY-PLUGIN-INTEROP.md#云真机与构建验证)。Office 用[文档级和逐页指标](OFFICE-ENGINE.md)区分正文、页数、布局与批注回读。修改以后复测过的样本应当列为回归集。
