@@ -8160,10 +8160,12 @@ struct Index {
       if (!active()) return;
       let png: Uint8Array | null = null;
       let target = '';
+      let flattened = false;
       if (pdf) {
         relative = 'board-export-' + util.generateRandomUUID() + '.tmp';
         target = storage.fullPathPublic(relative);
-        if (!await writeBoardDocumentPdf(target, this.boardVisualPages(), this.inkSmoothEnabled, active)) return;
+        if (!await writeBoardDocumentPdf(target, this.boardVisualPages(), this.inkSmoothEnabled, active,
+          (): void => { flattened = true; })) return;
       } else {
         png = await renderBoardPagePng(this.boardVisualPage(this.board.Current, this.board), this.inkSmoothEnabled, active);
         if (png === null) return;
@@ -8176,7 +8178,7 @@ struct Index {
       if (paths.length === 0 || this.openingDocumentCancelled) return;
       if (pdf) await copyDocumentFile(target, paths[0]);
       else if (png !== null) await writeDocumentBytes(paths[0], png);
-      promptAction.showToast({ message: t('app.board.saved'), duration: 2000 });
+      promptAction.showToast({ message: t(flattened ? 'app.board.pdfPartialInk' : 'app.board.saved'), duration: flattened ? 4000 : 2000 });
     } catch {
       if (active()) promptAction.showToast({ message: t('dialogs.toast.saveFailed'), duration: 2000 });
     } finally {

@@ -1,22 +1,12 @@
-import { zlib } from '@kit.BasicServicesKit';
 import { fileIo } from '@kit.CoreFileKit';
 import { util } from '@kit.ArkTS';
 import { InkStroke, t } from '@inkcanvas/core';
 import { CoursewareSession } from '@inkcanvas/features';
 import { OfficePageSource } from './OfficePageSource';
 import { OfficePdfWriter } from './OfficePdf';
+import { compressPdfStream } from './PdfCompression';
 import { pdfPlanArguments, writePdfPlanRecords, PdfPlanResult } from './PdfPlanOutput';
 
-async function compressStream(bytes: Uint8Array): Promise<Uint8Array> {
-  const api = await zlib.createZip();
-  const output = new ArrayBuffer(await api.compressBound(bytes.length));
-  const source = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
-  const result = await api.compress(output, source);
-  if (result.status !== zlib.ReturnStatus.OK || result.destLen <= 0 || result.destLen > output.byteLength) {
-    throw new Error(t('app.pdf.writeIncomplete'));
-  }
-  return new Uint8Array(output, 0, result.destLen);
-}
 
 export interface OrganizedPdf {
   bytes: Uint8Array;
@@ -35,7 +25,7 @@ export async function organizePdf(source: OfficePageSource, input: string, tempo
     const file = fileIo.openSync(temporary, fileIo.OpenMode.CREATE | fileIo.OpenMode.WRITE_ONLY | fileIo.OpenMode.TRUNC);
     let result: PdfPlanResult;
     try {
-      result = await writePdfPlanRecords(triples, sizes, ink, smooth, compressStream,
+      result = await writePdfPlanRecords(triples, sizes, ink, smooth, compressPdfStream,
         (bytes: Uint8Array): string => base64.encodeToStringSync(bytes),
         (text: string): void => {
           if (fileIo.writeSync(file.fd, text) !== text.length) throw new Error(t('app.pdf.writeIncomplete'));
@@ -61,7 +51,7 @@ export async function writeOfficePdf(path: string, source: OfficePageSource, ses
       const bytes = part.byteLength === part.buffer.byteLength ? part.buffer as ArrayBuffer :
         part.buffer.slice(part.byteOffset, part.byteOffset + part.byteLength) as ArrayBuffer;
       if (fileIo.writeSync(file.fd, bytes) !== part.length) throw new Error(t('app.pdf.writeIncomplete'));
-    }, compressStream);
+    }, compressPdfStream);
     let completed = 0;
     for (const page of order) {
       if (page < 0 || !Number.isInteger(page) || page >= session.PageCount) throw new Error(t('modules.pdf.pageRange.invalid'));

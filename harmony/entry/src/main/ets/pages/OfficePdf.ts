@@ -22,6 +22,12 @@ export function boardPdfPageSize(bounds: number[]): PdfPageSize {
   return { width: Math.max(1, Math.min(14400, width * points)), height: Math.max(1, Math.min(14400, height * points)) };
 }
 
+export function boardPdfInkTransform(bounds: number[], paper: PdfPageSize): Matrix3x2 {
+  const x = paper.width * 4 / 3 / (bounds[2] - bounds[0]);
+  const y = paper.height * 4 / 3 / (bounds[3] - bounds[1]);
+  return new Matrix3x2(x, 0, 0, y, -bounds[0] * x, -bounds[1] * y);
+}
+
 export function exportPageSize(width: number, height: number): PdfPageSize {
   if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1 ||
     width > 8192 || height > 8192 || width * height > 16000000) throw new Error('Invalid page dimensions');
@@ -231,16 +237,18 @@ export class OfficePdfWriter {
     const transform = exportInkTransform(paper, rotation);
     const strokes = original.filter((item: InkStroke): boolean => item.Count > 0)
       .map((item: InkStroke): InkStroke => transformPdfInk(item, transform));
-    const annotation = strokes.length ? '/Annots [' + await this.stamp(strokes, paper, size, smooth) + ' 0 R] ' : '';
+    const annotation = strokes.length ? '/Annots [' + await this.writeStamp(buildPdfStamp(strokes, paper, smooth), size) + ' 0 R] ' : '';
     this.imagePage(image, paper, rotation, annotation);
   }
 
-  addRasterPage(image: CoursewareJpeg, paper: PdfPageSize): void {
+  async addBoardPage(image: CoursewareJpeg, paper: PdfPageSize, ink?: PdfStamp): Promise<void> {
     this.checkImage(image);
     if (!(paper.width >= 1 && paper.width <= 14400 && paper.height >= 1 && paper.height <= 14400)) {
       throw new Error('Invalid PDF page dimensions');
     }
-    this.imagePage(image, paper, 0, '');
+    const size = paper.width + ' ' + paper.height;
+    const annotation = ink === undefined ? '' : '/Annots [' + await this.writeStamp(ink, size) + ' 0 R] ';
+    this.imagePage(image, paper, 0, annotation);
   }
 
   private checkImage(image: CoursewareJpeg): void {
@@ -259,8 +267,7 @@ export class OfficePdfWriter {
     this.index++;
   }
 
-  private async stamp(strokes: InkStroke[], paper: PdfPageSize, size: string, smooth: boolean): Promise<number> {
-    const stamp = buildPdfStamp(strokes, paper, smooth);
+  private async writeStamp(stamp: PdfStamp, size: string): Promise<number> {
     const data = await this.flate(stamp.data);
     const layers = stamp.layers;
     let metadata = '/InkCanvasVersion 1 /InkCanvasData ' + data + ' 0 R ';

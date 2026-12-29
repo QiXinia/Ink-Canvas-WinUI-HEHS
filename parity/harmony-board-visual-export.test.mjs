@@ -1,14 +1,16 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
+import { deflateSync, inflateSync } from 'node:zlib';
 import test from 'node:test';
 import { InkPoint, InkStroke, StrokeAttributes } from '@inkcanvas/core';
 import { BoardBackground, BoardDocument } from '../harmony/features/src/main/ets/board/BoardDocument.ts';
-import { boardDocumentBounds, boardPageDrawItems, boardPageRaster } from '../harmony/features/src/main/ets/board/BoardCapture.ts';
+import { boardDocumentBounds, boardPageDrawItems, boardPageRaster, editableBoardPdfLayers } from '../harmony/features/src/main/ets/board/BoardCapture.ts';
 import { boardViewport, fitBoardViewport } from '../harmony/controls/src/main/ets/MobileLayout.ts';
 import { writingViewport } from '../harmony/controls/src/main/ets/TabletLayout.ts';
 import { boardPreview } from '../harmony/controls/src/main/ets/BoardPreview.ts';
 import { boardPdfPageSize } from '../harmony/entry/src/main/ets/pages/OfficePdf.ts';
+import { restorePdfInk } from '../harmony/entry/src/main/ets/pages/PdfEditableInk.ts';
 import { modelSlides, slidesFixture } from './node/enb-fixture.mjs';
 import { loadAdapter } from './node/arkts-adapter.mjs';
 
@@ -105,6 +107,40 @@ test('Harmony whole-page visuals place the marked background below other assets 
   assert.equal(order[2].Asset.IsPageBackground, undefined);
 });
 
+test('Harmony extracts only ink that can move above the raster without changing an overlap', () => {
+  const page = opened().Current;
+  page.Images = [{ ...page.Images[0], IsPageBackground: undefined, LayerOrder: 4, Left: 100, Top: 80, Width: 30, Height: 30 }];
+  page.Document.clear();
+  const safeBehind = stroke(3, 202, 103, 240, 103);
+  const hiddenByStroke = stroke(5, 65, 95, 86, 95);
+  const hiddenByImage = stroke(5, 81, 95, 117, 95);
+  const safeAbove = stroke(4, 100, 93, 114, 93);
+  const strokes = [safeBehind, hiddenByStroke, hiddenByImage, safeAbove];
+  strokes.forEach((item, index) => { item.LayerOrder = index < 3 ? index + 1 : 5; page.Document.add(item); });
+  const items = boardPageDrawItems(page);
+  const plan = boardPageRaster(page);
+  const selected = editableBoardPdfLayers(items, plan);
+  assert.deepEqual(selected.Strokes, [safeBehind, safeAbove]);
+  assert.deepEqual(selected.Raster.map(item => item.Stroke ?? item.Asset), [hiddenByStroke, hiddenByImage, page.Images[0]]);
+  assert.equal(selected.Flattened, true);
+  const noBudget = editableBoardPdfLayers(items, plan, 0);
+  assert.deepEqual(noBudget.Strokes, []);
+  assert.deepEqual(noBudget.Raster, items);
+});
+
+test('Harmony PDF layering matches the shared Windows occlusion, paper and edge-touch cases', () => {
+  const shared = JSON.parse(readFileSync(new URL('../shared/mobile/board-pdf-layers.json', import.meta.url), 'utf8'));
+  for (const row of shared.cases) {
+    const items = row.paint.map(([kind, left, top, right, bottom]) => kind === 'ink' ? {
+      Stroke: { Count: 2, bounds: () => ({ Left: left, Top: top, Right: right, Bottom: bottom, isEmpty: () => false }) }
+    } : { Asset: { Left: left, Top: top, Width: right - left, Height: bottom - top, Transform: null,
+      IsPageBackground: kind === 'background' } });
+    const matches = editableBoardPdfLayers(items, { Bounds: [-170, -120, 380, 260], Scale: 1 });
+    assert.deepEqual(matches.Raster.filter(item => item.Stroke).map(item => items.indexOf(item)), row.merged, row.case);
+    assert.deepEqual(matches.Strokes, items.filter((item, i) => item.Stroke && !row.merged.includes(i)).map(item => item.Stroke), row.case);
+  }
+});
+
 const fixtureJpeg = '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAACAAIDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAf/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFAEBAAAAAAAAAAAAAAAAAAAAAP/EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAMAwEAAhEDEQA/AL+AD//Z';
 const featuresCapture = new URL('../harmony/features/src/main/ets/board/BoardCapture.ts', import.meta.url).href;
 const featuresBoard = new URL('../harmony/features/src/main/ets/board/BoardDocument.ts', import.meta.url).href;
@@ -136,7 +172,7 @@ test('Harmony native export entry points render distinct pages, preserve media b
   const formula = await loadAdapter(new URL('../harmony/controls/src/main/ets/FormulaPainter.ets', import.meta.url), {
     '@inkcanvas/core': `export { FormulaMarkKind } from '${formulaModule}';`
   });
-  const state = { canvases: [], parts: [], packed: [], events: [], ...renderer, ...formula };
+  const state = { canvases: [], parts: [], packed: [], events: [], deflateSync, ...renderer, ...formula };
   globalThis.OffscreenCanvas = TestCanvas;
   globalThis.HarmonyBoardRaster = state;
   try {
@@ -157,7 +193,11 @@ test('Harmony native export entry points render distinct pages, preserve media b
           export const fileIo = { OpenMode: { CREATE: 1, WRITE_ONLY: 2, TRUNC: 4 },
             openSync: () => ({ fd: 4 }), closeSync: () => s.events.push('close'), fsyncSync: () => s.events.push('fsync'),
             writeSync: (_fd, bytes) => { s.parts.push(Buffer.from(bytes)); return bytes.byteLength; } };`,
-        '@inkcanvas/features': `export { boardPageDrawItems, boardPageRaster } from '${featuresCapture}';
+        '@kit.BasicServicesKit': `const s = globalThis.HarmonyBoardRaster;
+          export const zlib = { ReturnStatus: { OK: 0 }, createZip: async () => ({ compressBound: n => n * 2 + 64,
+            compress: (out, input) => { const result = s.deflateSync(Buffer.from(input));
+              new Uint8Array(out).set(result); return { status: 0, destLen: result.length }; } }) };`,
+        '@inkcanvas/features': `export { boardPageDrawItems, boardPageRaster, editableBoardPdfLayers } from '${featuresCapture}';
           export { BoardBackground } from '${featuresBoard}';`,
         '@inkcanvas/core': `export * from '${coreShim}'; export { formulaPreview, layoutFormula } from '${formulaModule}';
           export const t = key => key;`,
@@ -165,11 +205,20 @@ test('Harmony native export entry points render distinct pages, preserve media b
         '@inkcanvas/controls': 'export const paintFormulaBox = globalThis.HarmonyBoardRaster.paintFormulaBox;'
       });
     const board = opened();
+    const pressure = new InkStroke(new StrokeAttributes());
+    pressure.InkLayerIndex = 2;
+    pressure.LayerOrder = 12;
+    pressure.Attributes.IsHighlighter = true;
+    pressure.Attributes.HighlighterAlpha = 118;
+    pressure.restorePoints([new InkPoint(-24, 90, .22, 3, 40, 5, 9, true), new InkPoint(40, 96, .81, 7, 52, 0, 0, true)]);
+    pressure.complete();
+    board.Pages[0].Document.add(pressure);
     const pages = board.Pages.map(page => ({ page, paper: '#FFFFFFFF', pattern: BoardBackground.White, spacing: 40 }));
     assert.ok(await writeBoardDocumentPdf('sandbox.pdf', pages, false, () => true));
-    const pdf = Buffer.concat(state.parts).toString('latin1');
+    const bytes = Buffer.concat(state.parts);
+    const pdf = bytes.toString('latin1');
     assert.deepEqual([...pdf.matchAll(/\/MediaBox \[0 0 (\S+) (\S+)\]/g)].map(match => match.slice(1).map(Number)),
-      slidesFixture.slides.map(({ size }) => size.map(value => value * .75)));
+      board.Pages.map(page => { const size = boardPdfPageSize(boardDocumentBounds(page)); return [size.width, size.height]; }));
     assert.match(pdf, /\/Count 3/);
     assert.ok(pdf.endsWith('%%EOF\n'));
     assert.deepEqual(state.packed, board.Pages.map(page => {
@@ -179,7 +228,29 @@ test('Harmony native export entry points render distinct pages, preserve media b
     const portrait = state.canvases[1];
     const first = state.canvases[0];
     assert.equal(first.calls.filter(([op]) => op === 'drawImage').length, 1);
-    assert.ok(first.calls.findIndex(([op]) => op === 'drawImage') < first.calls.findIndex(([op]) => op === 'fill'));
+    assert.equal(first.calls.some(([op]) => op === 'fill'), false);
+    const field = name => {
+      const ref = new RegExp(`/${name} (\\d+) 0 R`).exec(pdf)[1];
+      const object = new RegExp(`(?:^|\\n)${ref} 0 obj\\n<<[^>]* /Length (\\d+) >>\\nstream\\n`).exec(pdf);
+      const start = object.index + object[0].length;
+      return bytes.subarray(start, start + Number(object[1]));
+    };
+    const editable = restorePdfInk(inflateSync(field('InkCanvasData')), field('InkCanvasLayers'), new Uint8Array());
+    const highlighter = editable.find(item => item.Attributes.IsHighlighter);
+    assert.equal(highlighter.InkLayerIndex, 2);
+    assert.equal(highlighter.LayerOrder, 12);
+    assert.equal(highlighter.Attributes.HighlighterAlpha, 118);
+    const origin = boardDocumentBounds(board.Current);
+    for (let i = 0; i < pressure.Count; i++) {
+      const original = pressure.Points[i];
+      const restored = highlighter.Points[i];
+      almost(restored.X, original.X - origin[0]);
+      almost(restored.Y, original.Y - origin[1]);
+      almost(restored.Pressure, original.Pressure);
+      assert.equal(restored.Width, original.Width);
+      assert.equal(restored.TimeMs, original.TimeMs);
+      assert.equal(restored.HasPressure, true);
+    }
     assert.deepEqual(state.canvases[2].calls.filter(([op]) => op === 'drawImage' || op === 'fill'), []);
     assert.ok(state.canvases.every(canvas => canvas.width === 1 && canvas.height === 1));
     assert.equal(portrait.initialSize[2], 'px');

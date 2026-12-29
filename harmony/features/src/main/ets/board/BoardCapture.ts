@@ -21,6 +21,111 @@ export interface BoardPageDrawItem {
   Layer: number;
 }
 
+export interface EditableBoardPdfLayers {
+  Raster: BoardPageDrawItem[];
+  Strokes: InkStroke[];
+  Flattened: boolean;
+}
+
+const PDF_GRID_SIZE = 32;
+const PDF_GRID_VISITS = 90000;
+const PDF_EDITOR_POINTS = 50000;
+const PDF_EDITOR_STROKES = 4096;
+
+function itemBounds(item: BoardPageDrawItem): number[] | undefined {
+  if (item.Stroke !== undefined) {
+    const rect = item.Stroke.bounds();
+    return rect.isEmpty() ? undefined : [rect.Left, rect.Top, rect.Right, rect.Bottom];
+  }
+  const object = item.Asset ?? item.Text;
+  if (object === undefined || object.Width <= 0 || object.Height <= 0) return undefined;
+  return transformedBounds(object.Left, object.Top, object.Width, object.Height, object.Transform);
+}
+
+class PdfOcclusionGrid {
+  private readonly extent: number[];
+  private readonly data: Float64Array = new Float64Array(PDF_GRID_SIZE * PDF_GRID_SIZE * 4);
+  private remaining: number;
+
+  constructor(extent: number[], budget: number) {
+    this.extent = extent;
+    this.remaining = budget;
+    for (let i = 0; i < this.data.length; i += 4) {
+      this.data[i] = Infinity;
+      this.data[i + 1] = Infinity;
+      this.data[i + 2] = -Infinity;
+      this.data[i + 3] = -Infinity;
+    }
+  }
+
+  private cell(value: number, axis: number): number {
+    const fraction = (value - this.extent[axis]) / (this.extent[axis + 2] - this.extent[axis]);
+    return Math.max(0, Math.min(PDF_GRID_SIZE - 1, Math.floor(fraction * PDF_GRID_SIZE)));
+  }
+
+  visit(box: number[], mark: boolean): boolean {
+    const x0 = this.cell(box[0], 0);
+    const x1 = this.cell(box[2], 0);
+    const y0 = this.cell(box[1], 1);
+    const y1 = this.cell(box[3], 1);
+    const amount = (x1 - x0 + 1) * (y1 - y0 + 1);
+    if (!Number.isFinite(amount) || amount > this.remaining) {
+      this.remaining = 0;
+      return false;
+    }
+    this.remaining -= amount;
+    for (let y = y0; y <= y1; y++) {
+      for (let x = x0; x <= x1; x++) {
+        const at = (y * PDF_GRID_SIZE + x) * 4;
+        if (mark) {
+          this.data[at] = Math.min(this.data[at], box[0]);
+          this.data[at + 1] = Math.min(this.data[at + 1], box[1]);
+          this.data[at + 2] = Math.max(this.data[at + 2], box[2]);
+          this.data[at + 3] = Math.max(this.data[at + 3], box[3]);
+        } else if (box[0] <= this.data[at + 2] && box[1] <= this.data[at + 3] &&
+          box[2] >= this.data[at] && box[3] >= this.data[at + 1]) {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+}
+
+export function editableBoardPdfLayers(items: BoardPageDrawItem[], plan: BoardPageRaster,
+  budget: number = PDF_GRID_VISITS): EditableBoardPdfLayers {
+  const grid = new PdfOcclusionGrid(plan.Bounds, budget);
+  const raster: BoardPageDrawItem[] = [];
+  const editable: InkStroke[] = [];
+  let flattened = false;
+  let canExtract = true;
+  let points = 0;
+  // PDF annotations paint above the page. Include previously flattened strokes as blockers
+  // so an earlier stroke never moves above a later fixed mark just because their images are disjoint.
+  for (let index = items.length - 1; index >= 0; index--) {
+    const item = items[index];
+    const stroke = item.Stroke;
+    if (stroke !== undefined && stroke.Count === 0) continue;
+    if (canExtract && !item.Asset?.IsPageBackground) {
+      const box = itemBounds(item);
+      if (box === undefined || !box.every((value: number): boolean => Number.isFinite(value))) {
+        canExtract = false;
+      } else {
+        if (stroke !== undefined && points + stroke.Count <= PDF_EDITOR_POINTS && editable.length < PDF_EDITOR_STROKES &&
+          grid.visit(box, false)) {
+          points += stroke.Count;
+          editable.push(stroke);
+          continue;
+        }
+        canExtract = grid.visit(box, true);
+      }
+    }
+    if (stroke !== undefined) flattened = true;
+    raster.push(item);
+  }
+  return { Raster: raster.reverse(), Strokes: editable.reverse(), Flattened: flattened };
+}
+
 export function boardPageDrawItems(page: BoardPage): BoardPageDrawItem[] {
   const items: BoardPageDrawItem[] = [];
   for (const stroke of page.Document.Strokes) {

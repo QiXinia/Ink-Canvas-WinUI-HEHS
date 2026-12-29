@@ -4,11 +4,14 @@ import { util } from '@kit.ArkTS';
 import { fileIo } from '@kit.CoreFileKit';
 import { AI_CARD_CONTENT_TYPE, formulaPreview, layoutFormula, t } from '@inkcanvas/core';
 import { paintFormulaBox } from '@inkcanvas/controls';
-import { BoardBackground, boardPageDrawItems, boardPageRaster } from '@inkcanvas/features';
-import type { BoardAsset, BoardNativeText, BoardPage, BoardPageRaster } from '@inkcanvas/features';
+import { BoardBackground, boardPageDrawItems, boardPageRaster, editableBoardPdfLayers } from '@inkcanvas/features';
+import type { BoardAsset, BoardNativeText, BoardPage, BoardPageDrawItem, BoardPageRaster } from '@inkcanvas/features';
 import { sceneCommandForStroke } from '@inkcanvas/ink';
 import { CanvasInkRenderer } from '@inkcanvas/platform';
-import { boardPdfPageSize, OfficePdfWriter, readCoursewareJpeg } from './OfficePdf';
+import { boardPdfInkTransform, boardPdfPageSize, buildPdfStamp, OfficePdfWriter, readCoursewareJpeg } from './OfficePdf';
+import type { PdfStamp } from './OfficePdf';
+import { transformPdfInk } from './PdfEditableInk';
+import { compressPdfStream } from './PdfCompression';
 
 const MAX_DOCUMENT_OUTPUT = 96 * 1024 * 1024;
 const RASTER_EDGE = 2048;
@@ -111,7 +114,7 @@ async function paintAsset(context: CanvasRenderer, asset: BoardAsset, isVideo: b
   } finally { await source.release(); }
 }
 
-async function renderPage(model: BoardVisualPage, plan: BoardPageRaster, smooth: boolean, pdf: boolean,
+async function renderPage(model: BoardVisualPage, plan: BoardPageRaster, items: BoardPageDrawItem[], smooth: boolean, pdf: boolean,
   active: () => boolean): Promise<Uint8Array | null> {
   const canvas = new OffscreenCanvas(plan.Width, plan.Height, LengthMetricsUnit.PX);
   try {
@@ -123,7 +126,7 @@ async function renderPage(model: BoardVisualPage, plan: BoardPageRaster, smooth:
     paintPaper(context, plan, model);
     const ink = model.pattern === BoardBackground.Black || model.pattern === BoardBackground.Green ? '#FFFFFFFF' : '#FF172A40';
     let completed = 0;
-    for (const item of boardPageDrawItems(model.page)) {
+    for (const item of items) {
       if (!active()) return null;
       if (item.Stroke !== undefined) {
         CanvasInkRenderer.drawCommands(context, [sceneCommandForStroke(item.Stroke, smooth)]);
@@ -163,31 +166,49 @@ async function renderPage(model: BoardVisualPage, plan: BoardPageRaster, smooth:
 }
 
 export function renderBoardPagePng(model: BoardVisualPage, smooth: boolean, active: () => boolean): Promise<Uint8Array | null> {
-  return renderPage(model, boardPageRaster(model.page, RASTER_EDGE), smooth, false, active);
+  return renderPage(model, boardPageRaster(model.page, RASTER_EDGE), boardPageDrawItems(model.page), smooth, false, active);
 }
 
 export async function writeBoardDocumentPdf(path: string, pages: BoardVisualPage[], smooth: boolean,
-  active: () => boolean): Promise<boolean> {
+  active: () => boolean, reportFlattened: () => void = () => {}): Promise<boolean> {
   const file = fileIo.openSync(path, fileIo.OpenMode.CREATE | fileIo.OpenMode.WRITE_ONLY | fileIo.OpenMode.TRUNC);
   try {
     let length = 0;
+    let flattened = false;
     const writer = new OfficePdfWriter(pages.length, (part: Uint8Array): void => {
       if (length + part.byteLength > MAX_DOCUMENT_OUTPUT) throw new Error(t('dialogs.toast.saveFailed'));
       const bytes = part.buffer.slice(part.byteOffset, part.byteOffset + part.byteLength) as ArrayBuffer;
       if (fileIo.writeSync(file.fd, bytes) !== part.byteLength) throw new Error(t('dialogs.toast.saveFailed'));
       length += part.byteLength;
-    }, async (bytes: Uint8Array): Promise<Uint8Array> => bytes);
+    }, compressPdfStream);
     for (const page of pages) {
       if (!active()) return false;
       const plan = boardPageRaster(page.page, RASTER_EDGE);
-      const data = await renderPage(page, plan, smooth, true, active);
+      const paper = boardPdfPageSize(plan.Bounds);
+      const items = boardPageDrawItems(page.page);
+      const layers = editableBoardPdfLayers(items, plan);
+      let stamp: PdfStamp | undefined;
+      if (layers.Strokes.length > 0) {
+        const transform = boardPdfInkTransform(plan.Bounds, paper);
+        // A PDF imposes a one-point minimum extent. At extreme aspect ratios the
+        // raster and stamp would have different stroke widths, so keep those marks together.
+        if (Math.abs(transform.M11 - transform.M22) <= Math.max(transform.M11, transform.M22) * 1e-6) {
+          try {
+            stamp = buildPdfStamp(layers.Strokes.map(stroke => transformPdfInk(stroke, transform)), paper, smooth);
+          } catch { /* An oversized or unsupported stamp falls back to the full visual page. */ }
+        }
+        if (stamp === undefined) flattened = true;
+      }
+      if (layers.Flattened) flattened = true;
+      const data = await renderPage(page, plan, stamp === undefined ? items : layers.Raster, smooth, true, active);
       if (data === null || !active()) return false;
-      writer.addRasterPage(readCoursewareJpeg(data), boardPdfPageSize(plan.Bounds));
+      await writer.addBoardPage(readCoursewareJpeg(data), paper, stamp);
       await new Promise<void>((resolve) => setTimeout(resolve, 0));
     }
     if (!active()) return false;
     writer.finish();
     fileIo.fsyncSync(file.fd);
+    if (flattened) reportFlattened();
     return true;
   } finally { fileIo.closeSync(file); }
 }
