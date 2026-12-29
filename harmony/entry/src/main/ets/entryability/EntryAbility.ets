@@ -13,6 +13,8 @@ import { desktopToolbar, supportsTabletToolbar } from './DesktopToolbar';
 export default class EntryAbility extends UIAbility {
   private documentRequest: number = 0;
   private acceptedRequest: number = 0;
+  private visualizerWindow: window.Window | null = null;
+  private visualizerAvoidChanged = (_area: window.AvoidAreaOptions): void => { this.updateVisualizerInsets(); };
 
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
     hilog.info(0x0000, 'InkCanvas', 'onCreate');
@@ -83,18 +85,41 @@ export default class EntryAbility extends UIAbility {
     windowStage.loadContent('pages/Index', (err) => {
       if (err.code) {
         hilog.error(0x0000, 'InkCanvas', 'loadContent failed: %{public}s', JSON.stringify(err));
-      }
+      } else this.updateVisualizerInsets();
     });
     // 电脑悬浮窗与平板自由多窗需保留系统窗口布局和手势区域；沉浸式全屏
     // 仅用于手机主窗口，避免改变自由窗的内容尺寸和初次绘制区域。
     if (is2in1() || supportsTabletToolbar()) return;
     try {
       const main = windowStage.getMainWindowSync();
-      main.setWindowLayoutFullScreen(true);
-      main.setWindowSystemBarEnable([]);
+      this.visualizerWindow = main;
+      main.on('avoidAreaChange', this.visualizerAvoidChanged);
+      void Promise.allSettled([main.setWindowLayoutFullScreen(true), main.setWindowSystemBarEnable([])])
+        .then(() => this.updateVisualizerInsets());
     } catch (e) {
       hilog.warn(0x0000, 'InkCanvas', 'immersive setup failed: %{public}s', String(e));
     }
+  }
+
+  private updateVisualizerInsets(): void {
+    const main = this.visualizerWindow;
+    if (main === null) return;
+    const insets: number[] = [0, 0, 0, 0];
+    const types = [window.AvoidAreaType.TYPE_SYSTEM, window.AvoidAreaType.TYPE_CUTOUT, window.AvoidAreaType.TYPE_NAVIGATION_INDICATOR];
+    try {
+      const ui = main.getUIContext();
+      for (const type of types) {
+        try {
+          const area = main.getWindowAvoidArea(type);
+          if (area.visible === false && type !== window.AvoidAreaType.TYPE_CUTOUT) continue;
+          const dimensions = [area.topRect.height, area.rightRect.width, area.bottomRect.height, area.leftRect.width];
+          dimensions.forEach((pixels: number, index: number) => {
+            if (Number.isFinite(pixels) && pixels > 0) insets[index] = Math.max(insets[index], Math.min(96, ui.px2vp(pixels)));
+          });
+        } catch { /* An avoid-area type can be unavailable on this device. */ }
+      }
+      AppStorage.setOrCreate('inkVisualizerInsets', insets);
+    } catch { /* The page can use its regular padding before the context is attached. */ }
   }
 
   onBackground(): void {
@@ -102,6 +127,12 @@ export default class EntryAbility extends UIAbility {
   }
 
   onWindowStageDestroy(): void {
+    const main = this.visualizerWindow;
+    this.visualizerWindow = null;
+    if (main !== null) {
+      try { main.off('avoidAreaChange', this.visualizerAvoidChanged); } catch {}
+      AppStorage.setOrCreate('inkVisualizerInsets', [0, 0, 0, 0]);
+    }
     this.acceptedRequest = ++this.documentRequest;
     AppStorage.setOrCreate('incomingCourseware', '');
     this.context.eventHub.emit(INKCAST_STOP);

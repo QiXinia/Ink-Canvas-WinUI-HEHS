@@ -23,6 +23,7 @@ export struct PaperScanPanel {
   @Prop @Watch('goBack') back: number = 0;
   @Prop inBackground: boolean = false;
   @Prop allowAutomatic: boolean = true;
+  @Prop allowLiveShare: boolean = true;
   cameraFirst: boolean = false;
   visualizerPackage: VisualizerPackage | null = null;
   @Link gallery: ScanPreview[];
@@ -490,6 +491,7 @@ export struct PaperScanPanel {
           viewportWidth: this.viewportWidth, viewportHeight: this.viewportHeight,
           navigation: this.liveNavigation,
           visualizerPackage: this.cameraEntry ? this.visualizerPackage : null,
+          allowLiveShare: this.allowLiveShare,
           captureForScan: !this.cameraEntry, inBackground: this.inBackground, allowGallery: this.cameraEntry,
           allowInsert: true, allowShare: true, onStop: () => this.closeLivePreview(),
           onGallery: () => { this.cameraEntry = false; this.live = false; },

@@ -2,6 +2,7 @@ import { t } from '@inkcanvas/core';
 import { IconGlyph, INK_ICON_REGULAR } from './IconGlyph';
 import { WindowsGlyph } from './WindowsGlyphs';
 import { ShapeSymbol } from './ShapePicker';
+import { SelectionRegionIcon } from './SelectionRegionIcon';
 import { themeTokens } from './ThemeTokens';
 import { PEN_COLORS_LIGHT, PEN_COLORS_DARK, HIGHLIGHTER_COLORS, packedSwatch } from './PenPaletteCatalog';
 import { writingColors, writingSizes } from './TabletLayout';
@@ -16,6 +17,7 @@ export struct TabletWritingBar {
   @Prop paperDark: boolean = false;
   @Prop lightPalette: boolean = true;
   @Prop selected: string = 'pen';
+  @Prop lassoSelection: boolean = false;
   @Prop currentColor: number = 0xFF000000;
   @Prop penSize: number = 5;
   @Prop wash: boolean = false;
@@ -65,6 +67,9 @@ export struct TabletWritingBar {
         if (id === 'shapes' && this.shapeKind >= 0) {
           ShapeSymbol({ kind: this.shapeKind, sides: this.polygonCount, sticky: this.shapeSticky,
             ink: this.active(id) ? themeTokens(this.dark).accent : themeTokens(this.dark).textPrimary })
+        } else if (id === 'select') {
+          SelectionRegionIcon({ lasso: this.lassoSelection,
+            color: this.active(id) ? themeTokens(this.dark).accent : themeTokens(this.dark).textPrimary })
         } else {
           IconGlyph({ symbol: '', fallback: label.substring(0, 1), size: 22,
             color: this.active(id) ? themeTokens(this.dark).accent : themeTokens(this.dark).textPrimary,

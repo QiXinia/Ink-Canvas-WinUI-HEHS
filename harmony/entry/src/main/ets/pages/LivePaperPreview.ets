@@ -39,6 +39,7 @@ export class PaperPreviewNavigation {
 
 @Component
 export struct LivePaperPreview {
+  @StorageProp('inkVisualizerInsets') safeInsets: number[] = [0, 0, 0, 0];
   @Prop viewportWidth: number = 800;
   @Prop viewportHeight: number = 600;
   @Prop streamFrames: boolean = false;
@@ -46,6 +47,7 @@ export struct LivePaperPreview {
   allowGallery: boolean = false;
   allowInsert: boolean = false;
   allowShare: boolean = false;
+  @Prop allowLiveShare: boolean = true;
   visualizerPackage: VisualizerPackage | null = null;
   captureForScan: boolean = false;
   navigation: PaperPreviewNavigation = new PaperPreviewNavigation();
@@ -94,6 +96,8 @@ export struct LivePaperPreview {
   private frameSeen: boolean = false;
   private visible: boolean = true;
   private confirmingBack: boolean = false;
+  private liveTurns: number = 0;
+  private liveMirror: boolean = false;
   private generation: number = 0;
   private requesting: boolean = false;
   private authorized: boolean = false;
@@ -418,8 +422,12 @@ export struct LivePaperPreview {
     }
   }
 
-  private async chooseGallery(localFile: boolean = false): Promise<void> {
-    if (this.picking || this.pending || !this.visible) return;
+  private async chooseGallery(localFile: boolean = false, approved: boolean = false): Promise<void> {
+    if (this.picking || this.pending || this.confirmingBack || !this.visible) return;
+    if (!approved && this.visualizerPackage !== null && this.hasStillChanges()) {
+      await this.confirmExit(() => { void this.chooseGallery(localFile, true); });
+      return;
+    }
     this.picking = true;
     let next: PaperStill | null = null;
     try {
@@ -432,6 +440,7 @@ export struct LivePaperPreview {
       const photo = await readBoardPhoto(paths[0], SCAN_EDGE, 6 * 1024 * 1024);
       next = await openPaperStill(new util.Base64Helper().decodeSync(photo.data));
       if (!this.visible) return;
+      if (this.still === null) this.rememberLiveView();
       this.stopCamera();
       this.clearStill();
       this.galleryStill = true;
@@ -472,6 +481,7 @@ export struct LivePaperPreview {
   }
 
   private showFrozen(still: PaperStill): void {
+    this.rememberLiveView();
     this.still = still;
     this.stopCamera();
     this.updateSharedStill();
@@ -524,22 +534,44 @@ export struct LivePaperPreview {
     return true;
   }
 
-  private async confirmExit(): Promise<void> {
+  private async confirmExit(afterDiscard: () => void = this.onStop): Promise<void> {
+    const current = this.still;
     this.confirmingBack = true;
+    let confirmed = false;
     try {
       const choice = await this.getUIContext().getPromptAction().showDialog({
         title: t('modules.pdf.status.unsaved'),
         buttons: [{ text: t('dialogs.common.cancel'), color: '#0067C0' },
           { text: t('dialogs.common.discardChanges'), color: '#AC2C21' }]
       });
-      if (this.visible && choice.index === 1) this.onStop();
+      confirmed = choice.index === 1;
     } catch { /* Dismissing the dialog keeps the current photo. */ }
     finally { this.confirmingBack = false; }
+    if (confirmed && this.visible && !this.inBackground && this.still === current) afterDiscard();
+  }
+
+  private rememberLiveView(): void {
+    this.liveTurns = this.turns;
+    this.liveMirror = this.mirror;
+  }
+
+  private hasStillChanges(): boolean {
+    if (this.still === null) return false;
+    return this.ink.length > 0 || this.active !== null ||
+      this.turns !== (this.galleryStill ? 0 : this.liveTurns) || this.mirror !== (this.galleryStill ? false : this.liveMirror);
   }
 
   private resume(): void {
+    if (this.pending || this.confirmingBack) return;
+    if (this.visualizerPackage !== null && this.hasStillChanges()) void this.confirmExit(() => this.resumeCamera());
+    else this.resumeCamera();
+  }
+
+  private resumeCamera(): void {
     this.clearStill();
     this.galleryStill = false;
+    this.turns = this.liveTurns;
+    this.mirror = this.liveMirror;
     void this.start(this.info.index, true);
   }
 
@@ -601,6 +633,11 @@ export struct LivePaperPreview {
   }
 
   private changeView(turns: number, mirror: boolean): void {
+    if (this.still !== null) {
+      this.active = null;
+      this.pointer = -1;
+      this.stillPinchDistance = 0;
+    }
     this.turns = turns;
     this.mirror = mirror;
     this.stillView = defaultCameraViewport();
@@ -827,15 +864,15 @@ export struct LivePaperPreview {
   private Shutter() {
     Column({ space: 3 }) {
       Stack({ alignContent: Alignment.Center }) {
-        Circle().width(cameraUsesCompactControls(this.viewportHeight) ? 51 : 62)
-          .height(cameraUsesCompactControls(this.viewportHeight) ? 51 : 62)
+        Circle().width(cameraUsesCompactControls(this.contentHeight()) ? 51 : 62)
+          .height(cameraUsesCompactControls(this.contentHeight()) ? 51 : 62)
           .fill(Color.Transparent).stroke('#F7FAFF').strokeWidth(3)
-        Circle().width(cameraUsesCompactControls(this.viewportHeight) ? 41 : 49)
-          .height(cameraUsesCompactControls(this.viewportHeight) ? 41 : 49).fill('#F7FAFF')
+        Circle().width(cameraUsesCompactControls(this.contentHeight()) ? 41 : 49)
+          .height(cameraUsesCompactControls(this.contentHeight()) ? 41 : 49).fill('#F7FAFF')
         IconGlyph({ symbol: 'camera', fallback: '', size: 23, color: '#18263A', enabled: true,
           fluentCodepoint: WindowsGlyph.Camera, useIconFont: true })
-      }.width(64).height(cameraUsesCompactControls(this.viewportHeight) ? 54 : 64)
-      if (!cameraUsesCompactControls(this.viewportHeight)) {
+      }.width(64).height(cameraUsesCompactControls(this.contentHeight()) ? 54 : 64)
+      if (!cameraUsesCompactControls(this.contentHeight())) {
         Text(t('modules.other.visualizer.toolbar.capture')).fontSize(11).fontColor('#F2F6FC')
       }
     }.width(76).height('100%').justifyContent(FlexAlign.Center).enabled(!this.pending).opacity(this.pending ? 0.45 : 1)
@@ -852,11 +889,12 @@ export struct LivePaperPreview {
       }.width(44).height(44).justifyContent(FlexAlign.Center).borderRadius(10)
         .accessibilityRole(AccessibilityRoleType.BUTTON).accessibilityText(t('dialogs.common.back'))
         .onClick(() => { if (!this.requestBack()) this.onStop(); })
-      Text(t('modules.other.visualizer.module.name')).fontSize(19).fontWeight(FontWeight.Medium)
+      Text(t(this.still !== null && this.contentWidth() < 460 ? 'modules.other.visualizer.panes.frozen' :
+        'modules.other.visualizer.module.name')).fontSize(19).fontWeight(FontWeight.Medium)
         .fontColor('#F8FAFC').maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
       if (this.opening || this.picking || this.pending.length > 0) {
         LoadingProgress().width(24).height(24).color('#BED9FE')
-      } else if (this.reference === null && (this.frameConfirmed || (this.still !== null && this.viewportWidth >= 460))) {
+      } else if (this.reference === null && (this.frameConfirmed || (this.still !== null && this.contentWidth() >= 460))) {
         Text(this.still !== null ? t('modules.other.visualizer.panes.frozen') : t('modules.other.visualizer.window.live'))
           .fontSize(13).fontColor(this.still !== null ? '#FCD68D' : '#9AF6D0')
       }
@@ -868,7 +906,7 @@ export struct LivePaperPreview {
       if (this.allowGallery && this.reference === null) {
         this.Control(t('app.scan.title'), this.onGallery, this.pending.length === 0)
       }
-    }.width('100%').height(cameraUsesCompactControls(this.viewportHeight) ? 44 : 52)
+    }.width('100%').height(cameraUsesCompactControls(this.contentHeight()) ? 44 : 52)
   }
 
   @Builder
@@ -994,12 +1032,25 @@ export struct LivePaperPreview {
   }
 
   @Builder
+  private OrientationControls() {
+    if (this.visualizerAllows('rotate')) {
+      this.DockIcon(t('modules.other.visualizer.toolbar.rotate'), 0xF13E, 'arrow_clockwise',
+        () => this.changeView((this.turns + 1) % 4, this.mirror), !this.pending)
+    }
+    if (this.visualizerAllows('mirror')) {
+      this.DockIcon(t('modules.other.visualizer.toolbar.mirror'), WindowsGlyph.FoldWpf, 'arrow_left_arrow_right',
+        () => this.changeView(this.turns, !this.mirror), !this.pending, this.mirror)
+    }
+  }
+
+  @Builder
   private ViewControls(side: boolean = false) {
     Row() {
       Scroll() {
         Flex({ direction: side ? FlexDirection.Column : FlexDirection.Row,
           alignItems: ItemAlign.Center, space: { main: LengthMetrics.vp(6) } }) {
           if (this.still !== null) {
+            this.OrientationControls()
             if (this.visualizerAllows('annotate')) {
               if (this.visualizerPackage !== null) {
                 this.DockIcon(t('board.dock.pen'), WindowsGlyph.PenWpf, 'square_and_pencil',
@@ -1014,17 +1065,12 @@ export struct LivePaperPreview {
               this.DockIcon(t('board.toolbar.undo'), WindowsGlyph.Undo, 'undo', () => this.undo(),
                 this.strokeCount > 0 && this.pending.length === 0)
             }
-          } else if (this.ready && this.info.count > 1 && this.visualizerAllows('switch')) {
-            this.DockIcon(t('app.scan.switchCamera'), WindowsGlyph.LRSwitch, 'arrow_left_arrow_right',
-              () => { void this.start(this.info.index + 1); }, !this.pending)
-          }
-          if ((this.ready || this.still !== null) && this.visualizerAllows('rotate')) {
-            this.DockIcon(t('modules.other.visualizer.toolbar.rotate'), 0xF13E, 'arrow_clockwise',
-              () => this.changeView((this.turns + 1) % 4, this.mirror), !this.pending)
-          }
-          if ((this.ready || this.still !== null) && this.visualizerAllows('mirror')) {
-            this.DockIcon(t('modules.other.visualizer.toolbar.mirror'), WindowsGlyph.FoldWpf, 'arrow_left_arrow_right',
-              () => this.changeView(this.turns, !this.mirror), !this.pending, this.mirror)
+          } else if (this.ready) {
+            if (this.info.count > 1 && this.visualizerAllows('switch')) {
+              this.DockIcon(t('app.scan.switchCamera'), WindowsGlyph.LRSwitch, 'arrow_left_arrow_right',
+                () => { void this.start(this.info.index + 1); }, !this.pending)
+            }
+            this.OrientationControls()
           }
           if (this.ready && this.controls.torch && this.visualizerAllows('torch')) {
             this.DockIcon(t('app.scan.torch'), WindowsGlyph.Brightness, '', () => {
@@ -1063,10 +1109,10 @@ export struct LivePaperPreview {
           }
         }
       }.scrollable(side ? ScrollDirection.Vertical : ScrollDirection.Horizontal).scrollBar(BarState.Auto)
-        .constraintSize({ maxWidth: side ? cameraSideControls(this.viewportWidth, this.viewportHeight) : Math.max(1, this.viewportWidth - 24) })
-        .width(side ? cameraSideControls(this.viewportWidth, this.viewportHeight) : '100%')
+        .constraintSize({ maxWidth: side ? cameraSideControls(this.contentWidth(), this.contentHeight()) : Math.max(1, this.contentWidth() - 24) })
+        .width(side ? cameraSideControls(this.contentWidth(), this.contentHeight()) : '100%')
         .height(side ? '100%' : 46).align(side ? Alignment.Top : Alignment.End)
-    }.width(side ? cameraSideControls(this.viewportWidth, this.viewportHeight) : '100%')
+    }.width(side ? cameraSideControls(this.contentWidth(), this.contentHeight()) : '100%')
       .height(side ? '100%' : 46).justifyContent(FlexAlign.End)
   }
 
@@ -1084,20 +1130,20 @@ export struct LivePaperPreview {
       Stack({ alignContent: Alignment.Center }) {
         if (this.still !== null && (!this.galleryStill || this.visualizerPackage !== null) && this.visualizerAllows('resume')) {
           this.DockIcon(t('modules.other.visualizer.toolbar.resumeLive'), 0xF610, 'play', () => this.resume(),
-            !this.pending, false, !cameraUsesCompactControls(this.viewportHeight))
+            !this.pending, false, !cameraUsesCompactControls(this.contentHeight()))
         } else if (this.still === null && this.ready && !this.streamFrames && this.visualizerAllows('capture') &&
           (!this.frameMissing || this.controls.capture)) {
           this.Shutter()
         } else if (this.still === null && this.streamFrames && this.ready) {
           this.DockIcon(t('modules.other.visualizer.toolbar.freeze'), 0xF5AC, 'pause', () => { void this.capture('freeze'); },
-            !this.pending, false, !cameraUsesCompactControls(this.viewportHeight))
+            !this.pending, false, !cameraUsesCompactControls(this.contentHeight()))
         }
       }.width(76).height('100%')
       Row({ space: 2 }) {
         if (this.still !== null) {
           if (this.allowInsert && this.visualizerAllows('insert')) {
             this.DockIcon(t('modules.other.visualizer.toolbar.insertBoard'), WindowsGlyph.BoardWpf, 'square_and_pencil',
-              () => { void this.insert(); }, !this.pending, true, !cameraUsesCompactControls(this.viewportHeight))
+              () => { void this.insert(); }, !this.pending, true, !cameraUsesCompactControls(this.contentHeight()))
           }
           if (this.visualizerPackage !== null && this.allowShare && this.visualizerAllows('share')) {
             this.DockIcon(t('app.mobile.shareImage'), WindowsGlyph.Share, '', () => { void this.shareFrozen(); }, !this.pending)
@@ -1107,26 +1153,30 @@ export struct LivePaperPreview {
             this.DockIcon(t('modules.other.visualizer.toolbar.freeze'), 0xF5AC, 'pause',
               () => { void this.capture('freeze'); }, !this.pending, false, this.primaryCaptions())
           }
-          if (this.allowShare && (!this.frameMissing || this.controls.capture)) {
+          if (this.allowShare && this.allowLiveShare && (!this.frameMissing || this.controls.capture)) {
             this.DockIcon(t('app.inkCast.liveStart'), WindowsGlyph.Share, '', this.onShare,
               !this.pending)
           }
         }
       }.layoutWeight(1).justifyContent(FlexAlign.Start)
-    }.height(cameraShutterRowHeight(this.viewportHeight, this.still !== null))
+    }.height(cameraShutterRowHeight(this.contentHeight(), this.still !== null))
       .width('100%').constraintSize({ maxWidth: 610 }).justifyContent(FlexAlign.Center)
   }
 
-  private primaryCaptions(): boolean { return this.viewportWidth >= 352 && !cameraUsesCompactControls(this.viewportHeight); }
+  private primaryCaptions(): boolean { return this.contentWidth() >= 352 && !cameraUsesCompactControls(this.contentHeight()); }
+
+  private contentWidth(): number { return Math.max(1, this.viewportWidth - this.safeInsets[1] - this.safeInsets[3]); }
+
+  private contentHeight(): number { return Math.max(1, this.viewportHeight - this.safeInsets[0] - this.safeInsets[2]); }
 
   private sideViewControls(): boolean {
-    return this.reference === null && cameraSideControls(this.viewportWidth, this.viewportHeight) > 0;
+    return this.reference === null && cameraSideControls(this.contentWidth(), this.contentHeight()) > 0;
   }
 
   build() {
     Column({ space: 6 }) {
       this.Header()
-      Flex({ direction: this.reference === null || cameraComparisonIsHorizontal(this.viewportWidth, this.viewportHeight) ?
+      Flex({ direction: this.reference === null || cameraComparisonIsHorizontal(this.contentWidth(), this.contentHeight()) ?
         FlexDirection.Row : FlexDirection.Column, alignItems: ItemAlign.Stretch, space: { main: LengthMetrics.vp(8) } }) {
         if (this.reference !== null) {
           Column() {
@@ -1143,6 +1193,7 @@ export struct LivePaperPreview {
       }
       this.PrimaryControls()
     }.width('100%').height('100%')
-      .padding({ left: 10, right: 10, top: 4, bottom: 6 }).backgroundColor('#101825')
+      .padding({ left: 10 + this.safeInsets[3], right: 10 + this.safeInsets[1],
+        top: 4 + this.safeInsets[0], bottom: 8 + this.safeInsets[2] }).backgroundColor('#101825')
   }
 }

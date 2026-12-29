@@ -1,5 +1,6 @@
 import { t, documentPageIndex } from '@inkcanvas/core';
 import { IconGlyph, INK_ICON_REGULAR } from './IconGlyph';
+import { SelectionRegionIcon } from './SelectionRegionIcon';
 import { WindowsGlyph } from './WindowsGlyphs';
 import { ShapeSymbol } from './ShapePicker';
 import { themeTokens } from './ThemeTokens';
@@ -51,6 +52,7 @@ export struct PhoneWorkspace {
   @Prop wideGutter: boolean = false;
   @State pageInput: string = '';
   @Prop selected: string = 'pen';
+  @Prop lassoSelection: boolean = false;
   @Prop allowInkCommands: boolean = true;
   @Prop allowShare: boolean = true;
   @Prop physicsLabAvailable: boolean = false;
@@ -135,7 +137,9 @@ export struct PhoneWorkspace {
       if (key === 'shapes') out.push(new PhoneTool(key, t('board.toolbar.shape'), WindowsGlyph.ShapesWpf));
       if (key === 'highlighter') out.push(new PhoneTool(key, t('floatingBar.highlighter.label'), WindowsGlyph.HighlightWpf));
       if (key === 'more') out.push(new PhoneTool(key, t('board.toolbar.more'), WindowsGlyph.More));
-      if (key === 'paperScan') out.push(new PhoneTool('visualizer', t('modules.other.visualizer.module.name'), WindowsGlyph.Camera));
+      if (key === 'paperScan') out.push(this.unavailableTools.includes('visualizer') ?
+        new PhoneTool('paperScan', t('app.scan.title'), WindowsGlyph.Document) :
+        new PhoneTool('visualizer', t('modules.other.visualizer.module.name'), WindowsGlyph.Camera));
       if (key === 'search') out.push(new PhoneTool(key, t('modules.pdf.sidebar.tabSearch'), WindowsGlyph.Search));
       if (key === 'mouse') out.push(new PhoneTool(key, t('modules.infinite.command.pan'), WindowsGlyph.Hand));
       if (key === 'reading') out.push(this.readingItem());
@@ -216,7 +220,8 @@ export struct PhoneWorkspace {
     const tools: PhoneTool[] = [];
     tools.push(new PhoneTool('watchCloudPresentation', t('app.presentation.cloudWatch'), WindowsGlyph.Video));
     tools.push(new PhoneTool('publishCloudScreen', t('app.presentation.cloudPublish'), WindowsGlyph.Share));
-    const shown = this.layout().compact ? this.layout().tools : ['pen', 'highlighter', 'shapes', 'undo', 'redo', 'select', 'mouse'];
+    const shown = this.layout().compact ? this.primary().map((item: PhoneTool): string => item.id) :
+      ['pen', 'highlighter', 'shapes', 'undo', 'redo', 'select', 'mouse'];
     if (this.writingBar && this.mode === 'board') {
       if (this.widthVp >= 1100) shown.push('insertImage', 'laser');
     } else if (!this.layout().compact && this.mode === 'board' && !this.folded) {
@@ -366,6 +371,9 @@ export struct PhoneWorkspace {
       if (id === 'shapes' && this.shapeKind >= 0) {
         ShapeSymbol({ kind: this.shapeKind, sides: this.polygonCount, sticky: this.shapeSticky,
           ink: this.active(id) ? themeTokens(this.dark).accent : themeTokens(this.dark).textPrimary })
+      } else if (id === 'select') {
+        SelectionRegionIcon({ lasso: this.lassoSelection,
+          color: this.active(id) ? themeTokens(this.dark).accent : themeTokens(this.dark).textPrimary })
       } else {
         this.Glyph(icon, label, this.active(id))
       }
@@ -683,6 +691,9 @@ export struct PhoneWorkspace {
     Row({ space: 10 }) {
       if (item.id === 'boardFormula') {
         Text('∑').fontSize(22).fontColor(themeTokens(this.dark).textPrimary)
+      } else if (item.id === 'select' || item.id === 'eraserLasso') {
+        SelectionRegionIcon({ lasso: item.id === 'eraserLasso' || this.lassoSelection,
+          color: this.active(item.id) ? themeTokens(this.dark).accent : themeTokens(this.dark).textPrimary })
       } else {
         this.Glyph(item.glyph, item.text, this.active(item.id))
       }

@@ -3,6 +3,7 @@ import { themeTokens } from './ThemeTokens';
 import { IconGlyph, INK_ICON_REGULAR } from './IconGlyph';
 import { WindowsGlyph } from './WindowsGlyphs';
 import { ShapeSymbol } from './ShapePicker';
+import { SelectionRegionIcon } from './SelectionRegionIcon';
 import { BoardDockLayout, boardDockLayout } from './MobileLayout';
 import { HIGHLIGHTER_COLORS, PEN_COLORS_DARK, PEN_COLORS_LIGHT, packedSwatch, swatchMatches, Swatch } from './PenPaletteCatalog';
 
@@ -20,6 +21,7 @@ export struct BoardDock {
   @Prop layer: number = 0;
   @Prop layerCount: number = 1;
   @Prop selectedId: string = 'pen';
+  @Prop lassoSelection: boolean = false;
   @Prop currentPacked: number = 0xFF000000;
   @Prop canUndo: boolean = false;
   @Prop canRedo: boolean = false;
@@ -98,6 +100,9 @@ export struct BoardDock {
               .border({ width: 1, color: themeTokens(this.dark).textSecondary })
           } else if (id === 'boardFormula') {
             Text('∑').fontSize(21).fontColor(themeTokens(this.dark).textPrimary)
+          } else if (id === 'select') {
+            SelectionRegionIcon({ lasso: this.lassoSelection,
+              color: this.active(id) ? this.accent() : themeTokens(this.dark).textPrimary })
           } else {
             if (id === 'shapes' && this.shapeKind >= 0) {
               ShapeSymbol({ kind: this.shapeKind, sides: this.polygonCount, sticky: this.shapeSticky,

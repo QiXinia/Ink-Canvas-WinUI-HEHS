@@ -1116,6 +1116,7 @@ struct Index {
     if (settingsText !== null) {
       this.settings = parseSettings(settingsText);
     }
+    this.mainBoard.Background = this.settings.canvas.usingWhiteboard ? BoardBackground.White : BoardBackground.Black;
     applySavedLanguage(getContext(this) as common.Context, this.settings.appearance.language);
     this.loadAssistantLibrary();
     this.loadToolPresets();
@@ -1925,6 +1926,7 @@ struct Index {
       board: this.boardOpen, paperDark: this.boardOpen &&
         (this.boardBackground === BoardBackground.Black || this.boardBackground === BoardBackground.Green),
       selected: this.shapeOpen ? 'shapes' : this.selectedId, currentColor: this.currentPacked,
+      lassoSelection: this.lassoSelection,
       lightPalette: this.paletteLight ?? !this.dark, wash: this.selectedId !== 'shapes' && this.taperIndex === 7,
       penSize: this.selectedId === 'highlighter' ? (this.settings.canvas.highlighterWidth ?? this.widthMenu / 2) * 2 :
         this.selectedId !== 'shapes' && this.taperIndex === 7 ? this.settings.canvas.InkWashWidth : this.widthMenu,
@@ -2710,7 +2712,7 @@ struct Index {
           Row().width('100%').height('100%').backgroundColor(Color.Transparent)
             .hitTestBehavior(HitTestMode.BLOCK_HIERARCHY).onClick(() => { this.selectionModeOpen = false; })
           SelectionModePanel({
-            dark: this.dark, useIconFont: this.iconFontReady, enableBlur: this.blurEnabled,
+            dark: this.dark, enableBlur: this.blurEnabled,
             availableWidth: this.windowWidth,
             availableHeight: this.windowHeight - this.floatingBarMenuBottomInset() -
               (this.writingLayout() ? this.writingTop() + 68 : 0),
@@ -3757,12 +3759,13 @@ struct Index {
         PaperScanPanel({
           dark: this.dark, viewportWidth: this.windowWidth, viewportHeight: this.windowHeight,
           cameraFirst: this.scanCameraFirst,
+          allowLiveShare: this.mobilePluginReady(PLUGIN_INKCAST),
           visualizerPackage: this.scanCameraFirst ? this.installedVisualizer?.manifest ?? null : null,
           renderer: this.officeSource, gallery: $scanGallery, back: this.scanBack, inBackground: this.scanBackground,
           mountRenderer: () => this.mountPaperRenderer(),
           allowAutomatic: !this.desktopToolbarOpen && !this.desktopToolbarStarting && !this.countdownPiPActive,
           onClose: () => { this.scanOpen = false; },
-          onShare: () => { this.inkCastPanelOpen = true; },
+          onShare: () => { if (this.mobilePluginReady(PLUGIN_INKCAST)) this.inkCastPanelOpen = true; },
           onInsert: (pages: ScanPreview[], asPages: boolean) => this.insertPaperScans(pages, asPages)
         }).zIndex(1000)
       }
@@ -3846,6 +3849,7 @@ struct Index {
           dark: this.dark, useIconFont: this.iconFontReady, widthVp: this.windowWidth, heightVp: this.windowHeight,
           uiScale: this.settings.appearance.enableViewboxBlackBoardScaleTransform / 100,
           folded: this.collapsed, selected: this.shapeOpen ? 'shapes' : this.selectedId, mode: this.mode, kind: this.coursewareKind,
+          lassoSelection: this.lassoSelection,
           startScreen: this.showStart(),
           canUndo: this.canUndo, canRedo: this.canRedo, canClear: this.canClear,
           allowShare: this.toolAvailable('shareCanvas'),
@@ -3901,6 +3905,7 @@ struct Index {
             boardBackground: this.boardBackground,
             boardPaperColor: this.boardBackgroundColor(),
             selectedId: this.shapeOpen ? 'shapes' : this.selectedId,
+            lassoSelection: this.lassoSelection,
             currentPacked: this.currentPacked,
             materialBlur: this.blurEnabled && this.glassEnabled,
             glassIntensity: this.glassIntensity,
@@ -4425,6 +4430,7 @@ struct Index {
     return findSettingsItems(this.settingsQuery, (key: string) => this.settingsItemTitle(key),
       (capability: string): boolean => {
         if (capability === 'desktopToolbar') return is2in1() || supportsTabletToolbar();
+        if (capability === 'desktopExit') return is2in1();
         return true;
       }, this.extensionSearchItems());
   }
@@ -5590,10 +5596,12 @@ struct Index {
       this.touchSettings();
       this.refreshScene();
     })
-    this.SettingToggle('settings.appearance.exitButton.title', () => this.settings.appearance.isShowExitButton, (v: boolean) => {
-      this.settings.appearance.isShowExitButton = v;
-      this.touchSettings();
-    })
+    if (is2in1()) {
+      this.SettingToggle('settings.appearance.exitButton.title', () => this.settings.appearance.isShowExitButton, (v: boolean) => {
+        this.settings.appearance.isShowExitButton = v;
+        this.touchSettings();
+      })
+    }
     this.SettingToggle('settings.appearance.eraserButton.title', () => this.settings.appearance.isShowEraserButton, (v: boolean) => {
       this.settings.appearance.isShowEraserButton = v;
       this.touchSettings();
@@ -5683,6 +5691,7 @@ struct Index {
     })
     this.SettingToggle('settings.presentation.fingerSlideNav.title', () => this.settings.behavior.isEnableFingerGestureSlideShowControl, (v: boolean) => {
       this.settings.behavior.isEnableFingerGestureSlideShowControl = v;
+      this.controller.Palm.PptGestureEligible = this.mode === 'courseware' && v;
       this.touchSettings();
     })
     this.SettingToggle('settings.presentation.saveInk.title', () => this.settings.behavior.isAutoSaveStrokesInPowerPoint, (v: boolean) => {
@@ -5696,9 +5705,7 @@ struct Index {
     })
     this.SettingToggle('settings.presentation.noClearOnSelect.title', () => this.settings.behavior.isNoClearStrokeOnSelectWhenInPowerPoint, (v: boolean) => {
       this.settings.behavior.isNoClearStrokeOnSelectWhenInPowerPoint = v;
-      this.settings.behavior.isShowStrokeOnSelectInPowerPoint = v;
       this.touchSettings();
-      this.refreshScene();
     })
     this.SettingToggle('settings.presentation.showInkOnSelect.title', () => this.settings.behavior.isShowStrokeOnSelectInPowerPoint, (v: boolean) => {
       this.settings.behavior.isShowStrokeOnSelectInPowerPoint = v;
@@ -7470,7 +7477,9 @@ struct Index {
   // 切换到鼠标模式：若启用「退出书写模式自动清屏」且当前在书写且有墨迹，则清空。
   private enterMouseMode(): void {
     const wasWriting = this.controller.Tool === InkTool.Pen || this.controller.Tool === InkTool.Highlighter;
-    if (this.settings.automation.isAutoClearWhenExitingWritingMode && wasWriting && this.controller.Document.Count > 0) {
+    const clearCourseware = this.isPresentation() && !this.settings.behavior.isNoClearStrokeOnSelectWhenInPowerPoint;
+    if ((this.mode !== 'courseware' || clearCourseware) && this.settings.automation.isAutoClearWhenExitingWritingMode &&
+      wasWriting && this.controller.Document.Count > 0) {
       if (this.canSnapshotInk() && this.autoSave !== null &&
         this.controller.Document.Strokes.length >= this.settings.automation.minimumAutomationStrokeNumber) {
         this.autoSave.saveSnapshot(this.controller.Document.Strokes, 'clear');
@@ -12763,8 +12772,11 @@ struct Index {
     } else if (id === 'clonePage') {
       this.cloneSelectionToNewPage();
     } else if (id === 'mouse') {
-      this.controller.Tool = InkTool.Pan;
-      this.selectedId = 'mouse';
+      if (this.mode === 'courseware') this.enterMouseMode();
+      else {
+        this.controller.Tool = InkTool.Pan;
+        this.selectedId = 'mouse';
+      }
     } else if (id === 'pagePrev' && this.mode === 'courseware') {
       void this.showCoursewarePage(this.coursewareIndex - 1);
     } else if (id === 'pageNext' && this.mode === 'courseware') {
@@ -13282,12 +13294,7 @@ struct Index {
       this.paletteOpen = false;
       this.shapeOpen = false;
     } else if (id === 'mouse') {
-      if (this.mode === 'courseware') {
-        this.controller.Tool = InkTool.Pan;
-        this.selectedId = 'mouse';
-        this.paletteOpen = false;
-        this.shapeOpen = false;
-      } else this.enterMouseMode();
+      this.enterMouseMode();
     } else if (id === 'fingerPan') {
       this.changeFingerPan(!this.settings.gesture.singleFingerPan);
     } else if (id === 'fingerMode') {

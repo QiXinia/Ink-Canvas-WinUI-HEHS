@@ -1,15 +1,12 @@
 import { t } from '@inkcanvas/core';
-import { IconGlyph, INK_ICON_REGULAR } from './IconGlyph';
+import { SelectionRegionIcon } from './SelectionRegionIcon';
 import { panelBackground, panelBlurStyle } from './PanelStyle';
 import { SettingsSwitch } from './SettingsRows';
 import { themeTokens } from './ThemeTokens';
-import { WindowsGlyph } from './WindowsGlyphs';
 
 @Component
 export struct SelectionModePanel {
-  @StorageProp(INK_ICON_REGULAR) regular: boolean = true;
   @Prop dark: boolean = false;
-  @Prop useIconFont: boolean = false;
   @Prop enableBlur: boolean = false;
   @Prop availableWidth: number = 360;
   @Prop availableHeight: number = 280;
@@ -27,10 +24,8 @@ export struct SelectionModePanel {
     Button({ type: ButtonType.Normal }) {
       Row({ space: 6 }) {
         if (id === 'rectangle' || id === 'lasso') {
-          IconGlyph({ symbol: '', fallback: id === 'rectangle' ? '□' : '⌁', size: 18,
-            color: this.chosen(id) ? themeTokens(this.dark).accent : themeTokens(this.dark).textPrimary,
-            fluentCodepoint: id === 'lasso' ? WindowsGlyph.SelectWpf : 0, enabled: false,
-            useIconFont: this.useIconFont, regular: this.regular })
+          SelectionRegionIcon({ lasso: id === 'lasso',
+            color: this.chosen(id) ? themeTokens(this.dark).accent : themeTokens(this.dark).textPrimary })
         }
         Text(label).fontSize(14).textAlign(TextAlign.Center).fontColor(themeTokens(this.dark).textPrimary)
           .flexShrink(1)

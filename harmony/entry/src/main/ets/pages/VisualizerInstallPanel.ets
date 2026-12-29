@@ -4,6 +4,7 @@ import { VisualizerPackageSource } from './VisualizerPackageStore';
 
 @Component
 export struct VisualizerInstallPanel {
+  @StorageProp('inkVisualizerInsets') safeInsets: number[] = [0, 0, 0, 0];
   @Prop dark: boolean = false;
   @Prop shortWindow: boolean = false;
   @Prop busy: boolean = false;
@@ -25,7 +26,7 @@ export struct VisualizerInstallPanel {
 
   build() {
     Stack({ alignContent: Alignment.Center }) {
-      Row().width('100%').height('100%').backgroundColor('#55000000').hitTestBehavior(HitTestMode.BLOCK_HIERARCHY)
+      Row().width('100%').height('100%').hitTestBehavior(HitTestMode.BLOCK_HIERARCHY)
       Column({ space: 6 }) {
         Row({ space: 8 }) {
           Button({ type: ButtonType.Normal }) {
@@ -55,6 +56,7 @@ export struct VisualizerInstallPanel {
       }.width('92%').height(this.shortWindow ? '90%' : 360).constraintSize({ maxWidth: 460, maxHeight: '92%' })
         .padding(12).borderRadius(14).backgroundColor(themeTokens(this.dark).surface)
         .hitTestBehavior(HitTestMode.BLOCK_HIERARCHY)
-    }.width('100%').height('100%')
+    }.width('100%').height('100%').backgroundColor('#55000000')
+      .padding({ top: this.safeInsets[0], right: this.safeInsets[1], bottom: this.safeInsets[2], left: this.safeInsets[3] })
   }
 }
