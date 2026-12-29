@@ -73,6 +73,19 @@ try {
     $flags = @('--no-warnings', '--experimental-transform-types', '--experimental-loader', './parity/ts-resolve-loader.mjs')
     node $flags parity/board-interop.mjs $inputDir
     Assert-BoardCheck 'Harmony fixture generation'
+
+    $slideCases = './shared/mobile/enb-slides.json'
+    dotnet $vector --slide-interop write $out $slideCases
+    Assert-BoardCheck 'Windows ENB and ICINK slides'
+    node $flags parity/enb-interop.mjs prepare $out
+    Assert-BoardCheck 'Harmony slide import'
+    & $Java -cp "$classes;$classpath" hehs.inkcanvas.qiqi.board.BoardInteropProbe $inputDir $out edit-slides
+    Assert-BoardCheck 'Android document and image editing'
+    node $flags parity/enb-interop.mjs check $out
+    Assert-BoardCheck 'Harmony slide export'
+    dotnet $vector --slide-interop verify $out $slideCases
+    Assert-BoardCheck 'Windows sheet, image and ink verification'
+
     node $flags android/check-board-interop.mjs prepare $inputDir $out
     Assert-BoardCheck 'UInk decoding'
     & $Java -cp "$classes;$classpath" hehs.inkcanvas.qiqi.board.BoardInteropProbe $inputDir $out

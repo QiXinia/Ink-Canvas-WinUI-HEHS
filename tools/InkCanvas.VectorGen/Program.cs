@@ -30,6 +30,12 @@ if (args is ["--verify-formula-boards", var folder, var casesFile])
     return;
 }
 
+if (args is ["--slide-interop", "write" or "verify", var slideDirectory, var slideFixture])
+{
+    await EnbInterop.RunAsync(args[1], slideDirectory, slideFixture);
+    return;
+}
+
 if (args is ["--file-interop", "write" or "read", var fixtureDirectory])
 {
     await FileInterop.RunAsync(args[1], fixtureDirectory);

@@ -30,6 +30,7 @@ API 26 及以上的平板可从控制中心打开“自由多窗”，再选择�
 | 手写笔和数位板 | 沿用 ArkUI 手写笔输入及设置。文件保存真实压感、倾角和笔尖参数。外接数位板仍需实机覆盖 |
 | 屏幕跟随 | 电脑的“跟随外部窗口”使用窗口快照对齐。在“网页跟随批注”中，墨迹按网页坐标保存，可跟随整页或用“选取滚动区”点选独立滚动区，并导出当前笔迹为 `.icink`。浏览模式可滚动页面和使用加减按钮缩放。[ArkWeb 事件文档](https://developer.huawei.com/consumer/en/doc/harmonyos-references/arkts-basic-components-web-events/) |
 | MCP | 鸿蒙电脑可连接 HTTPS Streamable HTTP 服务，刷新工具/资源/提示词目录并由助教自动调用。还提供本机回环 Streamable HTTP 服务及白板状态/原生文字工具，授权令牌按次启动生成。stdio 客户端及局域网/公网监听未实现。平板与手机不显示 MCP 入口 |
+| [ENB 整板](../shared/mobile/enb-slides.md) | 文件菜单支持打开与导出。也可接收系统打开或分享的单个 ENB 文稿。保存为 ICINK 时保留原纸张尺寸、页标识与固定底图，普通满页照片仍可编辑 |
 | 旧版墨迹导入 | 兼容旧版 JSON 白板、单表面 `.icink` 和最多 64 个 UInk 图层。UInk 1.1 图片及同名 `.uink.extra` 可在鸿蒙端成对导入和导出，保留透明度、排列顺序及变换。Windows PowerShell 可用 `tools/convert-legacy-isf.ps1` 把 WPF ISF 转成 `.icink`；压力、笔尖、角度映射为当前格式近似值 |
 | Windows 窗口拦截器 | Windows 插件仅能按特定课堂软件窗口规则隐藏和恢复窗口。HarmonyOS 应用没有对应的跨进程窗口改写入口，此项未移植 |
 

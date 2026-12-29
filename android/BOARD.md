@@ -3,9 +3,10 @@
 `hehs.inkcanvas.qiqi.board.InkBoard` 是平板工作区与手机速记共用的原生 View。编辑器以页为单位保存不可变状态。一次笔画、擦除拖动、选区变换或整组课件导入各占一个撤销步骤。平移、缩放、切页与切换当前图层只更新视图或活动位置。取消手势会丢弃尚未提交的笔画和擦除预览。
 
 - 用 `board.snapshot()` 取得独立于后续书写的快照。后台可调用 `snapshot.save(output)`、`exportPageBitmap(index, width, height, includeInk)` 和 `exportStrokes(index, width, height)`。导出图片与 PDF 可编辑墨迹使用同一居中等比矩阵。
-- 在后台用 `BackgroundPages.prepare(images, ink)` 校验整批图片与可选墨迹。墨迹坐标为各页图片的原始像素。回到主线程核对 `revision`、`isSideBoard` 和 `pageIndex` 后应用 `board.addBackgroundPages(prepared)`。课件底图不会被选中、擦除或清页移除。锁定状态由 Android 扩展字段记录，其他端会把它作为普通图片。
+- 在后台用 `BackgroundPages.prepare(images, ink)` 校验整批图片与可选墨迹。墨迹坐标为各页图片的原始像素。回到主线程核对 `revision`、`isSideBoard` 和 `pageIndex` 后应用 `board.addBackgroundPages(prepared)`。课件底图不会被选中、擦除或清页移除。新版创建的页面使用 ICINK v4 的页幅和固定底图标记，其他端可继续在底图上批注。只有旧安卓锁定标记、没有有效页幅的课件，在其他端仍按普通图片处理。
 - `.icink` 默认保存 v4 ZIP，可读取旧版 JSON 和独立笔迹。支持主板、侧板、空图层、媒体、形状来源、文本和公式数据。文稿上限为各板 99 页、每页 64 层，合计 25 万采样点、3.2 万对象和 64 MiB 媒体。ZIP 清单上限 12 MiB。
 - UInk 使用与鸿蒙共用的离线 JS 编解码器。带图片的文稿还需同目录同名的 `.uink.extra`。侧板、视频、原生文本及公式应保存为 `.icink`。UInk 导出不会改变原文稿的未保存标记。
+- 打开或导出 [EasiNote ENB](../shared/mobile/enb-slides.md) 时，页面尺寸独立于当前窗口。ENB 固定底图在 ICINK v4 中有跨平台标记。普通满页照片仍可移动和删除。要保留板中板、视频、文字和公式，请同时保存 ICINK 原稿。
 
 ## 原生公式
 
@@ -32,8 +33,8 @@ pwsh -NoProfile -File android/check-board-interop.ps1
 
 通过 `tools/android-build.ps1 -Evidence` 生成样例后，装有 PyMuPDF 与 Pillow 的环境可以运行 `python.exe android/check-formula-render.py`。该检查会读取 ICINK 源、关闭 PDF 批注，核对分数线和 PNG、PDF 的实际着色区域。
 
-三端脚本在 `artifacts/current-android-board` 生成独立文稿，由 Windows 与鸿蒙写入样例，Kotlin 修改侧板及变换后的 UInk 图片，再分别用 .NET 与 ArkTS 验证。Windows 读取器同时核对已有的鸿蒙 PDF 对照样例。该脚本不覆盖系统文件选择器、Android WebView、手写笔硬件与逐像素渲染。
+三端脚本在 `artifacts/current-android-board` 生成独立文稿并核对 ENB 页幅和底图，由 Windows 与鸿蒙写入样例，Kotlin 修改侧板及变换后的 UInk 图片，再分别用 .NET 与 ArkTS 验证。Windows 读取器同时核对已有的鸿蒙 PDF 对照样例。该脚本不覆盖系统文件选择器、Android WebView、手写笔硬件与逐像素渲染。
 
 公式往返样例保存在该目录的 `interop` 子目录。鸿蒙先写入含主板、侧板和扩展字段的 `harmony-formulas.icink`，Kotlin 选中并编辑旋转后的公式、向侧板插入公式，得到 `android-from-harmony-formulas.icink`。鸿蒙读取并修改侧板公式，撤销、重做，再写出 `harmony-from-android-formulas.icink` 供 Kotlin 复读。两端都会检查长度 20000 和 20001 的源，包含横跨限制边界的 Unicode 字符。
 
-Windows 读入前三份文稿，修改主板第一条公式并生成 `windows-from-harmony-android-formulas.icink`。最后鸿蒙和安卓分别读取 Windows 输出，核对六条公式的源文本、变换、分组和扩展字段。`-SkipWindowsBuild` 适用于已编译含 `--verify-formula-boards` 的 Windows 向量工具的本地环境。
+Windows 读入前三份文稿，修改主板第一条公式并生成 `windows-from-harmony-android-formulas.icink`。最后鸿蒙和安卓分别读取 Windows 输出，核对六条公式的源文本、变换、分组和扩展字段。`-SkipWindowsBuild` 适用于已编译含 `--verify-formula-boards` 与 `--slide-interop` 的 Windows 向量工具的本地环境。

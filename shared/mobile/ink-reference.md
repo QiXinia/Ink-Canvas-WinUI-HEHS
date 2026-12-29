@@ -35,6 +35,8 @@ node tools/check-mobile-ink.mjs --update
 
 ## 回放 ENB
 
+[三端往返规则](enb-slides.md)另用同一视口下的三种纸张大小，覆盖固定底图、可编辑满页图片及空白页。
+
 [ink-reference-enb.json](ink-reference-enb.json) 中，`input` 是导出前的画布数据。根据 `packageEntries` 以 `path` 创建临时 ZIP，对 `utf8` 内容直接编码，对 `base64` 内容解码。对比导入结果 `expected`，然后导出 `input` 并重新读取，比较页序、页标识、背景、笔迹颜色、荧光笔透明度、声明的笔宽、压力、对象间叠放顺序和图片变换。ZIP 压缩方式和时间戳可以不同。向量中 `Document.xml` 的创建和修改时间固定为 2000-01-01。两次使用的合成 PNG 在 ZIP 中共用一个资源条目。
 
 ENB 的点时间读为采样序号，点宽读为笔迹声明的宽度，倾角读为零。图片以自身左上角为原点，平移写入变换矩阵。使用 `expected` 的语义比较往返结果，由 `.icink` 保留指定平台的原生细节。

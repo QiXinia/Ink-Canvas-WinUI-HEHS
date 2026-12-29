@@ -8,12 +8,13 @@ import org.json.JSONObject
 object BoardInteropProbe {
     @JvmStatic
     fun main(args: Array<String>) {
-        require(args.size == 2 || (args.size == 3 && args[2] in setOf("verify-formulas", "verify-windows"))) {
+        require(args.size == 2 || (args.size == 3 && args[2] in setOf("verify-formulas", "verify-windows", "edit-slides"))) {
             "Expected fixture directory and Android result directory"
         }
         val source = File(args[0])
         val out = File(args[1])
         check(out.isDirectory || out.mkdirs())
+        if (args.getOrNull(2) == "edit-slides") return slides(out)
         if (args.size == 3) return formulas(out, args[2])
         formulas(out, "edit")
         for (platform in listOf("windows", "harmony")) {
@@ -60,6 +61,52 @@ object BoardInteropProbe {
             editor.transformSelection(Affine.translate(Vec(7f, 0f)))
             File(out, "android-uink-payload.json").writeText(BoardCodec.exchangeManifest(editor.file).toString())
             println("PASS Android moved a transformed UInk image while preserving the companion bytes")
+        }
+    }
+
+    private fun slides(out: File) {
+        val sample = JSONObject(File("shared/mobile/enb-slides.json").readText())
+        val viewport = sample.getJSONArray("viewport")
+        val sheets = sample.getJSONArray("slides")
+        for (origin in listOf("windows", "harmony")) {
+            val editor = BoardEngine()
+            editor.load(File(out, "$origin-slides.icink").inputStream().use(BoardCodec::read))
+            check(editor.file.main.pages.size == sheets.length())
+            for (i in 0 until sheets.length()) {
+                editor.goTo(i)
+                val page = editor.page
+                val sheet = sheets.getJSONObject(i)
+                val size = sheet.getJSONArray("size")
+                check(page.viewport == Vec(viewport.getDouble(0).toFloat(), viewport.getDouble(1).toFloat()))
+                val slide = checkNotNull(page.slide)
+                check(slide.id == sheet.getString("id") && slide.size == Vec(size.getDouble(0).toFloat(), size.getDouble(1).toFloat()))
+                editor.setView(Affine(a = .5f, d = .5f, x = 71f, y = -28f))
+                editor.selectAll()
+                when (sheet.getString("image")) {
+                    "background" -> {
+                        val background = page.elements.single() as BoardObject
+                        check(background.isPageBackground && background.locked && editor.selection.isEmpty())
+                        val ink = Stroke(listOf(Sample(Vec(-22f, 50f), .25f, 3f, hasPressure = true),
+                            Sample(Vec(80f, 100f), .75f, 3f, 12L, hasPressure = true)), InkStyle())
+                        check(editor.append(ink))
+                        editor.clear(activeLayerOnly = false)
+                        check(editor.page.elements.single().id == background.id)
+                        editor.undo()
+                        check(editor.page.elements.filterIsInstance<Stroke>().single().samples == ink.samples)
+                    }
+                    "picture" -> {
+                        val picture = page.elements.single() as BoardObject
+                        check(!picture.isPageBackground && !picture.locked && editor.selection.single() == picture.id)
+                        editor.transformSelection(Affine.translate(Vec(7f, -4f)))
+                        check(editor.page.elements.single().bounds.left == 7f)
+                    }
+                    "none" -> check(page.elements.isEmpty() && editor.selection.isEmpty())
+                    else -> error("Unknown slide fixture")
+                }
+            }
+            editor.goTo(0)
+            File(out, "android-from-$origin-slides.icink").outputStream().use { BoardCodec.write(editor.file, it) }
+            println("PASS Android edited $origin sheets, cleared and restored ink, moved only the foreground picture")
         }
     }
 
