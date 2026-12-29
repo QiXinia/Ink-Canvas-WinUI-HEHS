@@ -10,6 +10,7 @@ import androidx.exifinterface.media.ExifInterface
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import hehs.inkcanvas.qiqi.board.BackgroundPages
+import hehs.inkcanvas.qiqi.board.BoardPdfSource
 import hehs.inkcanvas.qiqi.board.BoardSnapshot
 import hehs.inkcanvas.qiqi.board.ENB_MIME
 import hehs.inkcanvas.qiqi.board.MAX_MEDIA
@@ -118,9 +119,10 @@ internal fun Bitmap.turned(turns: Int): Bitmap {
 
 internal fun preparePdfBoardPages(
     pages: List<PdfSlot>, ink: PageInkSnapshot, progress: (Int) -> Unit,
-    render: (Int, Int) -> Bitmap
+    pdf: ((PdfSlot) -> BoardPdfSource?)? = null, render: (Int, Int) -> Bitmap,
 ): BackgroundPages {
     val sizes = mutableListOf<RasterSize>()
+    val attachments = mutableListOf<BoardPdfSource?>()
     var budget = MAX_MEDIA
     val edge = when {
         pages.size > 48 -> 1280
@@ -130,17 +132,19 @@ internal fun preparePdfBoardPages(
     val images = pages.mapIndexed { number, slot ->
         if (Thread.currentThread().isInterrupted) throw InterruptedException()
         val bitmap = render(slot.source, edge).turned(slot.turns)
-        try {
+        val preview = try {
             sizes += RasterSize(bitmap.width, bitmap.height)
             val bytes = ByteArrayOutputStream()
             check(bitmap.compress(Bitmap.CompressFormat.JPEG, 92, bytes))
             budget -= bytes.size()
             if (budget < 0) throw MediaLimitException()
-            progress(number + 1)
             bytes.toByteArray()
         } finally { bitmap.recycle() }
+        if (pdf != null) attachments += pdf(slot)
+        progress(number + 1)
+        preview
     }
-    return BackgroundPages.preparePages(images) { index, scale ->
+    return BackgroundPages.preparePages(images, attachments) { index, scale ->
         val size = sizes[index]
         pages[index].strokes(ink, size.width * scale, size.height * scale)
     }

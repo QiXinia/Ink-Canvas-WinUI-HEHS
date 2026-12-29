@@ -10,6 +10,7 @@ import hehs.inkcanvas.qiqi.FeatureHost
 import hehs.inkcanvas.qiqi.InkChoice
 import hehs.inkcanvas.qiqi.InkSheet
 import hehs.inkcanvas.qiqi.LocalBoardStore
+import hehs.inkcanvas.qiqi.loadBoardWithPdf
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
@@ -29,7 +30,7 @@ internal fun EditText.cloudCredentialField(variation: Int, maxLength: Int) {
 internal class CloudTools(
     private val host: FeatureHost,
     private val create: () -> CloudSession = {
-        CloudSession(host.activity.cacheDir, LocalBoardStore(host.activity.filesDir))
+        CloudSession(host.activity.cacheDir, LocalBoardStore(host.activity.filesDir, host.activity::loadBoardWithPdf))
     }
 ) : AutoCloseable {
     private val worker = Executors.newSingleThreadExecutor()

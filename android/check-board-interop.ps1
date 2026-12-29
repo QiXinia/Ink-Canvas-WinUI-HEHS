@@ -56,7 +56,7 @@ try {
     }
     $classpath = $stdlib.FullName + ';' + $JsonJar
     $board = 'android/app/src/main/java/hehs/inkcanvas/qiqi/board'
-    $src = @('BoardArchive','BoardCodec','BoardEngine','BoardModel','BrushDynamics','InkGeometry','InkWritingOptions','SmartScriptGeometry','StrokeJson','StrokePathBuilder') |
+    $src = @('BoardArchive','BoardCodec','BoardEngine','BoardModel','BoardPdfReference','BoardPdfStorage','BrushDynamics','InkGeometry','InkWritingOptions','SmartScriptGeometry','StrokeJson','StrokePathBuilder') |
         ForEach-Object { Join-Path $board "$_.kt" }
     $src += @('LabBridgeProtocol', 'LabBluetoothProtocol') |
         ForEach-Object { "android/app/src/main/java/hehs/inkcanvas/qiqi/lab/$_.kt" }

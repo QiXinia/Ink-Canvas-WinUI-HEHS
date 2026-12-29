@@ -26,7 +26,7 @@ import java.util.concurrent.Executors
 
 /** Keep mobile quick notes and recovery copies in app-private storage. All file work runs on the host worker. */
 internal class LocalLibrary(private val host: MainActivity) {
-    private val store = LocalBoardStore(host.filesDir)
+    private val store = LocalBoardStore(host.filesDir, host::loadBoardWithPdf)
     private val ui get() = host.ui
     private val board get() = host.board
     private fun tr(key: String, vararg args: Any) = host.str(key, *args)

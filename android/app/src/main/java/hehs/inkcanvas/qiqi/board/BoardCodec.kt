@@ -1,5 +1,6 @@
 package hehs.inkcanvas.qiqi.board
 
+import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
 import java.util.Base64
@@ -12,22 +13,32 @@ import org.json.JSONTokener
 internal object BoardCodec {
     private const val FORMAT = "inkcanvas-board"
 
-    fun read(input: InputStream): BoardFile {
-        val entries = BoardArchive.read(input)
-        val zipped = "" !in entries
-        val bytes = entries.getValue(if (zipped) "board.json" else "")
-        return readManifest(parseManifest(bytes), entries, zipped)
+    fun read(input: InputStream, storage: BoardPdfStorage? = null, verifyPdf: ((File) -> Boolean)? = null): BoardFile {
+        return BoardArchive.read(input, storage.takeIf { verifyPdf != null }).use { content ->
+            val entries = content.entries
+            val zipped = "" !in entries
+            val bytes = entries.getValue(if (zipped) "board.json" else "")
+            val checked = HashMap<BoardPdfReference, BoardPdfSource?>()
+            readManifest(parseManifest(bytes), entries, zipped) { reference ->
+                if (storage == null || verifyPdf == null) null else {
+                    if (!checked.containsKey(reference)) checked[reference] = content.pdf[reference.sha256]?.let {
+                        storage.validate(it, reference, verifyPdf)
+                    }
+                    checked[reference]
+                }
+            }
+        }
     }
 
     internal fun readManifest(root: JSONObject, entries: Map<String, ByteArray> = emptyMap(),
-                              zipped: Boolean = false): BoardFile {
+                              zipped: Boolean = false, pdf: (BoardPdfReference) -> BoardPdfSource? = { null }): BoardFile {
         if (!zipped && !root.has("Format") && root.optJSONArray("Strokes") != null) {
             return BoardFile(main = Deck(listOf(Reader(entries).page(root, false, 0, BoardBackground.WHITE, 40f))))
         }
         val version = root.numeric("Version", 0f)
         require(root.text("Format") == FORMAT && version % 1f == 0f &&
             version in (if (zipped) 2f else 1f)..4f) { "Unsupported board format or version" }
-        val parser = Reader(entries)
+        val parser = Reader(entries, pdf)
         parser.indexBlobs(root.optJSONArray("Blobs"))
         val paper = BoardBackground.parse(root.text("Background"), BoardBackground.BLACK)
         val spacing = root.numeric("GridSpacing", 40f).let { if (it > 0) it.coerceIn(12f, 160f) else 40f }
@@ -52,7 +63,7 @@ internal object BoardCodec {
                 parseManifest(bytes).put("PageCount", file.main.pages.size).toString().toByteArray()
             }.getOrDefault(bytes)
         }
-        BoardArchive.write(output, writer.entries)
+        BoardArchive.write(output, writer.entries, writer.pdf.values)
     }
 
     fun fitsManifest(file: BoardFile): Boolean = runCatching {
@@ -96,7 +107,8 @@ internal object BoardCodec {
 
     private data class BlobKey(val side: Boolean, val page: Int, val index: Int, val kind: String)
 
-    private class Reader(private val entries: Map<String, ByteArray>) {
+    private class Reader(private val entries: Map<String, ByteArray>,
+                         private val pdf: (BoardPdfReference) -> BoardPdfSource? = { null }) {
         private var mediaBytes = 0L
         private var elements = 0
         private var points = 0
@@ -241,12 +253,13 @@ internal object BoardCodec {
             } else null
             val metadata = obj.opt("Metadata") as? String
             val id = if (kind == ObjectKind.IMAGE) LabBridgeProtocol.importedId(obj.text("Id"), metadata) else null
+            val source = if (kind == ObjectKind.IMAGE) BoardPdfReference.parse(metadata)?.let(pdf) else null
             return BoardObject(kind, rect, obj.optJSONArray("Transform")?.affine() ?: Affine.IDENTITY,
                 data, poster, contentType, obj.text("Name"), obj.numeric("Opacity", 1f).coerceIn(0f, 1f),
                 obj.optBoolean("AndroidBackground"), obj.text(if (kind == ObjectKind.FORMULA) "Latex" else "Content"),
                 obj.numeric("FontSize", if (formula) 30f else 24f).coerceIn(8f, 400f),
                 if (color.length == 6) packed or 0xff000000.toInt() else packed,
-                metadata, extras, obj.order(), id ?: obj.guid(), obj.text("GroupId").ifBlank { null })
+                metadata, extras, obj.order(), id ?: obj.guid(), obj.text("GroupId").ifBlank { null }, pdfSource = source)
         }
 
         private fun payload(key: BlobKey, encoded: String): ByteArray? {
@@ -268,6 +281,7 @@ internal object BoardCodec {
 
     private class Writer(private val inlineMedia: Boolean = false) {
         val entries = LinkedHashMap<String, ByteArray>()
+        val pdf = LinkedHashMap<BoardPdfReference, BoardPdfSource>()
         val blobs = JSONArray()
         private val names = IdentityHashMap<ByteArray, String>()
         private var points = 0
@@ -338,7 +352,12 @@ internal object BoardCodec {
                 if (!video) json.put("Opacity", obj.opacity)
                 if (pageBackground) json.put("IsPageBackground", true)
                 else if (obj.locked && !obj.isPageBackground) json.put("AndroidBackground", true)
-                obj.metadata?.let { json.put("Metadata", it) }
+                val source = obj.pdfSource?.takeIf { !inlineMedia && !video }
+                if (source != null) {
+                    pdf.putIfAbsent(source.reference, source)
+                    json.put("Metadata", source.reference.metadata)
+                } else if (obj.metadata?.startsWith(BoardPdfReference.PREFIX) == true) json.remove("Metadata")
+                else obj.metadata?.let { json.put("Metadata", it) }
             } else {
                 json.put(if (obj.kind == ObjectKind.FORMULA) "Latex" else "Content", obj.text)
                     .put("Color", "#%08X".format(obj.color)).put("FontSize", obj.textSize)

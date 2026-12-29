@@ -39,6 +39,8 @@ internal class ScreenProbeActivity : MainActivity() {
             if (!isFinishing && !isDestroyed) provePdfStrokeIdentities()
         } else if (intent.getBooleanExtra("selection-device-probe", false)) window.decorView.post {
             if (!isFinishing && !isDestroyed) proveBoardSelection(intent.getIntExtra("selection-phase", 0))
+        } else if (intent.getBooleanExtra("board-pdf-vector-probe", false)) window.decorView.post {
+            if (!isFinishing && !isDestroyed) proveBoardPdfVector()
         }
     }
 

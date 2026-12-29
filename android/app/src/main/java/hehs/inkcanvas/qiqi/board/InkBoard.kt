@@ -20,7 +20,7 @@ import kotlin.random.Random
 /** The same native canvas hosts quick notes on phones and the desktop-style tablet workbench. */
 class InkBoard @JvmOverloads constructor(context: Context, attrs: AttributeSet? = null) : View(context, attrs) {
     internal val editor = BoardEngine()
-    private val renderer = BoardRenderer()
+    private val renderer = BoardRenderer(::postInvalidateOnAnimation)
     internal fun useTransparentPaper() { renderer.transparentPaper = true; invalidate() }
     private val input = BoardInput(this, editor, renderer)
     internal var requireFullRegionSelection = true

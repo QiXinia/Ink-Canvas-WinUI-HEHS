@@ -16,6 +16,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import hehs.inkcanvas.qiqi.board.InkPainter
+import hehs.inkcanvas.qiqi.board.MAX_BOARD_PDF_BYTES
 import hehs.inkcanvas.qiqi.features.FeatureWindow
 import hehs.inkcanvas.qiqi.features.PagePreview
 import hehs.inkcanvas.qiqi.features.writeCopy
@@ -36,6 +37,7 @@ internal class PdfReader(
     private fun numbers(current: Int, count: Int) = listOf(current, count).joinToString(" / ") { ui.strings.number(it) }
     private val dialog = FeatureWindow(host, name, ::back).apply { document = true }
     private var writer: PdfCopy? = null
+    private var importer: PdfBoardImport? = null
     private var organizer: PdfOrganizer? = null
     private var plan: PdfPagePlan? = null
     private var pendingCopy: File? = null
@@ -773,10 +775,24 @@ internal class PdfReader(
     private fun insert(indices: List<Int>) = insertPages(indices.map { PdfSlot(it) })
 
     private fun insertPages(ordered: List<PdfSlot>) {
+        if (!active() || busy) return
         val target = host.target()
         val snapshot = ink.snapshot()
+        val available = MAX_BOARD_PDF_BYTES - host.board.snapshot().document.pdfSourceBytes
+        val operation = if (available > 0) runCatching { book.boardImport() }.getOrNull() else null
+        importer = operation
         work(tr("modules.pdf.module.preparingImport"), {
-            book.importPages(ordered, snapshot) { step(it, ordered.size) }
+            if (operation == null) book.importPages(ordered, snapshot) { step(it, ordered.size) }
+            else try {
+                operation.prepare(ordered, snapshot, available) { step(it, ordered.size) }
+            } finally {
+                host.runOnUiThread {
+                    if (importer === operation) {
+                        importer = null
+                        operation.close()
+                    }
+                }
+            }
         }, failure = "modules.pdf.module.importFailed") { pages ->
             if (host.target() != target) {
                 host.message(tr("modules.other.visualizer.export.boardChanged"))
@@ -800,6 +816,8 @@ internal class PdfReader(
         pendingCopy = null
         writer?.close()
         writer = null
+        importer?.close()
+        importer = null
         dialog.dismiss()
         reading.release()
         heights = null

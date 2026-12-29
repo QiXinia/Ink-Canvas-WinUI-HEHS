@@ -17,17 +17,19 @@ import org.json.JSONObject
 
 internal fun Box.rectF() = RectF(left, top, right, bottom)
 
-internal class BoardRenderer {
+internal class BoardRenderer(onPdfTile: (() -> Unit)? = null) {
     // Screen annotations reuse the pen engine without painting a whiteboard over other apps.
     var transparentPaper = false
     val ink = InkPainter()
     private val textures = TextureCache()
+    private val pdfTiles = onPdfTile?.let(::BoardPdfTiles)
     private val layouts = LruCache<String, Pair<BoardObject, StaticLayout>>(80)
     private val formulas = LruCache<String, Pair<BoardObject, FormulaDrawing>>(48)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
 
     fun clear() {
         textures.clear()
+        pdfTiles?.clear()
         layouts.evictAll()
         formulas.evictAll()
         ink.clear()
@@ -54,6 +56,8 @@ internal class BoardRenderer {
              selected: Set<String> = emptySet(), delta: Affine = Affine.IDENTITY,
              preview: SmartScriptPreview.Frame? = null, boardClip: Box? = null, rasterInk: Set<String> = emptySet()) {
         val saved = canvas.save()
+        val tiles = pdfTiles.takeIf { boardClip == null }
+        tiles?.begin()
         if (!transparentPaper) canvas.drawColor(color(page.paper))
         val viewport = boardClip ?: Box(0f, 0f, canvas.width.toFloat(), canvas.height.toFloat()).transformed(matrix.inverse())
         canvas.concat(matrix.androidMatrix())
@@ -78,7 +82,13 @@ internal class BoardRenderer {
                         ObjectKind.FORMULA -> formula(canvas, item, formulaPaper)
                         ObjectKind.TEXT -> text(canvas, item)
                         else -> {
-                            media(canvas, item)
+                            media(canvas, item) { source, image ->
+                                if (tiles == null) false else {
+                                    val placement = item.transform.then(transform)
+                                    tiles.draw(canvas, source, image, item.rect, placement.then(matrix),
+                                        viewport.transformed(placement.inverse()), paint)
+                                }
+                            }
                             if (item.locked) formulaPaper = null
                         }
                     }
@@ -87,9 +97,10 @@ internal class BoardRenderer {
             canvas.restoreToCount(depth)
         }
         canvas.restoreToCount(saved)
+        tiles?.end()
     }
 
-    private fun media(canvas: Canvas, item: BoardObject) {
+    private inline fun media(canvas: Canvas, item: BoardObject, drawPdf: (BoardPdfSource, Bitmap) -> Boolean) {
         val video = item.kind == ObjectKind.VIDEO
         if (!video && item.opacity == 0f) return
         val image = textures.bitmap(if (video) item.poster else item.data)
@@ -97,7 +108,8 @@ internal class BoardRenderer {
         paint.style = Paint.Style.FILL
         if (image != null) {
             paint.alpha = (item.opacity * 255).roundToInt()
-            canvas.drawBitmap(image, null, rect, paint)
+            val source = item.pdfSource
+            if (source == null || !drawPdf(source, image)) canvas.drawBitmap(image, null, rect, paint)
             paint.alpha = 255
         } else {
             paint.color = 0xffe8edf3.toInt()

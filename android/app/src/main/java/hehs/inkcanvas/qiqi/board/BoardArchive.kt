@@ -12,50 +12,76 @@ import java.util.zip.ZipOutputStream
 import kotlin.math.min
 
 /**
- * Reads entries in memory only. Limits apply to the stream as it expands, even for
- * data descriptors with no declared sizes. Do not expose filesystem paths to archives.
+ * Regular entries stay in memory. Optional PDF attachments stream to private storage.
+ * Both limits apply to expanded bytes, even for entries with no declared sizes.
  */
 internal object BoardArchive {
     const val MAX_MANIFEST = 12 * 1024 * 1024
     private const val MAX_BYTES = MAX_MEDIA + MAX_MANIFEST + 4 * 1024 * 1024
+    private const val MAX_COMPRESSED_BYTES = MAX_BYTES + MAX_BOARD_PDF_BYTES + 4 * 1024 * 1024
     private const val MAX_ENTRIES = 4096
     private val extension = Regex("extensions/[a-zA-Z0-9.-]+\\.bin")
 
     fun retain(name: String) = name == "archive.json" || extension.matches(name)
 
-    fun read(input: InputStream): Map<String, ByteArray> {
+    internal class Content(val entries: Map<String, ByteArray>, val pdf: Map<String, BoardPdfStorage.Staged>) : AutoCloseable {
+        override fun close() = pdf.values.forEach(BoardPdfStorage.Staged::close)
+    }
+
+    fun read(input: InputStream): Map<String, ByteArray> = read(input, null).use { it.entries }
+
+    fun read(input: InputStream, storage: BoardPdfStorage?): Content {
         val stream = BufferedInputStream(input)
         stream.mark(2)
         val zipped = stream.read() == 0x50 && stream.read() == 0x4b
         stream.reset()
-        if (!zipped) return mapOf("" to stream.bounded(MAX_MANIFEST))
+        if (!zipped) return Content(mapOf("" to stream.bounded(MAX_MANIFEST)), emptyMap())
         val raw = ZipSource(stream)
         val entries = LinkedHashMap<String, ByteArray>()
-        ZipInputStream(raw).use { zip ->
-            var remaining = MAX_BYTES
-            while (true) {
-                val entry = zip.nextEntry ?: break
-                val name = entry.name
-                require(name.length in 1..512 && !name.startsWith('/') && '\\' !in name && ':' !in name &&
-                    name.split('/').none { it == "." || it == ".." } && name !in entries &&
-                    entries.size < MAX_ENTRIES) { "Invalid board archive entry" }
-                val maxSize = if (name == "board.json") MAX_MANIFEST else MAX_MEDIA
-                require(entry.size <= min(maxSize, remaining)) { "Board entry too large" }
-                val data = zip.bounded(min(maxSize, remaining))
-                zip.closeEntry() // checks the actual data length and CRC, including data descriptors
-                remaining -= data.size
-                entries[name] = data
+        val pdf = LinkedHashMap<String, BoardPdfStorage.Staged>()
+        val names = HashSet<String>()
+        val result = Content(entries, pdf)
+        try {
+            ZipInputStream(raw).use { zip ->
+                var remaining = MAX_BYTES
+                var pdfRemaining = MAX_BOARD_PDF_BYTES
+                while (true) {
+                    val entry = zip.nextEntry ?: break
+                    val name = entry.name
+                    require(name.length in 1..512 && !name.startsWith('/') && '\\' !in name && ':' !in name &&
+                        name.split('/').none { it == "." || it == ".." } && names.size < MAX_ENTRIES &&
+                        names.add(name)) { "Invalid board archive entry" }
+                    val hash = BoardPdfReference.hashAtPath(name)
+                    if (hash != null) {
+                        require(entry.size <= pdfRemaining) { "Board PDF attachment too large" }
+                        val staged = storage?.stage(zip, pdfRemaining)
+                        val reference = if (storage != null) staged?.reference else readBoardPdf(zip, null, pdfRemaining)
+                        pdfRemaining -= reference?.length ?: 0
+                        if (staged != null && staged.reference.sha256 == hash) pdf[hash] = staged else staged?.close()
+                    } else {
+                        val maxSize = min(if (name == "board.json") MAX_MANIFEST else MAX_MEDIA, remaining)
+                        require(entry.size <= maxSize) { "Board entry too large" }
+                        val data = zip.bounded(maxSize)
+                        remaining -= data.size
+                        entries[name] = data
+                    }
+                    zip.closeEntry() // checks the actual length and CRC, including data descriptors
+                }
+                raw.checkDirectory(names.size)
             }
-            raw.checkDirectory(entries.size)
+            require("board.json" in entries) { "Missing board manifest" }
+            return result
+        } catch (failure: Throwable) {
+            result.close()
+            throw failure
         }
-        require("board.json" in entries) { "Missing board manifest" }
-        return entries
     }
 
-    fun write(output: OutputStream, entries: Map<String, ByteArray>) {
-        require("board.json" in entries && entries.size <= MAX_ENTRIES &&
+    fun write(output: OutputStream, entries: Map<String, ByteArray>, pdf: Collection<BoardPdfSource> = emptyList()) {
+        require("board.json" in entries && entries.size + pdf.size <= MAX_ENTRIES &&
             entries.values.sumOf { it.size.toLong() } <= MAX_BYTES &&
-            entries.getValue("board.json").size <= MAX_MANIFEST) { "Board archive is too large" }
+            entries.getValue("board.json").size <= MAX_MANIFEST &&
+            pdf.sumOf { it.reference.length.toLong() } <= MAX_BOARD_PDF_BYTES) { "Board archive is too large" }
         val destination = object : FilterOutputStream(output) {
             override fun close() = flush() // caller owns the document provider stream
             override fun write(buffer: ByteArray, off: Int, len: Int) = out.write(buffer, off, len)
@@ -65,6 +91,13 @@ internal object BoardArchive {
             for ((name, bytes) in entries) {
                 zip.putNextEntry(ZipEntry(name))
                 zip.write(bytes)
+                zip.closeEntry()
+            }
+            for (source in pdf) {
+                zip.putNextEntry(ZipEntry(source.reference.path))
+                source.file.inputStream().use { input ->
+                    check(input.copyTo(zip, 32 * 1024) == source.reference.length.toLong()) { "Incomplete PDF attachment" }
+                }
                 zip.closeEntry()
             }
         }
@@ -97,7 +130,7 @@ internal object BoardArchive {
         override fun read(): Int {
             val v = super.read()
             if (v != -1) {
-                require(++count <= MAX_BYTES + 4 * 1024 * 1024) { "Compressed board too large" }
+                require(++count <= MAX_COMPRESSED_BYTES) { "Compressed board too large" }
                 tail[head] = v.toByte()
                 head = (head + 1) % tail.size
             }
@@ -108,7 +141,7 @@ internal object BoardArchive {
             val n = super.read(b, off, len)
             if (n <= 0) return n
             count += n
-            require(count <= MAX_BYTES + 4 * 1024 * 1024) { "Compressed board too large" }
+            require(count <= MAX_COMPRESSED_BYTES) { "Compressed board too large" }
             var copied = 0
             while (copied < n) {
                 val chunk = min(n - copied, tail.size - head)

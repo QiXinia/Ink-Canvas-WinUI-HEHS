@@ -28,7 +28,7 @@ internal class DraftStore(private val host: MainActivity) {
             return
         }
         val read = writer.submit<Result<BoardSnapshot?>> {
-            runCatching { if (exists()) file.openRead().use { BoardSnapshot.load(it) } else null }
+            runCatching { if (exists()) file.openRead().use(host::loadBoardWithPdf) else null }
         }
         host.task("app.board.restoreSnapshotFailed", { read.get() }) { snapshot ->
             snapshot.onSuccess {

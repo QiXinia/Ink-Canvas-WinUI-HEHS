@@ -243,6 +243,7 @@ internal data class BoardObject(
     val metadata: String? = null, val attributes: String? = null,
     override val order: Long? = null, override val id: String = newId(),
     override val group: String? = null, val isPageBackground: Boolean = false,
+    val pdfSource: BoardPdfSource? = null,
 ) : Element {
     override val bounds by lazy { rect.transformed(transform) }
     override fun reordered(order: Long) = copy(order = order)
@@ -270,6 +271,7 @@ internal data class BoardPage(
     val mediaBytes by lazy { elements.sumOf { if (it is BoardObject) {
         (it.data?.size?.toLong() ?: 0L) + (it.poster?.size ?: 0)
     } else 0L } }
+    val pdfReferences by lazy { elements.filterIsInstance<BoardObject>().mapNotNull { it.pdfSource?.reference } }
     val ordered by lazy {
         elements.sortedWith(compareBy<Element> {
             when (it) {
@@ -320,10 +322,14 @@ internal data class BoardFile(
 ) {
     val deck get() = if (inSide) checkNotNull(side) else main
     val page get() = deck.current
+    val pdfSourceBytes by lazy {
+        (main.pages + side?.pages.orEmpty()).asSequence().flatMap { it.pdfReferences.asSequence() }
+            .distinct().sumOf { it.length.toLong() }
+    }
     fun withinLimits(): Boolean {
         val pages = main.pages + side?.pages.orEmpty()
         return pages.sumOf { it.elements.size } <= MAX_ELEMENTS && pages.sumOf { it.pointCount } <= MAX_POINTS &&
-            pages.sumOf { it.mediaBytes } <= MAX_MEDIA
+            pages.sumOf { it.mediaBytes } <= MAX_MEDIA && pdfSourceBytes <= MAX_BOARD_PDF_BYTES
     }
     fun replacing(deck: Deck) = if (inSide) copy(side = deck) else copy(main = deck)
     fun changing(page: BoardPage) = replacing(deck.changed(page))

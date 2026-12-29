@@ -176,7 +176,7 @@ internal class CloudSession(
             }
             if (hash.hex() != file.sha256) failed("integrityFailed")
             http.active()
-            val snapshot = temp.inputStream().buffered().use { BoardSnapshot.load(it) }
+            val snapshot = temp.inputStream().buffered().use(library.decode)
             // The library rejects collisions (including case-only differences). Never overwrite a local board.
             for (index in 1..1000) {
                 http.active()

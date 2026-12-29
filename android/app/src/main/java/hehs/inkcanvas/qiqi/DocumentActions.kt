@@ -86,7 +86,7 @@ internal class DocumentActions(private val host: MainActivity) {
                 }
                 DocumentRoute.BOARD -> host.replaceDocument {
                     host.task("app.board.openFailed", {
-                        checkNotNull(resolver.openInputStream(uri)).use { BoardSnapshot.load(it) }
+                        checkNotNull(resolver.openInputStream(uri)).use(host::loadBoardWithPdf)
                     }) { snapshot ->
                         board.load(snapshot)
                         host.savedOrReplaced()

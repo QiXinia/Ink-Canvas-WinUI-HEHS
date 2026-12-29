@@ -7,6 +7,9 @@ import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.Build
 import hehs.inkcanvas.qiqi.board.BackgroundPages
+import hehs.inkcanvas.qiqi.board.BoardPdfReference
+import hehs.inkcanvas.qiqi.board.BoardPdfSource
+import hehs.inkcanvas.qiqi.board.BoardPdfStorage
 import hehs.inkcanvas.qiqi.board.Stroke
 import hehs.inkcanvas.qiqi.features.OfficeBridge
 import hehs.inkcanvas.qiqi.features.OfficeContract
@@ -18,6 +21,12 @@ internal data class PdfMatch(val page: Int, val regions: List<RectF>)
 /** Create and close on the UI thread. Stage a verified file on the serial reader worker. */
 internal fun interface PdfCopy : AutoCloseable {
     fun write(output: File, progress: (Int, Int) -> Unit)
+    override fun close() {}
+}
+
+/** Create on the UI thread, then prepare an import on the reader worker. */
+internal fun interface PdfBoardImport : AutoCloseable {
+    fun prepare(pages: List<PdfSlot>, ink: PageInkSnapshot, bytesLeft: Long, progress: (Int) -> Unit): BackgroundPages
     override fun close() {}
 }
 
@@ -40,6 +49,7 @@ internal interface PdfBook : AutoCloseable {
     val copyFactory: ((PageInkSnapshot, PdfArrangement?) -> PdfCopy)? get() = null
     val originalUri: Uri? get() = null
     fun importPages(pages: List<PdfSlot>, ink: PageInkSnapshot, progress: (Int) -> Unit): BackgroundPages
+    fun boardImport(): PdfBoardImport? = null
     fun cancel() {}
 }
 
@@ -173,7 +183,32 @@ internal class DevicePdfBook(
     }
 
     override fun importPages(pages: List<PdfSlot>, ink: PageInkSnapshot, progress: (Int) -> Unit) =
-        preparePdfBoardPages(pages, ink, progress, ::render)
+        preparePdfBoardPages(pages, ink, progress, render = ::render)
+
+    override fun boardImport(): PdfBoardImport? {
+        val file = background ?: source.file
+        if (hasLegacy || file.length() !in 1L..OfficeContract.MAX_DOCUMENT.toLong()) return null
+        val sanitizer = BoardPdfBridge(activity)
+        return object : PdfBoardImport {
+            override fun prepare(pages: List<PdfSlot>, ink: PageInkSnapshot, bytesLeft: Long,
+                                 progress: (Int) -> Unit): BackgroundPages {
+                val storage = runCatching { BoardPdfStorage.inAppFiles(activity.filesDir) }.getOrNull()
+                if (storage == null || bytesLeft <= 0 ||
+                    !sanitizer.prepare(file, pages.map(PdfSlot::source).distinct().toIntArray(), count)) {
+                    return importPages(pages, ink, progress)
+                }
+                var remaining = bytesLeft
+                val variants = HashMap<PdfSlot, BoardPdfSource?>()
+                val attached = HashSet<BoardPdfReference>()
+                return preparePdfBoardPages(pages, ink, progress, pdf = { slot ->
+                    if (!variants.containsKey(slot)) variants[slot] = sanitizer.extract(slot.source, slot.turns, remaining, storage)
+                    variants[slot]?.also { if (attached.add(it.reference)) remaining -= it.reference.length }
+                }, render = ::render)
+            }
+
+            override fun close() = sanitizer.close()
+        }
+    }
 
     override fun cancel() {
         bridge?.close()

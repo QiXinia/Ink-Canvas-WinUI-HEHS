@@ -1,6 +1,7 @@
 package hehs.inkcanvas.qiqi.board
 
 import android.graphics.Bitmap
+import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
 import kotlin.math.abs
@@ -77,6 +78,9 @@ class BoardSnapshot internal constructor(
 
     companion object {
         fun load(input: InputStream): BoardSnapshot = BoardSnapshot(BoardCodec.read(input), 0, Vec(1280f, 720f))
+
+        internal fun load(input: InputStream, storage: BoardPdfStorage, verifyPdf: (File) -> Boolean): BoardSnapshot =
+            BoardSnapshot(BoardCodec.read(input, storage, verifyPdf), 0, Vec(1280f, 720f))
     }
 }
 
@@ -97,9 +101,9 @@ class BackgroundPages private constructor(internal val pages: List<BoardPage>) {
 
         /** Map imported ink to the same 1440-unit long edge as the locked background. */
         internal fun preparePages(
-            images: List<ByteArray>, ink: (Int, Float) -> List<Stroke>
+            images: List<ByteArray>, pdf: List<BoardPdfSource?> = emptyList(), ink: (Int, Float) -> List<Stroke>
         ): BackgroundPages {
-            require(images.size in 1..MAX_PAGES)
+            require(images.size in 1..MAX_PAGES && (pdf.isEmpty() || pdf.size == images.size))
             require(images.sumOf { it.size.toLong() } <= MAX_MEDIA) { "Imported media exceeds document budget" }
             var points = MAX_POINTS
             var elementCount = MAX_ELEMENTS - images.size
@@ -110,7 +114,7 @@ class BackgroundPages private constructor(internal val pages: List<BoardPage>) {
                 val background = BoardObject(
                     ObjectKind.IMAGE, Box(0f, 0f, viewport.x, viewport.y), data = bytes.copyOf(),
                     contentType = info.mime, name = "Page " + (index + 1), locked = true, order = 0,
-                    isPageBackground = true,
+                    isPageBackground = true, pdfSource = pdf.getOrNull(index),
                 )
                 val elements = mutableListOf<Element>(background)
                 var layers = 1

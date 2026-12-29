@@ -3,6 +3,7 @@ package hehs.inkcanvas.qiqi
 import hehs.inkcanvas.qiqi.board.BoardSnapshot
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
 import java.nio.file.FileAlreadyExistsException
 import java.nio.file.Files
 import java.nio.file.LinkOption
@@ -14,7 +15,7 @@ internal data class LocalBoard(
 )
 
 /** Private ICINK files follow HarmonyOS board-library and board-history naming conventions. */
-internal class LocalBoardStore(private val files: File) {
+internal class LocalBoardStore(private val files: File, val decode: (InputStream) -> BoardSnapshot = BoardSnapshot::load) {
     private fun directory(history: Boolean) = File(files, if (history) "board-history" else "board-library")
 
     private fun checkedDirectory(history: Boolean): File {
@@ -83,7 +84,7 @@ internal class LocalBoardStore(private val files: File) {
     }
 
     fun read(item: LocalBoard): BoardSnapshot = checkedFile(item).inputStream().buffered().use {
-        BoardSnapshot.load(it)
+        decode(it)
     }
 
     /** Decode first. A damaged archive or failed backup must leave the current document unchanged. */
