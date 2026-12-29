@@ -78,18 +78,17 @@ private fun BoardMenus.share(back: (() -> Unit)?) {
 }
 
 private fun BoardMenus.extensionsFor(sheet: InkSheet, back: () -> Unit) {
-    val actions = host.features.actions
+    val actions = host.features.actions.filterNot { it.id == "visualizer" }
     sheet.toolTiles(actions.map { action ->
         val glyph = when (action.id) {
             "courseware" -> "Document"
             "assistant" -> "Contact"
             "scanner" -> "Camera"
-            "visualizer" -> "Video"
             "geometry" -> "DialShape3"
             "classroom" -> "People"
-            "uink" -> "PointerHand"
-            "inkcast" -> "Share"
-            "lab" -> "Diagnostic"
+            "uink" -> "DocumentExchange"
+            "inkcast" -> "BidirectionalInk"
+            "lab" -> "LabWave"
             "cloud-presentation" -> "Slideshow"
             "plugins" -> "Settings"
             else -> "SyncFolder"
@@ -97,95 +96,99 @@ private fun BoardMenus.extensionsFor(sheet: InkSheet, back: () -> Unit) {
         InkChoice(action.title, glyph) {
             sheet.dismiss()
             when (action.id) {
-                "visualizer" -> host.features.showVisualizer(back)
                 "plugins" -> pluginDirectory(back)
                 else -> action.run()
             }
         }
-    }, columns = 3)
+    }, columns = 3, icon = { glyph, color -> workspaceToolGlyph(ui.context, glyph, color) })
 }
 
-internal fun BoardMenus.more(extensions: Boolean = host.layout.tablet) {
+private enum class WorkspaceTools(val title: String) {
+    QUICK("board.more.quickTools"),
+    CANVAS("board.more.canvasAndView"),
+    EXTENSIONS("board.more.subjectsAndExtensions")
+}
+
+internal fun BoardMenus.more(extensions: Boolean = false) =
+    more(if (extensions) WorkspaceTools.EXTENSIONS else WorkspaceTools.QUICK)
+
+private fun BoardMenus.more(initial: WorkspaceTools) {
     host.sheet(tr("board.more.title")) {
         anchor = if (host.chrome.usesTopWriting) SheetAnchor.TOP_TOOLS else SheetAnchor.TOOLS
-        var second = extensions
-        fun reopen() = more(second)
-        tabs(tr("board.more.quickTools"), tr("board.more.subjectsAndExtensions"), extensions, {
-            val screen = option("app.desktopToolbar.inkWindowTitle", "PenPalette") { host.screenInk(::reopen) }
-            val script = option("settings.writing.smartScript.title", "Assistant") { smartScript(back = ::reopen) }
-            val mode = board.smartScriptSettings.mode
-            if (host.layout.tablet) {
-                choices(screen, script.copy(selected = mode != SmartScriptMode.OFF))
-            } else {
-                command(screen, opensMenu = true)
-                command(script, detail = tr(mode.label), opensMenu = true)
-                divider()
-            }
-            toolTiles(listOf(
-                option("modules.other.visualizer.toolbar.capture", "Camera") { host.capture() },
-                option("app.module.visualizer", "Video") { host.features.showVisualizer(::reopen) },
-                option("board.more.insertImage", "ImageExport") { files.chooseImage() },
-                option("board.file.insertPdf", "PDF") { files.choosePdf() },
-                option("board.file.insertVideo", "Play") { files.chooseVideo() },
-                option("app.courseware.text", "KeyboardClassic") { textEditor() },
-                option("modules.infinite.objects.insertFormula", "∑") { formulaEditor() },
-                if (host.layout.tablet) option("board.more.pageManagement", "Pages") { pageMenu(::reopen) }
-                else option("mobile.quickNote", "Edit") { files.newBoard() }
-            ))
-            val compact = host.layout.compactSelection && board.hasSelection
-            val capacity = host.layout.barCapacity
-            if (!host.layout.tablet || host.chrome.usesTopWriting || compact) {
-                divider()
-                toolTiles(buildList {
-                    if (compact || capacity < 6) {
-                        add(option("board.dock.pen", "PenPalette", writing) { pickPen() })
-                        add(option("controls.boardPenPalette.highlighter", "Highlight",
-                            board.tool == InkTool.HIGHLIGHTER) { pickHighlighter() })
-                        add(option("board.toolbar.eraser", "EraseTool", board.tool == InkTool.ERASER) { pickEraser() })
-                        if (!host.layout.tablet) add(option("board.more.pageManagement", "Pages") { pageMenu(::reopen) })
-                    }
-                    if (compact || capacity < 6 || host.chrome.usesTopWriting) {
-                        add(option("board.toolbar.shape", "DialShape3", drawingShape) { shapes() })
-                        add(option("board.toolbar.select", "Click", selecting) { pickSelection() })
-                    }
-                    add(option("board.more.laser", "Laser", board.tool == InkTool.LASER) { tool(InkTool.LASER) })
-                    add(option("modules.infinite.command.pan", "Move", board.tool == InkTool.HAND) { tool(InkTool.HAND) })
-                    if (host.chrome.usesTopWriting) {
-                        add(option("app.shell.fingerMode", "Touch", !board.fingerDraw) { fingerMode(::reopen) })
-                        add(option("board.more.file", "Folder") { fileMenu(::reopen) })
-                        add(option("board.toolbar.clear", "Delete") { clear() })
-                    } else add(option("board.toolbar.undo", "Undo", enabled = board.canUndo) { board.undo() })
-                    add(option("board.toolbar.redo", "Redo", enabled = board.canRedo) { board.redo() })
-                })
-            }
-        }, { extensionsFor(this, ::reopen) }) { second = it }
-        actions(top = false) {
-            divider()
-            shortcuts(
-                option("board.more.canvasAndView", "MapLayers") { boardViewMenu(::reopen) },
-                option("board.more.settings", "Settings") { settingsMenu(::reopen) },
-                option("board.toolbar.collapse", "FoldWpf") { host.chrome.toggleChrome() }
+        var selected = initial
+        fun reopen() = more(selected)
+        workspaceTabs(WorkspaceTools.entries.map { tr(it.title) }, initial.ordinal,
+            option("board.more.settings", "Settings") { settingsMenu(::reopen) },
+            listOf(
+                { quickTools(this, ::reopen) },
+                { canvasTools(this, ::reopen) },
+                { extensionsFor(this, ::reopen) }
             )
-        }
+        ) { selected = WorkspaceTools.entries[it] }
     }
 }
 
-private fun BoardMenus.boardViewMenu(back: () -> Unit) {
-    host.sheet(tr("board.more.canvasAndView")) {
-        anchor = SheetAnchor.TOOLS
-        parent(back)
-        fun reopen() = boardViewMenu(back)
-        command(option("board.more.file", "Folder") { fileMenu(::reopen) }, opensMenu = true)
-        command(option("board.more.pageManagement", "ViewAll") { pageMenu(::reopen) }, opensMenu = true)
-        command(option("board.more.canvasPaper", "BackgroundToggle") { canvasMenu(::reopen) }, opensMenu = true)
-        command(option("app.module.inkLayers", "MapLayers") { layerMenu(::reopen) }, opensMenu = true)
-        command(option("board.more.sideBoard", "TVMonitor", board.isSideBoard) { board.toggleSideBoard() })
+private fun BoardMenus.quickTools(sheet: InkSheet, back: () -> Unit): Unit = with(sheet) {
+    toolTiles(listOf(
+        option("modules.other.visualizer.toolbar.capture", "Camera") { host.capture() },
+        option("app.module.visualizer", "Video") { host.features.showVisualizer(back) },
+        option("board.more.insertImage", "ImageExport") { files.chooseImage() },
+        option("board.file.insertPdf", "PDF") { files.choosePdf() },
+        option("board.file.insertVideo", "Play") { files.chooseVideo() },
+        option("modules.infinite.objects.insertFormula", "∑") { formulaEditor() },
+        option("app.courseware.text", "KeyboardClassic") { textEditor() },
+        if (host.layout.tablet) option("board.more.pageManagement", "Pages") { pageMenu(back) }
+        else option("mobile.quickNote", "Edit") { files.newBoard() }
+    ))
+    divider()
+    val mode = board.smartScriptSettings.mode
+    shortcuts(
+        option("app.desktopToolbar.inkWindowTitle", "PenPalette") { host.screenInk(back) },
+        option("settings.writing.smartScript.title", "Assistant", selected = mode != SmartScriptMode.OFF) {
+            smartScript(back = back)
+        }
+    )
+    val compact = host.layout.compactSelection && board.hasSelection
+    val capacity = host.layout.barCapacity
+    if (!host.layout.tablet || host.chrome.usesTopWriting || compact) {
         divider()
-        command(option("board.toolbar.clear", "Delete", color = ui.danger) { clear() })
-        command(option("board.more.exit", "PowerButton") {
-            host.exitWorkspace()
+        toolTiles(buildList {
+            if (compact || capacity < 6) {
+                add(option("board.dock.pen", "PenPalette", writing) { pickPen() })
+                add(option("controls.boardPenPalette.highlighter", "Highlight",
+                    board.tool == InkTool.HIGHLIGHTER) { pickHighlighter() })
+                add(option("board.toolbar.eraser", "EraseTool", board.tool == InkTool.ERASER) { pickEraser() })
+            }
+            if (compact || capacity < 6 || host.chrome.usesTopWriting) {
+                add(option("board.toolbar.shape", "DialShape3", drawingShape) { shapes() })
+                add(option("board.toolbar.select", "Click", selecting) { pickSelection() })
+            }
+            add(option("board.more.laser", "Laser", board.tool == InkTool.LASER) { tool(InkTool.LASER) })
+            add(option("modules.infinite.command.pan", "Move", board.tool == InkTool.HAND) { tool(InkTool.HAND) })
+            add(option("board.toolbar.undo", "Undo", enabled = board.canUndo) { board.undo() })
+            add(option("board.toolbar.redo", "Redo", enabled = board.canRedo) { board.redo() })
         })
     }
+}
+
+private fun BoardMenus.canvasTools(sheet: InkSheet, back: () -> Unit) = with(sheet) {
+    toolTiles(listOf(
+        option("board.more.file", "Folder") { fileMenu(back) },
+        option("board.more.pageManagement", "ViewAll") { pageMenu(back) },
+        option("board.more.canvasPaper", "BackgroundToggle") { canvasMenu(back) },
+        option("app.module.inkLayers", "MapLayers") { layerMenu(back) }
+    ))
+    divider()
+    val finger = if (board.fingerDraw) "app.shell.fingerMode" else "board.more.oneFingerPan"
+    choices(
+        option(finger, "Touch", !board.fingerDraw) { fingerMode(back) },
+        option("modules.infinite.command.fitContent", "FitPage") { board.fitAll() },
+        option("board.more.sideBoard", "TVMonitor", board.isSideBoard) { board.toggleSideBoard() },
+        option("board.toolbar.collapse", "FoldWpf") { host.chrome.toggleChrome() }
+    )
+    divider()
+    command(option("board.toolbar.clear", "Delete", color = ui.danger) { clear() })
+    command(option("board.more.exit", "PowerButton") { host.exitWorkspace() })
 }
 
 internal fun BoardMenus.pages() = pageMenu(null)

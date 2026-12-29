@@ -275,6 +275,10 @@ class WorkspaceUiTest {
             assertFalse(has("board.file.insertPdf"))
             click("modules.infinite.command.insert")
             assertTrue(has("board.file.insertPdf"))
+            val formula = root().walk().first {
+                it.isShown && it.contentDescription == host.str("modules.infinite.objects.insertFormula")
+            }
+            assertTrue(formula.walk().filterIsInstance<TextView>().any { it.text.toString() == "\u2211" })
             @Suppress("DEPRECATION")
             dialog().onBackPressed()
             settle()
@@ -294,14 +298,12 @@ class WorkspaceUiTest {
             host.menus.more()
             settle()
             val tools = dialog()
-            assertTrue(has("app.construction.title"))
-            assertFalse(has("board.file.insertPdf"))
-            click("board.more.quickTools")
             assertTrue(has("board.file.insertPdf"))
             assertFalse(has("app.construction.title"))
             click("board.more.subjectsAndExtensions")
             assertSame(tools, dialog())
             assertTrue(has("app.construction.title"))
+            assertFalse(has("board.file.insertPdf"))
             click("board.more.quickTools")
             click("board.more.settings")
             click("settings.nav.appearance")
@@ -313,15 +315,17 @@ class WorkspaceUiTest {
             click("dialogs.common.back")
             assertTrue(has("board.file.insertPdf"))
             click("board.more.canvasAndView")
+            assertTrue(has("board.toolbar.collapse"))
+            assertFalse(has("board.file.insertPdf"))
             click("board.more.pageManagement")
             click("board.page.renameTitle")
             click("dialogs.common.back")
             assertTrue(has("board.page.renameTitle"))
             click("dialogs.common.back")
             assertTrue(has("app.module.inkLayers"))
-            click("dialogs.common.back")
+            click("board.more.quickTools")
             assertTrue(has("board.file.insertPdf"))
-            click("dialogs.common.close")
+            click("dialogs.common.back")
             assertEquals(before, host.board.revision)
         } finally { controller.pause().stop().destroy() }
     }
@@ -588,7 +592,7 @@ class WorkspaceUiTest {
         try {
             host.preferences.edit().putString("locale", "zh-Hans").apply()
             host.reloadAppearance()
-            layout(host, 360, 494)
+            layout(host, 360, 330)
             host.menus.more()
             settle()
             val root = measuredSheet()
@@ -621,10 +625,17 @@ class WorkspaceUiTest {
             val tiles = listOf("modules.other.visualizer.toolbar.capture", "app.module.visualizer",
                 "board.more.insertImage", "board.file.insertPdf", "board.file.insertVideo",
                 "app.courseware.text", "modules.infinite.objects.insertFormula", "mobile.quickNote")
+            val insert = tiles.take(4).map { key ->
+                quick.walk().single { it.isShown && it.contentDescription == host.str(key) }
+            }
+            assertEquals(1, insert.map { it.top }.distinct().size)
+            assertEquals(insert.map { it.left }.sorted(), insert.map { it.left })
             for (key in tiles) {
                 val tile = quick.walk().single { it.isShown && it.contentDescription == host.str(key) }
                 assertTrue(tile.height >= host.dp(48) && tile.width >= host.dp(48))
             }
+            val formula = quick.walk().first { it.isShown && it.contentDescription == host.str("modules.infinite.objects.insertFormula") }
+            assertTrue(formula.walk().filterIsInstance<TextView>().any { it.text.toString() == "\u2211" })
             screenshot(quick, "phone-more-360")
             root.tap(host.str("board.more.subjectsAndExtensions"))
             screenshot(measuredSheet(), "phone-more-extensions")
@@ -1260,9 +1271,10 @@ class WorkspaceUiTest {
             back()
             assertTrue(active("board.more.quickTools"))
             tap("board.more.subjectsAndExtensions")
-            tap("app.module.visualizer")
-            tap("dialogs.common.back")
             assertTrue(active("board.more.subjectsAndExtensions"))
+            assertFalse(measuredSheet().walk().any {
+                it.isShown && it.contentDescription == host.str("app.module.visualizer")
+            })
             tap("settings.nav.modules")
             tap("app.module.visualizer")
             tap("app.extensions.mobileInstallBundled")
@@ -1275,12 +1287,13 @@ class WorkspaceUiTest {
             back()
             back()
             assertTrue(active("board.more.subjectsAndExtensions"))
+            tap("board.more.quickTools")
             tap("app.module.visualizer")
             val direct = requireNotNull(shadow.nextStartedActivityForResult)
             shadow.receiveResult(direct.intent, Activity.RESULT_CANCELED, null)
             settle()
-            assertTrue(active("board.more.subjectsAndExtensions"))
-            tap("dialogs.common.close")
+            assertTrue(active("board.more.quickTools"))
+            tap("dialogs.common.back")
             var shared = false
             host.openVisualizer({ file -> assertNull(file); shared = true }, { fail("Sharing restored a menu") })
             shadow.receiveResult(requireNotNull(shadow.nextStartedActivityForResult).intent,

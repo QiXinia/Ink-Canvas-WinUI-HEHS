@@ -25,6 +25,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
+import hehs.inkcanvas.qiqi.board.InkTaper
 
 internal data class InkChoice(
     val title: String,
@@ -431,7 +432,9 @@ internal class InkSheet(
             setPaddingRelative(context.dp(10), context.dp(5), context.dp(10), context.dp(5))
             background = ui.clickable(if (item.selected) ui.highlight else Color.TRANSPARENT, 6)
             if (item.glyph.isNotEmpty()) {
-                addView(ui.icon(item.glyph, 20f, tint), context.dp(24), context.dp(24))
+                val icon = if (item.glyph == "InkWashStroke") InkStrokeIcon(context, InkTaper.INK_WASH, tint)
+                    else ui.icon(item.glyph, 20f, tint)
+                addView(icon, context.dp(24), context.dp(24))
             }
             val label = ui.label(item.title, 14f, tint, item.selected).apply {
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -497,7 +500,7 @@ internal class InkSheet(
     }
 
     /** Compact icon actions reflow in split screen and when the system font is enlarged. */
-    fun toolTiles(items: List<InkChoice>, columns: Int = 4) {
+    fun toolTiles(items: List<InkChoice>, columns: Int = 4, icon: ((String, Int) -> View?)? = null) {
         if (items.isEmpty()) return
         val scale = context.resources.configuration.fontScale.coerceIn(1f, 2f)
         val minCell = ((if (columns == 4) 65 else 88) * scale).toInt()
@@ -507,8 +510,12 @@ internal class InkSheet(
             setPadding(inset, inset, inset, inset)
         }
         for (item in items) {
-            val button = ui.action(item.title, item.glyph, stacked = true, selected = item.selected,
+            val customIcon = icon?.invoke(item.glyph, item.color ?: if (item.selected) ui.accent else ui.text)
+            val button = ui.action(item.title, if (customIcon == null) item.glyph else "", stacked = true, selected = item.selected,
                 enabled = item.enabled, color = item.color, action = item.click)
+            if (customIcon != null) {
+                button.addView(customIcon, 0, LinearLayout.LayoutParams(context.dp(24), context.dp(24)))
+            }
             button.minimumHeight = context.dp(62)
             (button.getChildAt(button.childCount - 1) as? TextView)?.apply {
                 textSize = 13f
@@ -520,39 +527,73 @@ internal class InkSheet(
         add(grid)
     }
 
-    /** Switch groups in-place, leaving the owning dialog and its Back behavior intact. */
-    fun tabs(firstTitle: String, secondTitle: String, secondInitially: Boolean,
-             first: InkSheet.() -> Unit, second: InkSheet.() -> Unit, changed: (Boolean) -> Unit = {}) {
-        val outer = content
-        val buttons = ui.row(true)
-        val pages = listOf(ui.row(true), ui.row(true))
+    /** Keep workspace categories and settings visible while their tools scroll. */
+    fun workspaceTabs(titles: List<String>, initially: Int, settings: InkChoice,
+                      groups: List<InkSheet.() -> Unit>, changed: (Int) -> Unit) {
+        require(titles.size == groups.size)
+        val heading = header.getChildAt(0)
+        parent({}, showClose = false)
+        header.addView(ui.action(settings.title, settings.glyph, caption = false, action = settings.click),
+            context.dp(48), context.dp(48))
+        val buttons = ui.row().apply {
+            layoutDirection = ui.strings.direction
+            background = ui.round(ui.card, 9)
+        }
+        val belowHeader = ui.row().apply {
+            setPaddingRelative(context.dp(12), context.dp(6), context.dp(12), 0)
+        }
+        root.addView(belowHeader, root.indexOfChild(body), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        onResize = {
+            val compact = currentBounds.height < 400
+            val container = if (compact) header else belowHeader
+            if (buttons.parent !== container) {
+                (buttons.parent as? ViewGroup)?.removeView(buttons)
+                if (compact) {
+                    header.addView(buttons, 2, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+                } else belowHeader.addView(buttons, MATCH_PARENT, WRAP_CONTENT)
+                heading.visibility = if (compact) View.GONE else View.VISIBLE
+                belowHeader.visibility = if (compact) View.GONE else View.VISIBLE
+            }
+        }
+        val pages = groups.map { ui.row(true) }
+        var current = -1
         fun showTab(index: Int) {
-            changed(index == 1)
-            buttons.removeAllViews()
-            content = buttons
-            segments(InkChoice(firstTitle, selected = index == 0) { if (index != 0) showTab(0) },
-                InkChoice(secondTitle, selected = index == 1) { if (index != 1) showTab(1) })
-            content = outer
+            if (current == index) return
+            current = index
+            changed(index)
+            for (i in titles.indices) {
+                val button = buttons.getChildAt(i) as LinearLayout
+                button.isSelected = i == index
+                button.background = ui.clickable(if (button.isSelected) ui.surface else Color.TRANSPARENT, 7,
+                    if (button.isSelected) ui.border else null)
+                (button.getChildAt(0) as TextView).setTextColor(if (button.isSelected) ui.accent else ui.text)
+            }
             pages.forEachIndexed { i, page -> page.visibility = if (i == index) View.VISIBLE else View.GONE }
             if (dialog.isShowing) {
                 body.scrollTo(0, 0)
                 fit(currentBounds)
             }
         }
-        // The segment names already identify the menu. Keep its accessible window title and close button.
-        header.getChildAt(0).visibility = View.GONE
-        header.setPaddingRelative(context.dp(12), 0, context.dp(6), 0)
-        header.addView(buttons, 1, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-        // Measure both tabs so the controls stay under the user's finger on a bottom sheet.
+        for ((index, title) in titles.withIndex()) {
+            buttons.addView(ui.action(title, "", action = { showTab(index) }).apply {
+                setPaddingRelative(context.dp(3), context.dp(2), context.dp(3), context.dp(2))
+                (getChildAt(0) as TextView).apply {
+                    maxLines = 2
+                    gravity = Gravity.CENTER
+                    val largest = (13f * resources.configuration.fontScale).toInt().coerceIn(13, 22)
+                    setAutoSizeTextTypeUniformWithConfiguration(10, largest, 1, TypedValue.COMPLEX_UNIT_DIP)
+                }
+            }, LinearLayout.LayoutParams(0, context.dp(48), 1f))
+        }
+        // Keep a bottom-anchored menu stable when changing categories.
         val deck = FrameLayout(context).apply { setMeasureAllChildren(true) }
-        for ((index, build) in listOf(first, second).withIndex()) {
-            content = pages[index]
-            build()
-            content = outer
-            deck.addView(pages[index], MATCH_PARENT, WRAP_CONTENT)
+        for ((index, build) in groups.withIndex()) {
+            val page = pages[index]
+            rows(page, build)
+            deck.addView(page, MATCH_PARENT, WRAP_CONTENT)
         }
         add(deck)
-        showTab(if (secondInitially) 1 else 0)
+        showTab(initially)
     }
 
     /** Keep the toolbar and category controls in place while swapping a compact picker grid. */

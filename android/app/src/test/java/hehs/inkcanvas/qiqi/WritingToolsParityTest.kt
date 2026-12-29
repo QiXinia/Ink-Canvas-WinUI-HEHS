@@ -38,6 +38,8 @@ class WritingToolsParityTest {
             assertEquals(InkTool.LASSO, host.board.tool)
             tap(host.str("dialogs.common.back"))
 
+            val wash = views().single { it.isClickable && it.contentDescription == host.str("settings.writing.section.inkWash") }
+            assertTrue(wash.descendants().any { it is InkStrokeIcon })
             tap(host.str("settings.writing.section.inkWash"))
             assertTrue(views().any { it.contentDescription == host.str("settings.writing.inkWashDryness.title") })
             assertEquals(InkTool.LASSO, host.board.tool)
