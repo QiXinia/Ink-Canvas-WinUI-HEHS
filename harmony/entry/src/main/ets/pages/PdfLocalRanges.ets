@@ -1,7 +1,8 @@
 import { fileIo } from '@kit.CoreFileKit';
 import { MAX_PDF_DOCUMENT } from './OfficeContract';
 
-const RANGE_ORIGIN = 'https://pdf.inkcanvas.invalid/source/';
+export const PDF_READER_ORIGIN = 'https://pdf.inkcanvas.invalid/';
+export const BOARD_PDF_ORIGIN = 'https://board-pdf.inkcanvas.invalid/';
 const MAX_RANGE = 512 * 1024;
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const PDF_FILE = /^(?:courseware-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.pdf(?:\.editable\.pdf)?|annotated-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.pdf)$/i;
@@ -15,6 +16,11 @@ interface PdfRangeFile {
 
 export class PdfLocalRanges {
   private files: Map<string, PdfRangeFile> = new Map();
+  private readonly endpoint: string;
+
+  constructor(boardOnly: boolean = false) {
+    this.endpoint = (boardOnly ? BOARD_PDF_ORIGIN : PDF_READER_ORIGIN) + 'source/';
+  }
 
   register(id: string, path: string, sandboxDirectory: string): number {
     const root = sandboxDirectory.endsWith('/') ? sandboxDirectory : sandboxDirectory + '/';
@@ -56,8 +62,8 @@ export class PdfLocalRanges {
   }
 
   resource(url: string, method: string = 'GET'): WebResourceResponse | null {
-    if (!url.startsWith(RANGE_ORIGIN)) return null;
-    const match = RANGE_PATH.exec(url.slice(RANGE_ORIGIN.length));
+    if (!url.startsWith(this.endpoint)) return null;
+    const match = RANGE_PATH.exec(url.slice(this.endpoint.length));
     if (method !== 'GET' || match === null) return this.response(404, 'Not Found');
     const entry = this.files.get(match[1]);
     if (entry === undefined) return this.response(404, 'Not Found');

@@ -2,16 +2,15 @@ import { webview } from '@kit.ArkWeb';
 import { fileIo } from '@kit.CoreFileKit';
 import { image } from '@kit.ImageKit';
 import { util } from '@kit.ArkTS';
-import { PdfOutlineItem, PdfSearchHit, t } from '@inkcanvas/core';
+import { t } from '@inkcanvas/core';
+import type { PdfOutlineItem, PdfSearchHit } from '@inkcanvas/core';
 import { PdfOpenResult, PdfPageSource } from '@inkcanvas/platform';
 import { CHUNK, MAX_DOCUMENT, MAX_FRAME, MAX_PDF_DOCUMENT, MAX_PDF_REVISION } from './OfficeContract';
-import { PdfLocalRanges } from './PdfLocalRanges';
+import { PDF_READER_ORIGIN, PdfLocalRanges } from './PdfLocalRanges';
 
-const ORIGIN = 'https://pdf.inkcanvas.invalid/';
-export const PDF_READER_URL = ORIGIN + 'reader.html';
+export const PDF_READER_URL = PDF_READER_ORIGIN + 'reader.html';
 
-function assetType(name: string): string {
-  if (name === 'reader.html') return 'text/html';
+export function pdfResourceType(name: string): string {
   if (['reader.js', 'limits.js', 'secure-ink.js', 'range-source.js'].includes(name) ||
     /^pdfjs\/(?:pdf(?:\.worker)?\.min\.mjs|wasm\/(?:jbig2|openjpeg)_nowasm_fallback\.js)$/.test(name)) {
     return 'text/javascript';
@@ -25,8 +24,8 @@ function assetType(name: string): string {
 
 export function pdfReaderResource(url: string): WebResourceResponse {
   const response = new WebResourceResponse();
-  const name = url.startsWith(ORIGIN) ? url.slice(ORIGIN.length) : '';
-  const type = assetType(name);
+  const name = url.startsWith(PDF_READER_ORIGIN) ? url.slice(PDF_READER_ORIGIN.length) : '';
+  const type = name === 'reader.html' ? 'text/html' : pdfResourceType(name);
   if (type) {
     response.setResponseData($rawfile('pdf-fallback/' + name));
     response.setResponseMimeType(type);

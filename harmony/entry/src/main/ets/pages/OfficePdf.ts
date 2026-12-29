@@ -4,6 +4,8 @@ import { InkStroke, Matrix3x2, WASH_OPACITY, encodePdfInk, encodePdfInkCooperati
 import { sceneCommandForStroke } from '@inkcanvas/ink';
 import { transformPdfInk } from './PdfEditableInk';
 
+export const MAX_BOARD_PDF_TRANSFER: number = 24 * 1024 * 1024;
+
 export interface CoursewareJpeg {
   data: Uint8Array;
   width: number;

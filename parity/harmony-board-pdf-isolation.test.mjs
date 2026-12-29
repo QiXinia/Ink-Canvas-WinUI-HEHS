@@ -148,27 +148,57 @@ test('Harmony isolates only the selected pages of a large PDF with one source op
   }
 });
 
-test('Harmony hands only isolated pages to the vector bridge and reports raster fallback after a successful insert', async () => {
+test('Harmony prefers authorized native pages, falls back to a bounded range, and preserves editable ink', async () => {
   const index = readFileSync(new URL('../harmony/entry/src/main/ets/pages/Index.ets', import.meta.url), 'utf8').replaceAll('\r', '');
-  const methods = ['prepareVectorBoardPages', 'vectorBoardPage', 'releaseBoardPdfBridge', 'importPdfPages']
+  const methods = ['prepareVectorBoardPages', 'verifyVectorBoardPdf', 'vectorBoardPage', 'releaseBoardPdfBridge', 'importPdfPages']
     .map(name => {
       const start = index.search(new RegExp('^  private async ' + name + '\\(', 'm'));
       return index.slice(start, index.indexOf('\n  }', start) + 4);
     });
   const source = stripTypeScriptTypes('class Page {\n' + methods.join('\n') + '\n}', { mode: 'transform' });
   const candidate = new Uint8Array(Buffer.from('%PDF-1.4\n% sanitized single page fixture\n%%EOF\n'));
+  const ranged = new Uint8Array(Buffer.from('%PDF-1.7\n% sanitized range fixture\n%%EOF\n'));
   const baseline = { ink: 'original editable strokes' };
   const selected = [1999, 17];
   const copy = '/private/cache/selected.pdf';
-  for (const action of ['insert', 'cancel', 'readonly', 'password']) {
+  for (const action of ['insert', 'without-kit', 'rejected-native', 'rejected-page', 'rejected-document',
+    'cancel', 'cancel-after-page', 'readonly', 'password', 'signed']) {
     const events = [];
     let closed = false;
+    let rangeClosed = false;
+    const nativeEnabled = action !== 'without-kit';
+    const accepted = ['insert', 'without-kit', 'rejected-native'].includes(action);
+    const opened = !['password', 'signed'].includes(action);
+    const noWrite = ['cancel', 'cancel-after-page', 'readonly'].includes(action);
     const page = runInNewContext(source + '\nnew Page()', {
       MAX_DOCUMENT: 48 * 1024 * 1024, MAX_PDF_DOCUMENT: 216 * 1024 * 1024,
       MAX_BOARD_PDF_BYTES: 200 * 1024 * 1024, MAX_BOARD_PDF_TRANSFER: limit, BOARD_PDF_ISOLATION_BATCH: 2,
       BoardDocument: { MAX_PAGES: 4 }, Uint8Array, VerifiedBoardPdf,
       fileIo: { stat: async () => ({ size: 200 * 1024 * 1024 }) },
-      getContext: () => ({ cacheDir: cache }),
+      getContext: () => ({ cacheDir: cache, filesDir: '/private' }),
+      canIUse: name => name === 'SystemCapability.OfficeService.PDFService.Core' && nativeEnabled,
+      BoardPdfRangeBridge: class {
+        async open(file, dir, indices, count, length, active) {
+          assert.equal(file, input);
+          assert.equal(dir, '/private');
+          assert.deepEqual(Array.from(indices), selected);
+          assert.equal(count, 2000);
+          assert.equal(length, 200 * 1024 * 1024);
+          assert.equal(active(), true);
+          events.push('range');
+          return action !== 'rejected-document';
+        }
+        async page(index, turns, bytes) {
+          assert.equal(turns, 0, 'the asset transform brings the vector, JPEG and ink to the same rotation');
+          assert.ok(bytes > 0 && bytes <= limit);
+          events.push('authorize-' + index);
+          if (action === 'cancel-after-page') page.pdfImportCancelled = true;
+          return index === 1999 && action !== 'rejected-page' ? { size: ranged.length } : null;
+        }
+        async take(part) { assert.equal(part.size, ranged.length); events.push('range-transfer'); return ranged; }
+        release() {}
+        close() { rangeClosed = true; }
+      },
       async isolateBoardPdfPages(source, indices, dir, bytes, active) {
         events.push('native');
         assert.equal(source, input);
@@ -179,9 +209,9 @@ test('Harmony hands only isolated pages to the vector bridge and reports raster 
         assert.equal(active(), action !== 'cancel');
         return { file: index => index === 1999 ? copy : undefined, async close() { closed = true; } };
       },
-      pdfBoardTransform: () => ({}),
-      pdfBoardPage: (document, _size, _xform, image, _title, _uuid, source) =>
-        ({ document, Images: [{ image, PdfSource: source }] }),
+      pdfBoardTransform: (_w, _h, turns) => ({ turns }),
+      pdfBoardPage: (document, _size, transform, image, _title, _uuid, source) =>
+        ({ document, transform, Images: [{ image, PdfSource: source }] }),
       documentDataSha256: bytes => createHash('sha256').update(bytes).digest('hex'),
       t: (key, ...params) => [key, ...params],
       promptAction: { showToast: ({ message }) => events.push(message) },
@@ -192,14 +222,17 @@ test('Harmony hands only isolated pages to the vector bridge and reports raster 
       mode: 'courseware', coursewareKind: 'pdf', coursewareSourcePath: input, coursewareCount: 2000,
       pdfOrganizerImportOnly: true, openedPdfPassword: action === 'password' ? 'test-fixture' : '',
       pdfPageSizes: Array.from({ length: 2000 }, () => [300, 180]),
-      pdfSource: { canCopy: action !== 'readonly', allowsRecovery: () => true },
+      pdfSource: { canCopy: action !== 'readonly', canAnnotate: action !== 'signed', allowsRecovery: () => true },
       board: { PageCount: 1, insertPagesAfterCurrent(pages) {
         events.push('insert');
         assert.equal(pages.length, 2);
         assert.equal(pages[0].document, baseline);
         assert.equal(pages[1].document, baseline);
         assert.ok(pages[0].Images[0].image && pages[1].Images[0].image);
-        assert.equal(Boolean(pages[0].Images[0].PdfSource), action === 'insert');
+        assert.equal(pages[0].transform.turns, 3);
+        assert.equal(pages[1].transform.turns, 1);
+        assert.equal(Boolean(pages[0].Images[0].PdfSource), accepted);
+        if (accepted) assert.equal(pages[0].Images[0].PdfSource.Bytes, action === 'insert' ? candidate : ranged);
         assert.equal(pages[1].Images[0].PdfSource, undefined);
         return true;
       } },
@@ -210,12 +243,13 @@ test('Harmony hands only isolated pages to the vector bridge and reports raster 
       collectBoardPdfSources: () => new Map(),
       renderBoardPdfImage: async () => Uint8Array.of(255, 216, 255, 217),
       exitCourseware: () => events.push('exit'), traceBoardPdfImport() {},
+      boardPdfRangeBridge: { close() {} },
       boardPdfBridge: {
         async prepareBoardPdfPages(file, pages) {
           assert.equal(file, copy);
           assert.deepEqual(Array.from(pages), [0]);
           events.push('bridge');
-          return true;
+          return action !== 'rejected-native';
         },
         async takeBoardPdfPage(index, bytes) {
           assert.equal(index, 0);
@@ -226,17 +260,20 @@ test('Harmony hands only isolated pages to the vector bridge and reports raster 
         async discard() {}
       }
     });
-    await page.importPdfPages(selected, []);
-    if (action === 'insert') {
-      assert.deepEqual(events, ['native', 'bridge', 'insert', 'exit', ['board.file.pdfImageFallback', 1]]);
-      assert.equal(closed, true);
-    } else if (action === 'cancel') {
-      assert.deepEqual(events, ['native']);
-      assert.equal(closed, true);
-    } else if (action === 'readonly') {
-      assert.deepEqual(events, [['modules.pdf.status.readOnly']]);
-    } else {
-      assert.deepEqual(events, ['insert', 'exit', ['board.file.pdfImageFallback', 2]]);
-    }
+    const rotations = [];
+    rotations[1999] = 3;
+    rotations[17] = 1;
+    await page.importPdfPages(selected, rotations);
+    if (action === 'readonly') assert.deepEqual(events, [['modules.pdf.status.readOnly']]);
+    else assert.equal(events.includes('range'), opened, action);
+    assert.equal(events.includes('insert'), !noWrite, action);
+    assert.equal(events.includes('exit'), !noWrite, action);
+    assert.equal(events.includes('range-transfer'), ['without-kit', 'rejected-native'].includes(action), action);
+    assert.equal(events.includes('bridge'), ['insert', 'rejected-native'].includes(action), action);
+    if (events.includes('bridge')) assert.ok(events.indexOf('authorize-1999') < events.indexOf('bridge'), action);
+    assert.equal(closed, events.includes('native'), action);
+    assert.equal(rangeClosed, events.includes('range'), action);
+    if (!noWrite) assert.deepEqual(events.at(-1), ['board.file.pdfImageFallback', accepted ? 1 : 2], action);
+    assert.equal(Boolean(page.boardPdfRangeMounted), false, action);
   }
 });

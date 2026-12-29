@@ -166,7 +166,8 @@ const handlers = ['canReceiveDocument', 'workspaceHasContent', 'writingInProgres
   'toolAvailable', 'handleAction', 'handleMobileCommand', 'leaveMobileSheet', 'handleBoardCommand', 'clampBarToWindow', 'switchBoardLayer',
   'addBoardLayer', 'syncBoardLayers', 'confirmLayerRemoval', 'askDecision', 'finishDecision',
   'zoomCourseware', 'fitCourseware', 'routeDocumentTouch', 'moveDocument', 'stopDocumentScroll', 'openPageOrganizer', 'closePageOrganizer',
-  'importPdfPages', 'prepareVectorBoardPages', 'vectorBoardPage', 'traceBoardPdfImport', 'releaseBoardPdfBridge', 'autoSaveCourseware',
+  'importPdfPages', 'prepareVectorBoardPages', 'verifyVectorBoardPdf', 'vectorBoardPage', 'traceBoardPdfImport',
+  'cancelPdfImport', 'releaseBoardPdfBridge', 'autoSaveCourseware',
   'boardNavigate', 'remainingBoardBytes', 'collectBoardPdfSources', 'boardBackgroundColor', 'previewBoardPage', 'setBoardPaper', 'hasBoardGrid'];
 const pageSource = compile('class TestPage {\n' + handlers.map(handler).join('\n') + '\n}');
 const pdfWriter = local('harmony/platform/src/main/ets/pdf/PdfAnnotationWriter.ets');
@@ -202,6 +203,7 @@ function page(kit = {}) {
     toasts, deleted, mode: 'annotate', boardOpen: false, sideBoardOpen: false, board: mainBoard, mainBoard,
     sideBoard: null, controller, annotateDocument, courseware: new CoursewareSession(), selectedId: 'pen',
     boardPdfTiles: { reset: noop },
+    boardPdfRangeBridge: { close: noop },
     storage: { delete: file => deleted.push(file), fullPathPublic: file => '/sandbox/' + file },
     incomingCourseware: '', barPointerId: -1, formulaPointer: -1, dragAsset: null, coursewareReturn: null,
     getUIContext: () => ({ getHostContext: () => context }), updatePdfHighlights: noop,

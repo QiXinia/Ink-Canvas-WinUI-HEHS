@@ -9,7 +9,7 @@ import { OfficeTextBlock, readWordXml } from './OfficeTextReader';
 import { NativePresentation } from './NativePresentation';
 import { PdfPlanSize } from './PdfPlanOutput';
 import { PdfInkRecord } from './PdfEditableInk';
-import { CoursewareJpeg, readCoursewareJpeg } from './OfficePdf';
+import { CoursewareJpeg, MAX_BOARD_PDF_TRANSFER, readCoursewareJpeg } from './OfficePdf';
 import { ScanPreview, scanPagesFit } from './PaperScanModel';
 
 import { CHUNK, MAX_DOCUMENT, MAX_FRAME, RENDERER_ORIGIN, RENDERER_ASSETS } from './OfficeContract';
@@ -62,8 +62,6 @@ export interface WordParagraphs {
   count: number;
   paragraphs: string[];
 }
-
-export const MAX_BOARD_PDF_TRANSFER: number = 24 * 1024 * 1024;
 
 interface BoardPdfReply {
   ok?: boolean;
