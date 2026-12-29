@@ -249,7 +249,7 @@ export struct BoardDock {
       }
       this.Command('insertImage', t('board.toolbar.insertImage'), WindowsGlyph.InsertMedia, true)
       if (this.layout().capacity >= 16) {
-        this.Command('insertVideo', t('board.file.insertVideo'), WindowsGlyph.Video, true)
+        this.Command('insertVideo', t('board.file.insertVideo'), WindowsGlyph.Play, true)
       }
       if (this.layout().capacity >= 13) {
         this.Command('boardFormula', t('app.assistant.formulaLabel'), 0, true)

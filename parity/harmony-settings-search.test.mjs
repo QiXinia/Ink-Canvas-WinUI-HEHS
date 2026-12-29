@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { stripTypeScriptTypes } from 'node:module';
 import test from 'node:test';
+import { runInNewContext } from 'node:vm';
 import {
-  SettingsPage, findSettingsItems, mobileSettingsItems, mobileShortcutItems, settingControlId, settingItemId, settingsResultScope
+  SettingsPage, findSettingsItems, mobileSettingsItems, mobileShortcutItems, settingControlId, settingItemId,
+  settingsPrerequisite, settingsPrerequisiteKey, settingsResultScope, settingsRevealOffset
 } from '../harmony/controls/src/main/ets/SettingsSearch.ts';
 
 const raw = path => readFileSync(new URL(path, import.meta.url), 'utf8');
@@ -51,8 +54,97 @@ test('Search uses localized setting sections and keeps homonyms distinguishable'
   assert.notEqual(settingsResultScope(first, label), settingsResultScope(second, label));
   assert.deepEqual(findSettingsItems('相同标题 ' + translated('settings.writing.section.dynamics'), label, () => true,
     [first, second]), [first]);
-  assert.match(results, /accessibilityText\(this.label\(item.titleKey\) \+ '[^']+' \+ this.context\(item\)\)/);
+  assert.match(results, /accessibilityText\(this.label\(item.titleKey\) \+ '[^']+' \+ this.context\(item\)/);
   assert.match(host, /getFocusController\(\).clearFocus\(\);\s*this.selectSettingsPage\(item.page\)/);
+});
+
+test('search exposes real sections and explains settings controlled by another switch', () => {
+  const names = [
+    ['canvas.fullRegion', 'settings.canvas.section.selection'],
+    ['canvas.alignmentAngle', 'settings.canvas.section.autoAlign'],
+    ['gesture.twoFingerRotate', 'settings.touch.section.twoFinger'],
+    ['advanced.touchMultiplier', 'settings.touch.section.adaptation'],
+    ['appearance.glass', 'settings.appearance.section.material'],
+    ['presentation.bottomPanel', 'settings.presentation.section.navigation'],
+    ['archive.retentionDays', 'settings.archive.section.retention']
+  ];
+  for (const [id, key] of names) {
+    const item = mobileSettingsItems.find(candidate => candidate.id === id);
+    assert.equal(item?.sectionKey, key);
+    assert.ok(host.includes(`this.SettingSection(t('${key}'))`), key);
+    assert.ok(settingsResultScope(item, translated).endsWith(translated(key)));
+  }
+  assert.deepEqual(settingsPrerequisite('canvas.alignmentAngle', false, false),
+    { titleKey: 'settings.canvas.autoAlign.title', enable: true });
+  assert.deepEqual(settingsPrerequisite('writing.highlighterWidth', false, true),
+    { titleKey: 'settings.writing.highlighterFollow.title', enable: false });
+  assert.equal(settingsPrerequisite('canvas.alignmentAngle', false, true), undefined);
+  assert.equal(settingsPrerequisite('writing.highlighterWidth', true, false), undefined);
+  assert.notEqual(settingsPrerequisiteKey(true), settingsPrerequisiteKey(false));
+  assert.match(host, /settingsFocusItem = prerequisite === undefined \? item.id : settingItemId\(prerequisite.titleKey\)/);
+  assert.match(results, /Text\(this.requirement\(item\)\)/);
+});
+
+test('a settings reveal brings clipped controls fully into view without moving a visible control', () => {
+  assert.equal(settingsRevealOffset(0, 238, 55, 272), 226);
+  assert.equal(settingsRevealOffset(100, -20, 52, 120), 68);
+  assert.equal(settingsRevealOffset(100, -102, 52, 120), 0);
+  assert.equal(settingsRevealOffset(0, 105, 52, 135), 93);
+  assert.equal(settingsRevealOffset(90, 30, 50, 160), undefined);
+  assert.equal(settingsRevealOffset(90, 0, 180, 160), undefined);
+  assert.equal(settingsRevealOffset(90, 0, 0, 160), undefined);
+  assert.equal(settingsRevealOffset(90, NaN, 52, 160), undefined);
+});
+
+test('the actual settings handler waits for layout, reveals the prerequisite and cancels a stale request', () => {
+  const source = host.replaceAll('\r', '');
+  const handlers = ['focusSetting', 'scrollToSetting', 'recordSettingsViewport', 'recordSettingsRow'].map(name => {
+    const start = source.indexOf('  private ' + name + '(');
+    return source.slice(start, source.indexOf('\n  }', start) + 4);
+  });
+  const code = stripTypeScriptTypes('class SearchPage {\n' + handlers.join('\n') + '\n}', { mode: 'transform' });
+  const scheduled = [];
+  const scrolled = [];
+  const toasts = [];
+  const page = runInNewContext(code + '\nnew SearchPage()', {
+    setTimeout: task => scheduled.push(task), SettingsPage, settingItemId, settingControlId,
+    settingsPrerequisiteKey, settingsRevealOffset,
+    promptAction: { showToast: toast => toasts.push(toast.message) },
+    t: (key, name) => key + ':' + name
+  });
+  let offset = 0;
+  Object.assign(page, {
+    settingsOpen: true,
+    settingsRevealRequest: 0,
+    settingsRows: new Map(),
+    selectSettingsPage(category) { this.settingsPage = category; },
+    shortWritingSettings: () => ({ previewWidth: 0 }),
+    settingsItemTitle: key => key,
+    settingsScroller: {
+      currentOffset: () => ({ yOffset: offset }),
+      scrollTo({ yOffset }) { offset = yOffset; scrolled.push(yOffset); }
+    },
+    getUIContext: () => ({ getFocusController: () => ({ clearFocus() {} }) })
+  });
+  const width = mobileSettingsItems.find(item => item.id === 'writing.highlighterWidth');
+  page.focusSetting({ ...width, prerequisite: settingsPrerequisite(width.id, false, true) });
+  assert.equal(page.settingsFocusItem, 'writing.highlighterFollow');
+  assert.equal(page.settingsPage, SettingsPage.Writing);
+  assert.deepEqual(toasts, ['settings.search.prerequisiteDisable:settings.writing.highlighterFollow.title']);
+  assert.deepEqual(scrolled, []);
+  page.recordSettingsViewport({ globalPosition: { y: '50vp' }, height: '250vp' });
+  page.recordSettingsViewport({ globalPosition: {}, height: 200 });
+  page.recordSettingsRow('writing.highlighterFollow', { globalPosition: {}, height: 60 });
+  assert.equal(page.settingsRows.size, 0);
+  page.recordSettingsRow('writing.highlighterFollow', { globalPosition: { y: 274 }, height: 52 });
+  while (scheduled.length > 0) scheduled.shift()();
+  assert.deepEqual(scrolled, [212]);
+
+  offset = 0;
+  page.focusSetting({ ...width, prerequisite: settingsPrerequisite(width.id, false, true) });
+  page.settingsRevealRequest++;
+  while (scheduled.length > 0) scheduled.shift()();
+  assert.deepEqual(scrolled, [212]);
 });
 
 test('settings ranking keeps direct matches ahead of category terms and honors mixed context', () => {
@@ -79,7 +171,7 @@ test('the same setting is applied by the selection popover and the Canvas catego
   assert.match(host, /SettingToggle\('settings\.canvas\.fullRegion\.title'[\s\S]*?canvas\.requireFullRegionSelection = value/);
   assert.match(host, /onFull: \(full: boolean\)[\s\S]*?canvas\.requireFullRegionSelection = full/);
   assert.match(host, /if \(item\.page === SettingsPage\.Writing\) this\.writingSection = item\.section/);
-  assert.match(host, /getRectangleById\(settingControlId\(this\.settingsFocusItem\)\)/);
+  assert.match(host, /this.settingsRows.get\(this.settingsFocusItem\)/);
 });
 
 test('More keeps advanced tools in one drawer and keeps settings accessible in the header', () => {

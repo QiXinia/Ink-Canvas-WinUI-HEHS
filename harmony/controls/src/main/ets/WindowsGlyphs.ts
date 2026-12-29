@@ -23,6 +23,8 @@ export enum WindowsGlyph {
   ShapesWpf = 0xF6B7,
   InsertMedia = 0xF490,
   Video = 0xF865,
+  Play = 0xF610,
+  PlayCircle = 0xF612,
   Undo = 0xF19A,
   Redo = 0xF16F,
   HideControl = 0xE603,

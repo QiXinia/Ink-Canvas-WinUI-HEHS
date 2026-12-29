@@ -126,6 +126,9 @@ import {
   mobileShortcutItems,
   settingItemId,
   settingControlId,
+  settingsPrerequisite,
+  settingsPrerequisiteKey,
+  settingsRevealOffset,
   setIconStyleRegular
 } from '@inkcanvas/controls';
 import type { SettingsSearchItem } from '@inkcanvas/controls';
@@ -616,6 +619,9 @@ struct Index {
   private settingsScroller: Scroller = new Scroller();
   @State private settingsFocusItem: string = '';
   private settingsRevealRequest: number = 0;
+  private settingsViewportTop: number = 0;
+  private settingsViewportHeight: number = 0;
+  private settingsRows: Map<string, number[]> = new Map<string, number[]>();
   @State boardOpen: boolean = false;
   @State shareBusy: boolean = false;
   @State inkCastPanelOpen: boolean = false;
@@ -4437,7 +4443,13 @@ struct Index {
         if (capability === 'desktopToolbar') return is2in1() || supportsTabletToolbar();
         if (capability === 'desktopExit') return is2in1();
         return true;
-      }, this.extensionSearchItems());
+      }, this.extensionSearchItems()).map((item: SettingsSearchItem): SettingsSearchItem => {
+        const prerequisite = settingsPrerequisite(item.id, typeof this.settings.canvas.highlighterWidth === 'number',
+          this.settings.inkToShape.AutoAlign);
+        return prerequisite === undefined ? item : { id: item.id, page: item.page, titleKey: item.titleKey,
+          section: item.section, sectionKey: item.sectionKey, capability: item.capability, chord: item.chord,
+          prerequisite: prerequisite };
+      });
   }
 
   private extensionSearchItems(): SettingsSearchItem[] {
@@ -4472,28 +4484,47 @@ struct Index {
     this.getUIContext().getFocusController().clearFocus();
     this.selectSettingsPage(item.page);
     if (item.page === SettingsPage.Writing) this.writingSection = item.section;
-    this.settingsFocusItem = item.id;
+    const prerequisite = item.prerequisite;
+    this.settingsFocusItem = prerequisite === undefined ? item.id : settingItemId(prerequisite.titleKey);
     const request = ++this.settingsRevealRequest;
-    setTimeout(() => this.scrollToSetting(request, 0), 0);
+    setTimeout(() => this.scrollToSetting(request, 0), 32);
+    if (prerequisite !== undefined) promptAction.showToast({
+      message: t(settingsPrerequisiteKey(prerequisite.enable), this.settingsItemTitle(prerequisite.titleKey))
+    });
   }
 
   private scrollToSetting(request: number, attempt: number): void {
     if (!this.settingsOpen || this.settingsRevealRequest !== request || !this.settingsFocusItem) return;
-    try {
-      const ui = this.getUIContext();
-      const components = ui.getComponentUtils();
-      const compactScript = this.settingsPage === SettingsPage.Writing && this.writingSection === 2 &&
-        this.shortWritingSettings().previewWidth > 0;
-      const scroll = components.getRectangleById(compactScript ? 'smart-script-content-scroll' : 'settings-content-scroll');
-      const item = components.getRectangleById(settingControlId(this.settingsFocusItem));
-      if (scroll.size.height > 0 && item.size.height > 0) {
-        const offset = this.settingsScroller.currentOffset().yOffset;
-        const difference = ui.px2vp(item.windowOffset.y - scroll.windowOffset.y);
-        this.settingsScroller.scrollTo({ xOffset: 0, yOffset: Math.max(0, offset + difference - 12), animation: false });
-        return;
-      }
-    } catch {}
+    if (attempt > 0) {
+      try {
+        const current = this.settingsScroller.currentOffset().yOffset;
+        const row = this.settingsRows.get(this.settingsFocusItem);
+        if (row !== undefined && this.settingsViewportHeight > 0) {
+          const top = row[0] - current - this.settingsViewportTop;
+          const offset = settingsRevealOffset(current, top, row[1], this.settingsViewportHeight);
+          if (offset === undefined || Math.abs(offset - current) < 0.5) return;
+          this.settingsScroller.scrollTo({ xOffset: 0, yOffset: offset, animation: false });
+        }
+      } catch {}
+    }
     if (attempt < 7) setTimeout(() => this.scrollToSetting(request, attempt + 1), 25);
+  }
+
+  private recordSettingsViewport(area: Area): void {
+    const y = Number.parseFloat(area.globalPosition.y?.toString() ?? '');
+    const height = Number.parseFloat(area.height.toString());
+    if (!Number.isFinite(y) || !Number.isFinite(height) || height <= 0) return;
+    this.settingsViewportTop = y;
+    this.settingsViewportHeight = height;
+  }
+
+  private recordSettingsRow(id: string, area: Area): void {
+    const y = Number.parseFloat(area.globalPosition.y?.toString() ?? '');
+    const height = Number.parseFloat(area.height.toString());
+    if (!Number.isFinite(y) || !Number.isFinite(height) || height <= 0) return;
+    try {
+      this.settingsRows.set(id, [y + this.settingsScroller.currentOffset().yOffset, height]);
+    } catch {}
   }
 
   private settingBorder(key: string): number {
@@ -4861,6 +4892,7 @@ struct Index {
         .padding({ left: 18, right: 18, top: this.settingsPage === SettingsPage.Writing ? 0 : 16, bottom: 20 })
         .alignItems(HorizontalAlign.Start)
     }.width('100%').layoutWeight(1).align(Alignment.Top).scrollBar(BarState.Auto).id('settings-content-scroll')
+      .onAreaChange((_previous: Area, area: Area) => this.recordSettingsViewport(area))
   }
 
   @Builder
@@ -4919,9 +4951,11 @@ struct Index {
 
   @Builder
   SettingToggle(key: string, isOn: () => boolean, onChanged: (value: boolean) => void) {
-    SettingsSwitch({ dark: this.dark, label: this.settingsItemTitle(key), checked: isOn(), onChanged: onChanged })
-      .id(settingControlId(settingItemId(key))).border({ width: this.settingBorder(key), radius: 8,
-        color: themeTokens(this.dark).accent })
+    Column() {
+      SettingsSwitch({ dark: this.dark, label: this.settingsItemTitle(key), checked: isOn(), onChanged: onChanged })
+    }.width('100%').id(settingControlId(settingItemId(key))).border({ width: this.settingBorder(key), radius: 8,
+      color: themeTokens(this.dark).accent })
+      .onAreaChange((_previous: Area, area: Area) => this.recordSettingsRow(settingItemId(key), area))
   }
 
   @Builder
@@ -4972,14 +5006,17 @@ struct Index {
       .borderRadius(8).backgroundColor(themeTokens(this.dark).surfaceAlt)
       .id(settingControlId(settingItemId(key))).border({ width: this.settingBorder(key), radius: 8,
         color: themeTokens(this.dark).accent })
+      .onAreaChange((_previous: Area, area: Area) => this.recordSettingsRow(settingItemId(key), area))
   }
 
   @Builder
   SettingOptions(key: string, options: string[], selected: () => number, onPick: (index: number) => void) {
-    SettingsChoice({ dark: this.dark, label: this.settingsItemTitle(key), options: options, selected: selected(),
-      onPick: onPick, useIconFont: this.iconFontReady })
-      .id(settingControlId(settingItemId(key))).border({ width: this.settingBorder(key), radius: 8,
-        color: themeTokens(this.dark).accent })
+    Column() {
+      SettingsChoice({ dark: this.dark, label: this.settingsItemTitle(key), options: options, selected: selected(),
+        onPick: onPick, useIconFont: this.iconFontReady })
+    }.width('100%').id(settingControlId(settingItemId(key))).border({ width: this.settingBorder(key), radius: 8,
+      color: themeTokens(this.dark).accent })
+      .onAreaChange((_previous: Area, area: Area) => this.recordSettingsRow(settingItemId(key), area))
   }
 
   @Builder
@@ -4996,6 +5033,7 @@ struct Index {
       .borderRadius(8).backgroundColor(themeTokens(this.dark).surfaceAlt)
       .id(settingControlId(settingItemId(key))).border({ width: this.settingBorder(key), radius: 8,
         color: themeTokens(this.dark).accent })
+      .onAreaChange((_previous: Area, area: Area) => this.recordSettingsRow(settingItemId(key), area))
   }
 
   @Builder
@@ -5012,6 +5050,7 @@ struct Index {
           }.width('100%').constraintSize({ minHeight: 48 }).padding(12).borderRadius(8)
             .backgroundColor(themeTokens(this.dark).surfaceAlt).id(settingControlId(item.id))
             .border({ width: this.settingsFocusItem === item.id ? 2 : 0, radius: 8, color: themeTokens(this.dark).accent })
+            .onAreaChange((_previous: Area, area: Area) => this.recordSettingsRow(item.id, area))
         }, (item: SettingsSearchItem) => item.id)
     }, (section: number) => section.toString())
   }
@@ -5192,12 +5231,14 @@ struct Index {
           this.touchSettings();
         } }).id(settingControlId('writing.inkStyle')).border({ width: this.settingBorder('settings.writing.inkStyle.title'),
           radius: 8, color: themeTokens(this.dark).accent })
+          .onAreaChange((_previous: Area, area: Area) => this.recordSettingsRow('writing.inkStyle', area))
       PenNibRow({ dark: this.dark, penNib: this.settings.canvas.penNib, onNib: (i: number) => {
         this.settings.canvas.penNib = i;
         this.controller.CurrentAttributes.Nib = i;
         this.touchSettings();
       } }).id(settingControlId('writing.penNib')).border({ width: this.settingBorder('settings.writing.penNib.title'),
         radius: 8, color: themeTokens(this.dark).accent })
+        .onAreaChange((_previous: Area, area: Area) => this.recordSettingsRow('writing.penNib', area))
     }.width('100%').padding(12).borderRadius(8).backgroundColor(themeTokens(this.dark).surfaceAlt)
     this.SettingSlider('controls.boardPenPalette.penWidth', () => this.widthMenu, 1, 30, 1, (v: number) => {
       this.widthMenu = v;
@@ -5236,6 +5277,7 @@ struct Index {
         this.savePenDynamics();
       } }).id(settingControlId('writing.pathMode')).border({ width: this.settingBorder('settings.writing.pathMode.title'),
         radius: 8, color: themeTokens(this.dark).accent })
+        .onAreaChange((_previous: Area, area: Area) => this.recordSettingsRow('writing.pathMode', area))
     WritingChoices({ dark: this.dark, label: t('settings.writing.pressureCurve.title'), columns: this.windowWidth >= 350 ? 3 : 2,
       labels: [t('settings.writing.pressureCurve.linear'), t('settings.writing.pressureCurve.const'),
         t('settings.writing.pressureCurve.sqrt'), t('settings.writing.pressureCurve.cbrt'),
@@ -5246,6 +5288,7 @@ struct Index {
       } }).id(settingControlId('writing.pressureCurve')).border({
         width: this.settingBorder('settings.writing.pressureCurve.title'), radius: 8, color: themeTokens(this.dark).accent
       })
+      .onAreaChange((_previous: Area, area: Area) => this.recordSettingsRow('writing.pressureCurve', area))
     this.SettingToggle('settings.writing.hardwarePressure.title', () => this.settings.canvas.UseHardwarePressure, (v: boolean) => {
       this.settings.canvas.UseHardwarePressure = v;
       this.touchSettings();
@@ -5302,6 +5345,7 @@ struct Index {
           this.SettingInfo(() => t('settings.writing.smartScript.note'))
         }.width('100%').padding({ bottom: 12, right: 3 })
       }.layoutWeight(1).height('100%').align(Alignment.Top).scrollBar(BarState.Auto).id('smart-script-content-scroll')
+        .onAreaChange((_previous: Area, area: Area) => this.recordSettingsViewport(area))
     }.width('100%').constraintSize({ maxWidth: 780 }).layoutWeight(1).alignItems(VerticalAlign.Top)
       .padding({ left: 12, right: 12, bottom: 8 })
   }
@@ -5317,6 +5361,7 @@ struct Index {
         this.saveSmartScriptSettings();
       } }).id(settingControlId('writing.smartScript.style')).border({
       width: this.settingBorder('settings.writing.smartScript.style'), radius: 8, color: themeTokens(this.dark).accent })
+      .onAreaChange((_previous: Area, area: Area) => this.recordSettingsRow('writing.smartScript.style', area))
   }
 
   @Builder
@@ -5325,6 +5370,7 @@ struct Index {
       labels: this.smartScriptStrengthLabels(), onPick: (mode: number) => this.setSmartScriptMode(mode) })
       .id(settingControlId('writing.smartScript')).border({ width: this.settingBorder('settings.writing.smartScript.title'),
         radius: 8, color: themeTokens(this.dark).accent })
+      .onAreaChange((_previous: Area, area: Area) => this.recordSettingsRow('writing.smartScript', area))
   }
 
   @Builder
@@ -5888,6 +5934,7 @@ struct Index {
         this.SettingInfo(() => t('app.extensions.mobilePackageHint'))
       }.width('100%').id(settingControlId(settingItemId('modules.other.visualizer.module.name')))
         .border({ radius: 8, width: this.settingBorder('modules.other.visualizer.module.name'), color: themeTokens(this.dark).accent })
+        .onAreaChange((_previous: Area, area: Area) => this.recordSettingsRow(settingItemId('modules.other.visualizer.module.name'), area))
       this.SettingButton('app.extensions.mobileInstallBundled', t('settings.extensions.install'), () => {
         void this.installVisualizerPackage(VisualizerPackageSource.Bundled);
       }, () => !this.visualizerInstalling && !this.visualizerPackageLoading)
@@ -5951,6 +5998,7 @@ struct Index {
       this.syncInkCast();
     } }).id(settingControlId(settingItemId('settings.classroom.inkCast.enabled.title')))
       .border({ radius: 8, width: this.settingBorder('settings.classroom.inkCast.enabled.title'), color: themeTokens(this.dark).accent })
+      .onAreaChange((_previous: Area, area: Area) => this.recordSettingsRow(settingItemId('settings.classroom.inkCast.enabled.title'), area))
     if (this.inkCastEnabled && this.mobilePluginReady(PLUGIN_INKCAST)) {
       this.SettingInfo(() => t('settings.classroom.inkCast.target.info', this.inkCastHost, this.inkCastPort))
     }
@@ -5962,6 +6010,7 @@ struct Index {
       isEnabled: this.canChangeMobilePlugin(plugin), onChanged: (value: boolean) => this.setMobilePlugin(plugin, value) })
       .id(settingControlId(settingItemId(plugin.nameKey)))
       .border({ radius: 8, width: this.settingBorder(plugin.nameKey), color: themeTokens(this.dark).accent })
+      .onAreaChange((_previous: Area, area: Area) => this.recordSettingsRow(settingItemId(plugin.nameKey), area))
     if (plugin.id === PLUGIN_VISUALIZER && this.installedVisualizer !== null) {
       this.SettingInfo(() => t('app.extensions.mobilePackageInstalled', this.installedVisualizer?.manifest.version ?? ''))
       this.SettingButton('app.extensions.mobileRemovePackage', t('controls.panel.remove'), () => this.removeVisualizerPackage(),

@@ -10,6 +10,12 @@ export interface SettingsSearchItem {
   sectionKey?: string;
   capability?: string;
   chord?: string;
+  prerequisite?: SettingsPrerequisite;
+}
+
+export interface SettingsPrerequisite {
+  titleKey: string;
+  enable: boolean;
 }
 
 const pageNames: string[] = ['general', 'writing', 'canvas', 'touch', 'appearance', 'presentation', 'lottery',
@@ -57,9 +63,38 @@ export function settingItemId(titleKey: string): string {
 
 export function settingControlId(id: string): string { return 'settings-item-' + id; }
 
-function entries(page: SettingsPage, keys: string[], section: number = 0, capability?: string): SettingsSearchItem[] {
+function entries(page: SettingsPage, keys: string[], section: number = 0, capability?: string,
+  sectionKey?: string): SettingsSearchItem[] {
   return keys.map((titleKey: string): SettingsSearchItem =>
-    ({ id: settingItemId(titleKey), page: page, titleKey: titleKey, section: section, capability: capability }));
+    ({ id: settingItemId(titleKey), page: page, titleKey: titleKey, section: section,
+      capability: capability, sectionKey: sectionKey }));
+}
+
+function group(page: SettingsPage, sectionKey: string, keys: string[]): SettingsSearchItem[] {
+  return entries(page, keys, 0, undefined, sectionKey);
+}
+
+export function settingsPrerequisite(id: string, independentHighlighter: boolean, autoAlign: boolean): SettingsPrerequisite | undefined {
+  if (id === 'writing.highlighterWidth' && !independentHighlighter) {
+    return { titleKey: 'settings.writing.highlighterFollow.title', enable: false };
+  }
+  if (id === 'canvas.alignmentAngle' && !autoAlign) {
+    return { titleKey: 'settings.canvas.autoAlign.title', enable: true };
+  }
+  return undefined;
+}
+
+export function settingsPrerequisiteKey(enable: boolean): string {
+  return enable ? 'settings.search.prerequisiteEnable' : 'settings.search.prerequisiteDisable';
+}
+
+/** The item and viewport sizes use the same coordinate space as the scroll offset. */
+export function settingsRevealOffset(offset: number, top: number, height: number, viewport: number): number | undefined {
+  if (!Number.isFinite(offset) || !Number.isFinite(top) || !Number.isFinite(height) ||
+    !Number.isFinite(viewport) || height <= 0 || viewport <= 0) return undefined;
+  const padding = Math.min(12, Math.max(0, (viewport - height) / 2));
+  if (top >= 0 && (top + height <= viewport || (height >= viewport && top <= padding))) return undefined;
+  return Math.max(0, offset + top - padding);
 }
 
 function shortcut(id: string, title: string, chord: string, section: number): SettingsSearchItem {
@@ -86,8 +121,10 @@ export const mobileShortcutItems: SettingsSearchItem[] = [
 ];
 
 export const mobileSettingsItems: SettingsSearchItem[] = [
-  ...entries(SettingsPage.General, ['settings.general.foldAtStartup.title', 'settings.general.confirmExit.title',
-    'settings.general.resetRecommended.title', 'settings.general.endSession.title']),
+  ...group(SettingsPage.General, 'settings.general.section.startup',
+    ['settings.general.foldAtStartup.title', 'settings.general.confirmExit.title']),
+  ...group(SettingsPage.General, 'settings.general.section.appManagement',
+    ['settings.general.resetRecommended.title', 'settings.general.endSession.title']),
   ...entries(SettingsPage.Writing, ['settings.writing.inkStyle.title', 'settings.writing.penNib.title',
     'controls.boardPenPalette.penWidth', 'settings.writing.cursor.title', 'settings.writing.inkWashWidth.title',
     'settings.writing.inkWashDryness.title', 'settings.writing.inkWashAngle.title', 'settings.writing.inkWashFlatness.title',
@@ -101,43 +138,51 @@ export const mobileSettingsItems: SettingsSearchItem[] = [
     'settings.writing.smartScript.alignLines'], 2),
   ...entries(SettingsPage.Writing, ['settings.writing.speedEraser.title', 'settings.writing.eraserDiameter.title',
     'settings.writing.eraserSize.title', 'settings.writing.eraserMode.title'], 3),
-  ...entries(SettingsPage.Canvas, ['settings.canvas.compress.title', 'settings.canvas.hideInk.title',
-    'settings.canvas.smoothInk.title', 'settings.canvas.whiteboard.title', 'settings.canvas.autoClear.title',
-    'settings.canvas.fullRegion.title', 'settings.canvas.inkToShape.title', 'settings.canvas.holdDelay.title',
-    'settings.canvas.roundShapes.title', 'settings.canvas.polygons.title', 'settings.canvas.autoAlign.title',
-    'settings.canvas.alignAngle.title']),
-  ...entries(SettingsPage.Touch, ['settings.touch.penPriority.title', 'settings.touch.palm.title',
+  ...group(SettingsPage.Canvas, 'settings.canvas.section.board', ['settings.canvas.compress.title', 'settings.canvas.hideInk.title',
+    'settings.canvas.smoothInk.title', 'settings.canvas.whiteboard.title', 'settings.canvas.autoClear.title']),
+  ...group(SettingsPage.Canvas, 'settings.canvas.section.selection', ['settings.canvas.fullRegion.title']),
+  ...group(SettingsPage.Canvas, 'settings.canvas.section.recognition', ['settings.canvas.inkToShape.title',
+    'settings.canvas.holdDelay.title', 'settings.canvas.roundShapes.title', 'settings.canvas.polygons.title']),
+  ...group(SettingsPage.Canvas, 'settings.canvas.section.autoAlign', ['settings.canvas.autoAlign.title', 'settings.canvas.alignAngle.title']),
+  ...group(SettingsPage.Touch, 'settings.touch.section.transform', ['settings.touch.penPriority.title', 'settings.touch.palm.title',
     'settings.touch.reconnect.title', 'settings.touch.transformCenter.title', 'board.more.oneFingerPan',
-    'settings.touch.autoTwoFinger.title', 'settings.touch.twoFingerRotateSelection.title', 'settings.touch.multiTouch.title',
+    'settings.touch.autoTwoFinger.title', 'settings.touch.twoFingerRotateSelection.title', 'settings.touch.multiTouch.title']),
+  ...group(SettingsPage.Touch, 'settings.touch.section.twoFinger', [
     'settings.touch.twoFingerZoom.title', 'settings.touch.twoFingerTranslate.title', 'settings.touch.twoFingerRotate.title',
-    'settings.touch.nibMode.title', 'settings.touch.specialScreen.title', 'settings.touch.touchMultiplier.title',
+    'settings.touch.stylusGesture.title']),
+  ...group(SettingsPage.Touch, 'settings.touch.section.adaptation', ['settings.touch.nibMode.title',
+    'settings.touch.specialScreen.title', 'settings.touch.touchMultiplier.title',
     'settings.touch.calibrationPanel.title', 'settings.touch.nibBounds.title', 'settings.touch.fingerBounds.title',
     'settings.touch.nibThreshold.title', 'settings.touch.fingerThreshold.title', 'settings.touch.nibEraserSize.title',
     'settings.touch.fingerEraserSize.title', 'settings.touch.quadIr.title']),
-  ...entries(SettingsPage.Touch, ['settings.touch.stylusGesture.title']),
-  ...entries(SettingsPage.Appearance, ['settings.appearance.language.title', 'settings.appearance.colorTheme.title',
+  ...entries(SettingsPage.Appearance, ['settings.appearance.language.title']),
+  ...group(SettingsPage.Appearance, 'settings.appearance.section.theme', ['settings.appearance.colorTheme.title',
     'settings.appearance.floatBarText.title', 'settings.appearance.floatBarColor.title',
     'settings.appearance.bottomMargin.title', 'settings.appearance.floatBarScale.title', 'settings.appearance.boardScale.title',
     'settings.appearance.transparentBackground.title', 'settings.appearance.regularIcons.title',
     'settings.appearance.eraserButton.title', 'settings.appearance.hideButton.title',
     'settings.appearance.lrSwitch.title', 'settings.appearance.fingerModeButton.title', 'settings.appearance.nibModeToggler.title',
-    'settings.appearance.reduceMotion.title', 'settings.appearance.glass.title', 'settings.appearance.glassIntensity.title']),
-  ...entries(SettingsPage.Appearance, ['settings.appearance.toolbar.desktop'], 0, 'desktopToolbar'),
-  ...entries(SettingsPage.Appearance, ['settings.appearance.exitButton.title'], 0, 'desktopExit'),
-  ...entries(SettingsPage.Appearance, ['settings.appearance.transparentAnnotate.title']),
-  ...entries(SettingsPage.Presentation, ['settings.presentation.bottomPanel.title', 'settings.presentation.bottomPage.title',
-    'settings.presentation.sidePanel.title', 'settings.presentation.sidePage.title', 'settings.presentation.wpsSupport.title',
+    'settings.appearance.reduceMotion.title']),
+  ...group(SettingsPage.Appearance, 'settings.appearance.section.material',
+    ['settings.appearance.glass.title', 'settings.appearance.glassIntensity.title']),
+  ...entries(SettingsPage.Appearance, ['settings.appearance.toolbar.desktop'], 0, 'desktopToolbar', 'settings.appearance.section.theme'),
+  ...entries(SettingsPage.Appearance, ['settings.appearance.exitButton.title'], 0, 'desktopExit', 'settings.appearance.section.theme'),
+  ...group(SettingsPage.Appearance, 'settings.appearance.section.annotation', ['settings.appearance.transparentAnnotate.title']),
+  ...group(SettingsPage.Presentation, 'settings.presentation.section.navigation', [
+    'settings.presentation.bottomPanel.title', 'settings.presentation.bottomPage.title',
+    'settings.presentation.sidePanel.title', 'settings.presentation.sidePage.title']),
+  ...group(SettingsPage.Presentation, 'settings.presentation.section.presentation', ['settings.presentation.wpsSupport.title',
     'settings.presentation.fingerSlideNav.title', 'settings.presentation.saveInk.title',
     'settings.presentation.noClearOnSelect.title', 'settings.presentation.showInkOnSelect.title']),
-  ...entries(SettingsPage.Lottery, ['settings.lottery.drawCount.title', 'settings.lottery.noRepeat.title',
-    'settings.lottery.openPanel.title']),
-  ...entries(SettingsPage.Backup, ['settings.archive.clearSaveInk.title', 'settings.archive.shotDateFolders.title',
-    'settings.archive.shotSaveInk.title', 'settings.archive.minStrokes.title', 'settings.archive.autoDelete.title',
-    'settings.archive.retentionDays.title']),
-  ...entries(SettingsPage.Storage, ['settings.storage.library.title', 'settings.storage.backup.save.title',
-    'settings.storage.backup.restore.title']),
-  ...entries(SettingsPage.About, ['settings.about.marketUpdate.title', 'settings.about.viewChanges.title',
-    'settings.about.log.title', 'settings.about.guide.shortcuts.title']),
+  ...group(SettingsPage.Lottery, 'settings.lottery.section.sampling', ['settings.lottery.drawCount.title', 'settings.lottery.noRepeat.title']),
+  ...group(SettingsPage.Lottery, 'settings.lottery.section.roster', ['settings.lottery.openPanel.title']),
+  ...group(SettingsPage.Backup, 'settings.archive.section.inkScreenshots', ['settings.archive.clearSaveInk.title',
+    'settings.archive.shotDateFolders.title', 'settings.archive.shotSaveInk.title', 'settings.archive.minStrokes.title']),
+  ...group(SettingsPage.Backup, 'settings.archive.section.retention', ['settings.archive.autoDelete.title', 'settings.archive.retentionDays.title']),
+  ...group(SettingsPage.Storage, 'settings.storage.section.application', ['settings.storage.library.title']),
+  ...group(SettingsPage.Storage, 'settings.storage.section.backup', ['settings.storage.backup.save.title', 'settings.storage.backup.restore.title']),
+  ...group(SettingsPage.About, 'settings.about.section.version', ['settings.about.marketUpdate.title', 'settings.about.viewChanges.title']),
+  ...group(SettingsPage.About, 'settings.about.section.diagnosticsHelp', ['settings.about.log.title', 'settings.about.guide.shortcuts.title']),
   ...mobileShortcutItems
 ];
 

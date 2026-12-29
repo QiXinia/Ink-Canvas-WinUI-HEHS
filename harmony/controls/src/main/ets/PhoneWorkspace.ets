@@ -149,7 +149,7 @@ export struct PhoneWorkspace {
       if (key === 'more') out.push(new PhoneTool(key, t('board.toolbar.more'), WindowsGlyph.More));
       if (key === 'paperScan') out.push(this.unavailableTools.includes('visualizer') ?
         new PhoneTool('paperScan', t('app.scan.title'), WindowsGlyph.Document) :
-        new PhoneTool('visualizer', t('modules.other.visualizer.module.name'), WindowsGlyph.Camera));
+        new PhoneTool('visualizer', t('modules.other.visualizer.module.name'), WindowsGlyph.Video));
       if (key === 'search') out.push(new PhoneTool(key, t('modules.pdf.sidebar.tabSearch'), WindowsGlyph.Search));
       if (key === 'mouse') out.push(new PhoneTool(key, t('modules.infinite.command.pan'), WindowsGlyph.Hand));
       if (key === 'reading') out.push(this.readingItem());
@@ -200,7 +200,7 @@ export struct PhoneWorkspace {
         new PhoneTool('saveUink', t('app.menu.saveUink'), WindowsGlyph.SaveStrokes),
         new PhoneTool('insertImage', t('board.more.insertImage'), WindowsGlyph.InsertMedia),
         new PhoneTool('insertPdf', t('board.file.insertPdf'), WindowsGlyph.Pdf),
-        new PhoneTool('insertVideo', t('board.file.insertVideo'), WindowsGlyph.Video)
+        new PhoneTool('insertVideo', t('board.file.insertVideo'), WindowsGlyph.Play)
       ];
     }
     if (this.sheet === 'eraser') {
@@ -228,7 +228,7 @@ export struct PhoneWorkspace {
       return pages;
     }
     const tools: PhoneTool[] = [];
-    tools.push(new PhoneTool('watchCloudPresentation', t('app.presentation.cloudWatch'), WindowsGlyph.Video));
+    tools.push(new PhoneTool('watchCloudPresentation', t('app.presentation.cloudWatch'), WindowsGlyph.PlayCircle));
     tools.push(new PhoneTool('publishCloudScreen', t('app.presentation.cloudPublish'), WindowsGlyph.Share));
     const shown = this.layout().compact ? this.primary().map((item: PhoneTool): string => item.id) :
       ['pen', 'highlighter', 'shapes', 'undo', 'redo', 'select', 'mouse'];
@@ -294,7 +294,7 @@ export struct PhoneWorkspace {
         tools.push(new PhoneTool('boardFormula', t('board.aiCard.latexLabel'), 0));
         tools.push(new PhoneTool('insertImage', t('board.more.insertImage'), WindowsGlyph.InsertMedia));
         tools.push(new PhoneTool('insertPdf', t('board.file.insertPdf'), WindowsGlyph.Pdf));
-        tools.push(new PhoneTool('insertVideo', t('board.file.insertVideo'), WindowsGlyph.Video));
+        tools.push(new PhoneTool('insertVideo', t('board.file.insertVideo'), WindowsGlyph.Play));
         tools.push(new PhoneTool('files', t('board.more.file'), WindowsGlyph.OpenStrokes));
         tools.push(new PhoneTool('layers', t('app.module.inkLayers'), WindowsGlyph.MapLayers));
         tools.push(new PhoneTool('pages', t('board.more.pageManagement'), WindowsGlyph.SlideList));
@@ -713,12 +713,13 @@ export struct PhoneWorkspace {
             } else {
               this.Glyph(item.glyph, item.text)
             }
-            Text(item.text).fontSize(13).minFontSize(11).maxFontSize(13).maxLines(2)
+            Text(item.text).fontSize(13).minFontSize(this.widthVp <= 360 ? 10 : 13).maxFontSize(13).maxLines(2)
               .heightAdaptivePolicy(TextHeightAdaptivePolicy.MIN_FONT_SIZE_FIRST).textAlign(TextAlign.Center).width('100%')
               .fontColor(themeTokens(this.dark).textPrimary).textOverflow({ overflow: TextOverflow.Ellipsis })
           }.width('100%').justifyContent(FlexAlign.Center)
         }.width(this.priorityWidth()).constraintSize({ minHeight: 58 })
-          .padding({ left: 3, right: 3, top: 4, bottom: 4 }).borderRadius(8)
+          .padding({ left: this.widthVp <= 360 ? 4 : 9, right: this.widthVp <= 360 ? 4 : 9, top: 4, bottom: 4 })
+          .borderRadius(8)
           .backgroundColor(Color.Transparent).accessibilityText(item.text).bindTips(item.text)
           .enabled(this.commandEnabled(item.id, item.enabled)).hoverEffect(HoverEffect.Highlight)
           .onClick(() => this.onCommand(item.id))

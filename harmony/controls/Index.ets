@@ -96,7 +96,8 @@ export { BoardCloudPanel } from './src/main/ets/BoardCloudPanel';
 export { PdfSearchBar } from './src/main/ets/PdfSearchBar';
 export { PdfOrganizerPanel } from './src/main/ets/PdfOrganizerPanel';
 export { SettingsNavigation, SettingsSearchResults, settingsPageTitle } from './src/main/ets/SettingsNavigation';
-export { SettingsPage, findSettingsItems, mobileShortcutItems, settingItemId, settingControlId } from './src/main/ets/SettingsSearch';
+export { SettingsPage, findSettingsItems, mobileShortcutItems, settingItemId, settingControlId, settingsPrerequisite,
+  settingsPrerequisiteKey, settingsRevealOffset } from './src/main/ets/SettingsSearch';
 export type { SettingsSearchItem } from './src/main/ets/SettingsSearch';
 export { SettingsChoice, SettingsSwitch } from './src/main/ets/SettingsRows';
 export { AssistantLibraryPanel } from './src/main/ets/AssistantLibraryPanel';

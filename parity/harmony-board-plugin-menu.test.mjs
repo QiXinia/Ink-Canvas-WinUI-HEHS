@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { mobileBoardLaunchers, mobileLayout, mobileMoreColumns, mobileMorePriority, mobileMoreRows }
   from '../harmony/controls/src/main/ets/MobileLayout.ts';
@@ -10,6 +11,16 @@ test('Harmony exposes geometry and physics directly in board More when their plu
   assert.deepEqual(mobileBoardLaunchers('board', ['geometryConstruction'], false), []);
   assert.deepEqual(mobileBoardLaunchers('courseware', [], true), []);
   assert.deepEqual(mobileBoardLaunchers('annotate', [], true), []);
+});
+
+test('capture, document camera, video insertion and cloud viewing have distinct glyphs across menus', () => {
+  const menu = readFileSync(new URL('../harmony/controls/src/main/ets/PhoneWorkspace.ets', import.meta.url), 'utf8');
+  for (const [id, glyph] of [['paperScan', 'Camera'], ['visualizer', 'Video'], ['insertVideo', 'Play'],
+    ['watchCloudPresentation', 'PlayCircle']]) {
+    assert.match(menu, new RegExp(`new PhoneTool\\('${id}', t\\('[^']+'\\), WindowsGlyph\\.${glyph}\\)`));
+  }
+  const dock = readFileSync(new URL('../harmony/controls/src/main/ets/BoardDock.ets', import.meta.url), 'utf8');
+  assert.match(dock, /Command\('insertVideo', t\('board.file.insertVideo'\), WindowsGlyph.Play/);
 });
 
 test('Harmony board More keeps lesson inputs and enabled presentation controls reachable on the first screen', () => {

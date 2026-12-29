@@ -2,7 +2,7 @@ import { t } from '@inkcanvas/core';
 import { IconGlyph } from './IconGlyph';
 import { themeTokens } from './ThemeTokens';
 import { WindowsGlyph } from './WindowsGlyphs';
-import { SettingsPage, settingsResultScope } from './SettingsSearch';
+import { SettingsPage, settingsPrerequisiteKey, settingsResultScope } from './SettingsSearch';
 import type { SettingsSearchItem } from './SettingsSearch';
 
 interface SettingsCategory {
@@ -126,6 +126,11 @@ export struct SettingsSearchResults {
     return item.chord === undefined ? scope : scope + ' · ' + item.chord;
   }
 
+  private requirement(item: SettingsSearchItem): string {
+    const prerequisite = item.prerequisite;
+    return prerequisite === undefined ? '' : t(settingsPrerequisiteKey(prerequisite.enable), this.label(prerequisite.titleKey));
+  }
+
   build() {
     Scroll() {
       Column({ space: 4 }) {
@@ -136,11 +141,15 @@ export struct SettingsSearchResults {
                 .maxLines(3).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
               Text(this.context(item)).fontSize(12).fontColor(themeTokens(this.dark).textSecondary).width('100%')
                 .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
+              if (item.prerequisite !== undefined) {
+                Text(this.requirement(item)).fontSize(12).fontColor(themeTokens(this.dark).textSecondary).width('100%')
+              }
             }.width('100%').alignItems(HorizontalAlign.Start)
           }.width('100%').constraintSize({ minHeight: 52 }).padding({ left: 12, right: 10, top: 5, bottom: 5 })
             .borderRadius(8).backgroundColor(themeTokens(this.dark).surfaceAlt)
             .id('settings-result-' + item.id)
-            .accessibilityText(this.label(item.titleKey) + ' · ' + this.context(item))
+            .accessibilityText(this.label(item.titleKey) + ' · ' + this.context(item) +
+              (item.prerequisite === undefined ? '' : ' · ' + this.requirement(item)))
             .onClick(() => this.onSelect(item))
         }, (item: SettingsSearchItem) => item.page + ':' + item.section + ':' + item.id)
       }.width('100%')
