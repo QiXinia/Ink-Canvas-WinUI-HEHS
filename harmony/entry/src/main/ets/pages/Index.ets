@@ -214,7 +214,7 @@ import { CoursewareRecovery } from '@inkcanvas/features';
 import { planBoardPaint } from '@inkcanvas/features';
 import type { BoardAsset, BoardPage, BoardPageInput, BoardPaintOrder, ElementGeometry } from '@inkcanvas/features';
 import { ReplayClock } from '@inkcanvas/core';
-import { BoardArchive, VerifiedBoardPdf, MAX_BOARD_PDF_BYTES, identityMatrix, matrixFromArray, Matrix3x2,
+import { BoardArchive, VerifiedBoardPdf, MAX_BOARD_PDF_BYTES, identityMatrix, matrixFromArray, Matrix3x2, Rect,
   multiplyMatrix, invertMatrix, createRotationMatrix, createScaleMatrix } from '@inkcanvas/core';
 import type { BoardPdfVerifier } from '@inkcanvas/core';
 import { backgroundName, boardPaper, createDefaultPlotDefinition, plotInk, PLOT_WIDTH, PLOT_HEIGHT } from '@inkcanvas/features';
@@ -943,6 +943,7 @@ struct Index {
   private dragStartX: number = 0;
   private dragStartY: number = 0;
   private dragPointerId: number = -1;
+  private boardImageTouch: PointerSample | null = null;
   // 画笔光标（isShowCursor）：跟随指针的指示环。
   @State cursorX: number = 0;
   @State cursorY: number = 0;
@@ -4676,6 +4677,8 @@ struct Index {
   onPageHide(): void {
     this.stopBoardShapeHold();
     this.controller.CancelHeldRecognition();
+    this.pdfPanPoints.clear();
+    this.controller.ResetBoardViewportPinch();
     if (this.visualizerDownloading) this.cancelVisualizerInstall();
     if (this.boardFileBusy && this.openingDocumentName) this.openingDocumentCancelled = true;
     this.controller.CancelSmartScriptWork();
@@ -5680,6 +5683,7 @@ struct Index {
       () => this.settings.gesture.matrixTransformCenterPoint, (i: number) => {
         this.settings.gesture.matrixTransformCenterPoint = i;
         this.controller.TransformCenterOption = i;
+        this.controller.ResetBoardViewportPinch();
         this.touchSettings();
       })
     this.SettingToggle('board.more.oneFingerPan', () => this.settings.gesture.singleFingerPan === true,
@@ -7512,8 +7516,8 @@ struct Index {
     const useBoardGestures = this.boardOpen && this.settings.gesture.AutoSwitchTwoFingerGesture;
     this.controller.MultiTouchEnabled = this.mode !== 'courseware' && !useBoardGestures && this.settings.gesture.isEnableMultiTouchMode;
     this.controller.ConfigureGestures(
-      this.mode !== 'courseware' && (useBoardGestures || this.settings.gesture.isEnableTwoFingerZoom),
-      this.mode !== 'courseware' && (useBoardGestures || this.settings.gesture.isEnableTwoFingerTranslate),
+      this.mode !== 'courseware' && this.settings.gesture.isEnableTwoFingerZoom,
+      this.mode !== 'courseware' && this.settings.gesture.isEnableTwoFingerTranslate,
       this.mode !== 'courseware' && this.settings.gesture.isEnableTwoFingerRotation
     );
     // 缩放阻尼：吸收 88% 的对数缩放增量，死区 2 vp。
@@ -7782,6 +7786,7 @@ struct Index {
     this.annotateDocument = this.controller.Document;
     this.boardOpen = true;
     this.mode = 'board';
+    this.controller.GetBoardViewportBounds = (): Rect => this.boardViewportBounds();
     this.controller.BoardHoldRecognition = true;
     switch (this.controller.Tool) {
       case InkTool.Pen: this.selectedId = 'pen'; break;
@@ -7813,6 +7818,8 @@ struct Index {
     this.boardOpen = false;
     this.mode = 'annotate';
     this.controller.BoardHoldRecognition = false;
+    this.controller.GetBoardViewportBounds = null;
+    this.controller.ResetBoardViewportPinch();
     if (this.controller.Tool === InkTool.Eraser) this.applyEraserType(true);
     this.applyInkColor();
     this.controller.BindDocument(this.annotateDocument);
@@ -9034,6 +9041,26 @@ struct Index {
     return fitBoardViewport(bounds, this.boardArea());
   }
 
+  private boardViewportBounds(): Rect {
+    const page = this.board.Current;
+    const bounds = [Infinity, Infinity, -Infinity, -Infinity];
+    for (const stroke of page.Document.Strokes) {
+      if (stroke.Attributes.effectiveColor().A === 0) continue;
+      const box = stroke.bounds();
+      if (!box.isEmpty()) this.expandNavigatorBounds(bounds, [box.Left, box.Top, box.Right, box.Bottom]);
+    }
+    for (const asset of page.Images.concat(page.Media)) {
+      if ((asset.Opacity ?? 1) > 0) this.expandNavigatorBounds(bounds,
+        transformedBounds(asset.Left, asset.Top, asset.Width, asset.Height, asset.Transform));
+    }
+    for (const object of this.boardNativeObjects) {
+      this.expandNavigatorBounds(bounds,
+        transformedBounds(object.Left, object.Top, object.Width, object.Height, object.Transform));
+    }
+    return bounds.every((value: number): boolean => Number.isFinite(value))
+      ? new Rect(bounds[0], bounds[1], bounds[2], bounds[3]) : Rect.empty();
+  }
+
   // 原子清空当前画板页，单次撤销恢复墨迹、媒体、文本和公式。
   private clearBoardPage(): void {
     this.controller.FlushTouchLift();
@@ -10016,7 +10043,10 @@ struct Index {
       }
       if ((this.lassoArmed || this.ctrlHeld) && !this.assistantOpen &&
         this.handleLassoTouch(event.type, touch.id, px, py)) continue;
-      if (this.routeFormulaDrag(event.type, touch.id, px, py) || this.routeBoardImageDrag(event.type, touch.id, px, py)) {
+      if (this.routeBoardHandTouch(event.type, sample)) continue;
+      if (this.routeFormulaDrag(event.type, touch.id, px, py)) continue;
+      if (this.routeBoardImageDrag(event.type, touch.id, px, py)) {
+        if (sample.Kind === PointerKind.Touch && this.dragPointerId === sample.Id) this.boardImageTouch = sample;
         continue;
       }
       if (this.assistantOpen && this.pointInAssistantCard(touch.x, touch.y)) {
@@ -10144,6 +10174,22 @@ struct Index {
     return false;
   }
 
+  private routeBoardHandTouch(type: TouchType, sample: PointerSample): boolean {
+    if (!this.boardOpen || this.controller.Tool !== InkTool.Pan || sample.Kind !== PointerKind.Touch) return false;
+    if (type === TouchType.Down && this.boardImageTouch !== null && this.dragPointerId !== sample.Id) {
+      const first = this.boardImageTouch;
+      this.finishImageDrag(false);
+      this.routeDocumentTouch(TouchType.Down, first);
+      this.routeDocumentTouch(type, sample);
+      this.refreshScene();
+      return true;
+    }
+    if (this.pdfPanPoints.has(sample.Id) || type === TouchType.Down && this.pdfPanPoints.size > 0) {
+      return this.routeDocumentTouch(type, sample);
+    }
+    return false;
+  }
+
   private handleBoardChartTap(chart: BoardAsset | null): void {
     if (chart === null || !isLabChartMetadata(chart.Metadata ?? '')) {
       this.physicsLastTap = null;
@@ -10169,6 +10215,7 @@ struct Index {
     this.dragAsset = null;
     this.dragBefore = null;
     this.dragPointerId = -1;
+    this.boardImageTouch = null;
   }
 
   private hitBoardImage(x: number, y: number): BoardAsset | null {
@@ -11897,7 +11944,7 @@ struct Index {
   private routeDocumentTouch(type: TouchType, sample: PointerSample): boolean {
     const touchPan = this.settings.gesture.singleFingerPan === true && sample.Kind === PointerKind.Touch &&
       this.controller.Tool !== InkTool.Select && this.controller.Tool !== InkTool.Shape && this.controller.Tool !== InkTool.Pan;
-    const boardPan = this.boardOpen && touchPan;
+    const boardPan = this.boardOpen && sample.Kind === PointerKind.Touch && (touchPan || this.controller.Tool === InkTool.Pan);
     if (this.mode !== 'courseware' && !boardPan) return false;
     const layout = this.pdfReading;
     if (type === TouchType.Down && sample.Kind === PointerKind.Pen) {
@@ -11909,6 +11956,7 @@ struct Index {
       if (touchPan && (this.controller.ActiveStroke !== null || this.controller.IsLassoErasing ||
         this.controller.PreviewStrokes !== null)) {
         points.clear();
+        if (boardPan) this.controller.ResetBoardViewportPinch();
         this.stopDocumentScroll();
         return true;
       }
@@ -11916,12 +11964,19 @@ struct Index {
         this.stopDocumentScroll();
         if (layout !== null && points.size === 0) this.scrollMotion.begin(sample.TimeMs);
         points.set(sample.Id, sample);
+        if (boardPan && points.size === 2) {
+          const pair = Array.from(points.values());
+          this.controller.ApplyBoardViewportPinch(pair[0], pair[1]);
+        }
       } else if (type === TouchType.Move) {
         const previous = points.get(sample.Id);
         if (previous === undefined) return true;
         const second = Array.from(points.values()).find(pointer => pointer.Id !== sample.Id);
         points.set(sample.Id, sample);
-        if (second !== undefined) {
+        if (boardPan && second !== undefined) {
+          const pair = Array.from(points.values());
+          this.controller.ApplyBoardViewportPinch(pair[0], pair[1]);
+        } else if (second !== undefined) {
           const distance = Math.hypot(previous.X - second.X, previous.Y - second.Y);
           const next = Math.hypot(sample.X - second.X, sample.Y - second.Y);
           const x = (previous.X + second.X) / 2;
@@ -11929,11 +11984,8 @@ struct Index {
           const dx = (sample.X - previous.X) / 2;
           const dy = (sample.Y - previous.Y) / 2;
           const zoom = distance > 6 && (!touchPan || this.settings.gesture.isEnableTwoFingerZoom) ? next / distance : 1;
-          if (boardPan) this.controller.adjustViewport(x, y, dx, dy, zoom);
-          else {
-            if (zoom !== 1) this.zoomCourseware(zoom, x, y);
-            this.moveDocument(dx, dy);
-          }
+          if (zoom !== 1) this.zoomCourseware(zoom, x, y);
+          this.moveDocument(dx, dy);
         } else if (boardPan) {
           this.controller.adjustViewport(previous.X, previous.Y, sample.X - previous.X, sample.Y - previous.Y, 1);
         } else {
@@ -11941,8 +11993,17 @@ struct Index {
           this.moveDocument(sample.X - previous.X, sample.Y - previous.Y);
         }
       } else {
+        if (boardPan && type === TouchType.Up && points.size === 2 && points.has(sample.Id)) {
+          points.set(sample.Id, sample);
+          const pair = Array.from(points.values());
+          this.controller.ApplyBoardViewportPinch(pair[0], pair[1]);
+        }
         const tracked = points.delete(sample.Id);
-        if (boardPan && tracked && !points.size) this.rememberBoardPage();
+        if (boardPan && tracked) {
+          this.controller.ResetBoardViewportPinch();
+          if (!points.size) this.rememberBoardPage();
+          else if (type === TouchType.Cancel) this.rememberBoardPage();
+        }
         if (type === TouchType.Cancel) {
           points.clear();
           this.stopDocumentScroll();

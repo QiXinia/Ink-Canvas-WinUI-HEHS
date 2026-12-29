@@ -38,6 +38,52 @@ export interface TwoFingerSimResult {
   final: number[];
 }
 
+/** Mobile canvas gesture with one original screen-space pivot and optional additive panning. */
+export class BoardViewportPinch {
+  private readonly originX: number;
+  private readonly originY: number;
+  private readonly spanX: number;
+  private readonly spanY: number;
+  private readonly initialLength: number;
+  private readonly initialScale: number;
+  private ratio: number = 1;
+  private angle: number = 0;
+
+  constructor(private readonly view: Matrix3x2, private readonly pivotX: number, private readonly pivotY: number,
+    ax: number, ay: number, bx: number, by: number, private readonly options: TwoFingerOptionsInput) {
+    this.originX = (ax + bx) * 0.5;
+    this.originY = (ay + by) * 0.5;
+    this.spanX = bx - ax;
+    this.spanY = by - ay;
+    this.initialLength = Math.hypot(this.spanX, this.spanY);
+    this.initialScale = Math.max(0.001, Math.sqrt(Math.abs(view.M11 * view.M22 - view.M12 * view.M21)));
+  }
+
+  transform(ax: number, ay: number, bx: number, by: number): Matrix3x2 {
+    if (!Number.isFinite(ax) || !Number.isFinite(ay) || !Number.isFinite(bx) || !Number.isFinite(by)) return this.view;
+    const spanX = bx - ax, spanY = by - ay;
+    const currentLength = Math.hypot(spanX, spanY);
+    const deadZone = this.options.zoomDeadZone ?? 1;
+    if (this.initialLength >= deadZone && currentLength >= deadZone) {
+      if (this.options.allowZoom) {
+        const damping = Math.max(0.05, Math.min(1, this.options.zoomDamping ?? 1));
+        const scale = Math.pow(currentLength / this.initialLength, damping) * this.initialScale;
+        this.ratio = Math.max(this.options.minScale, Math.min(this.options.maxScale, scale)) / this.initialScale;
+      }
+      if (this.options.allowRotation) {
+        this.angle = Math.atan2(this.spanX * spanY - this.spanY * spanX, this.spanX * spanX + this.spanY * spanY);
+      }
+    }
+    const dx = this.options.allowTranslate ? (ax + bx) * 0.5 - this.originX : 0;
+    const dy = this.options.allowTranslate ? (ay + by) * 0.5 - this.originY : 0;
+    const cos = Math.cos(this.angle) * this.ratio;
+    const sin = Math.sin(this.angle) * this.ratio;
+    const x = this.pivotX, y = this.pivotY;
+    return multiplyMatrix(this.view, new Matrix3x2(cos, sin, -sin, cos,
+      x + dx - x * cos + y * sin, y + dy - x * sin - y * cos));
+  }
+}
+
 export class TwoFingerManipulator {
   AllowZoom: boolean = true;
   AllowTranslate: boolean = true;

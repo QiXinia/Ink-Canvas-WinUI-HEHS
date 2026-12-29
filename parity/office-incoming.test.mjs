@@ -163,7 +163,7 @@ const handlers = ['canReceiveDocument', 'workspaceHasContent', 'writingInProgres
   'chooseShape', 'chooseBoardColor', 'toolOptions', 'tapSelectionTool', 'activeEraserDiameter', 'changeEraserDiameter',
   'boardEraserContext', 'eraserSetting', 'storeEraserSetting', 'applyEraserType', 'activateEraser', 'rotateToolByStylusGesture',
   'savedPenBrush', 'currentInkBrush', 'darkShapePaper', 'changeBrushColor', 'changeRegularInkStyle', 'activateInkBrush',
-  'changeFingerPan',
+  'changeFingerPan', 'applyGestures',
   'handleKey', 'openBoard', 'exitBoard', 'syncBoard', 'applyInkColor', 'toggleSideBoard', 'rememberBoardPage', 'canReplaceCourseware',
   'startCourseware', 'exitCourseware', 'openPdfCourseware', 'loadPdfCourseware', 'openCourseware', 'cancelCoursewarePassword',
   'deleteImportedPdf', 'prepareBoardInsertion', 'documentViewport', 'updateCoursewareTransform', 'unlockCoursewarePdf',
@@ -225,7 +225,7 @@ function page(kit = {}) {
     selectedShape: -1, taperIndex: 0, paletteBrush: InkBrush.Pen,
     touchSettings: noop, applyPenWidths: noop,
     closeFormulaEditor: noop, finishFormulaDrag: noop, finishImageDrag: noop, releaseBoardPixelMaps: noop,
-    applyGestures: noop, refreshScene: noop, refreshNativeBoardObjects: noop, resetOfficePage: noop,
+    refreshScene: noop, refreshNativeBoardObjects: noop, resetOfficePage: noop,
     closePdfSearch: noop, clearPdfReading: noop, detachCoursewareRecovery: noop, closeAssistant: noop,
     pdfSource: { close: noop }, replaceCoursewareBitmap: noop, coursewareSourcePath: '', pdfImportProgress: '',
     restoreCoursewareBundle: async () => archive(), loadEditablePdfInk: async path => path,
@@ -1021,6 +1021,35 @@ test('single finger navigation leaves the pen active and synchronizes the board 
     assert.equal(p.controller.Document.Count, 0);
     p.handleMobileCommand('fingerPan');
     assert.equal(point(1, 1, 502), false);
+  }
+});
+
+test('whiteboard finger navigation and the hand tool honor independent pinch settings', () => {
+  for (const tool of [InkTool.Pen, InkTool.Pan]) {
+    const p = page();
+    p.openBoard();
+    p.controller.Tool = tool;
+    p.settings.gesture.singleFingerPan = tool === InkTool.Pen;
+    p.settings.gesture.isEnableTwoFingerZoom = true;
+    p.settings.gesture.isEnableTwoFingerTranslate = false;
+    p.settings.gesture.isEnableTwoFingerRotation = true;
+    p.applyGestures();
+    p.controller.TransformCenterOption = 2;
+    const touch = (type, Id, X, Y) => assert.equal(p.routeDocumentTouch(type, { Id, X, Y, Kind: PointerKind.Touch }), true);
+    touch(1, 1, 50, 150);
+    touch(1, 2, 150, 150);
+    touch(2, 1, 110, 42);
+    touch(2, 2, 110, 242);
+    const view = p.controller.ViewTransform;
+    assert.ok(Math.abs(view.M11) < 1e-8 && view.M12 > 1.8);
+    assert.ok(Math.abs(100 * view.M11 + 150 * view.M21 + view.M31 - 100) < 1e-8);
+    assert.ok(Math.abs(100 * view.M12 + 150 * view.M22 + view.M32 - 150) < 1e-8);
+    touch(4, 2, 870, 570);
+    assert.equal(p.controller.ViewTransform, view);
+    assert.equal(p.pdfPanPoints.size, 0);
+    assert.equal(p.controller.IsViewManipulating, false);
+    assert.equal(p.controller.Document.Count, 0);
+    assert.equal(p.controller.Tool, tool);
   }
 });
 

@@ -78,6 +78,7 @@ import {
   refineReaderPen,
   UndoStack,
   PalmRejector,
+  BoardViewportPinch,
   TwoFingerManipulator,
   eraseDisc,
   isUnconfirmedLiftHook,
@@ -769,6 +770,7 @@ export class InkController {
     return true;
   }
   ViewCenter: Point2 = new Point2(960, 540);
+  GetBoardViewportBounds: (() => Rect) | null = null;
   TransformCenterOption: number = TransformCenterOption.CanvasCenterPoint;
   Selection: InkStroke[] = [];
   // G2 元素选区桥：宿主注入可选元素（图片/视频），与墨迹共同参与选区语义。
@@ -800,6 +802,10 @@ export class InkController {
   private _touchOrder: number[] = [];
   private _manipulator: TwoFingerManipulator = new TwoFingerManipulator();
   private _selectionManipulator: TwoFingerManipulator = new TwoFingerManipulator();
+  private boardPinch: BoardViewportPinch | null = null;
+  private boardPinchA: number = -1;
+  private boardPinchB: number = -1;
+  private boardPinchView: Matrix3x2 | null = null;
   private _recentForRecognition: InkStroke[] = [];
   // 基线演进：直线识别端点按住门控（450ms / 3px）+ 模拟压感笔锋相对时间起点。
   private _lineEndpoints: Map<number, LineEndpoint> = new Map<number, LineEndpoint>();
@@ -906,6 +912,7 @@ export class InkController {
       return;
     }
     this.CancelHeldRecognition(false);
+    this.ResetBoardViewportPinch();
     this.FlushTouchLift();
     const previous = this._tool;
     this._tool = value;
@@ -1065,6 +1072,7 @@ export class InkController {
   /** 切换目标文档（画板页/课件页/批注）：清空历史与活动状态，避免跨文档撤销污染。 */
   BindDocument(doc: InkDocument, sharedHistory: UndoStack | null = null): void {
     this.ClearLaser();
+    this.ResetBoardViewportPinch();
     this.FlushTouchLift();
     if (this._erasing) this.endErase();
     this.EndPlayback();
@@ -1208,11 +1216,46 @@ export class InkController {
   }
 
   ConfigureGestures(zoom: boolean, translate: boolean, rotate: boolean): void {
+    this.ResetBoardViewportPinch();
     this._manipulator.AllowZoom = zoom;
     this._manipulator.AllowTranslate = translate;
     this._manipulator.AllowRotation = rotate;
     this._selectionManipulator.AllowZoom = zoom;
     this._selectionManipulator.AllowTranslate = translate;
+  }
+
+  ResetBoardViewportPinch(): void {
+    this.boardPinch = null;
+    this.boardPinchView = null;
+  }
+
+  ApplyBoardViewportPinch(a: PointerSample, b: PointerSample): void {
+    if (!Number.isFinite(a.X) || !Number.isFinite(a.Y) || !Number.isFinite(b.X) || !Number.isFinite(b.Y) ||
+      this.GetBoardViewportBounds === null || this.ActiveStroke !== null || this._erasing || this._lassoErasing ||
+      this.Playback !== null) return;
+    const current = this.ViewTransform;
+    if (this.boardPinch === null || a.Id !== this.boardPinchA || b.Id !== this.boardPinchB ||
+      this.boardPinchView !== current) {
+      const option = this.TransformCenterOption;
+      const bounds = option === TransformCenterOption.SelectedElementsCenterPoint ? this.GetBoardViewportBounds() : Rect.empty();
+      const content = bounds.isEmpty() ? this.ViewCenter : transformPointByMatrix(current, bounds.centerX(), bounds.centerY());
+      const resolved = resolvePivot(option, this.ViewCenter.X, this.ViewCenter.Y, (a.X + b.X) / 2, (a.Y + b.Y) / 2,
+        content.X, content.Y, true);
+      const center = Number.isFinite(resolved.X) && Number.isFinite(resolved.Y) ? resolved : this.ViewCenter;
+      this.boardPinch = new BoardViewportPinch(current, center.X, center.Y, a.X, a.Y, b.X, b.Y,
+        { allowZoom: this._manipulator.AllowZoom, allowTranslate: this._manipulator.AllowTranslate,
+          allowRotation: this._manipulator.AllowRotation, minScale: this._manipulator.MinScale,
+          maxScale: this._manipulator.MaxScale, zoomDamping: this.ZoomDamping, zoomDeadZone: this.ZoomDeadZone });
+      this.boardPinchA = a.Id;
+      this.boardPinchB = b.Id;
+      this.boardPinchView = current;
+      return;
+    }
+    const next = this.boardPinch.transform(a.X, a.Y, b.X, b.Y);
+    if (matrixEquals(current, next)) return;
+    this.boardPinchView = next;
+    this.ViewTransform = next;
+    this.invalidate();
   }
 
   adjustViewport(x: number, y: number, dx: number, dy: number, requestedScale: number): void {
@@ -1346,12 +1389,14 @@ export class InkController {
         this.cancelTouchInk();
         const pair = this.tryGetTouchPair();
         if (pair !== null) {
+          if (this.GetBoardViewportBounds !== null) this.ApplyBoardViewportPinch(pair[0], pair[1]);
           // C# 视图手势以屏幕坐标 Begin/Update（screenSpace 右乘），不做 ToWorld。
           this._manipulator.begin(pair[0].X, pair[0].Y, pair[1].X, pair[1].Y);
         }
         this.invalidate();
         return;
       }
+      if (this.boardPinch !== null) return;
 
       if (palmMode === PalmTouchMode.ExclusiveErase && this.Palm.shouldErase(p.Id, p.Kind)) {
         this.beginErase(p.Id, world, true);
@@ -1453,7 +1498,8 @@ export class InkController {
       if (pair !== null) {
         const a = this.toWorld(pair[0].X, pair[0].Y);
         const b = this.toWorld(pair[1].X, pair[1].Y);
-        const pivot = this.resolvePivot((a.X + b.X) * 0.5, (a.Y + b.Y) * 0.5);
+        const x = (a.X + b.X) * 0.5, y = (a.Y + b.Y) * 0.5;
+        const pivot = this.GetBoardViewportBounds !== null ? new Point2(x, y) : this.resolvePivot(x, y);
         const result: TwoFingerUpdate = this._selectionManipulator.update(
           a.X, a.Y, b.X, b.Y, identityMatrix(), pivot.X, pivot.Y
         );
@@ -1488,6 +1534,10 @@ export class InkController {
             this.transformSelectionByGesture(result.transform);
             this.invalidate();
           }
+          return;
+        }
+        if (this.GetBoardViewportBounds !== null) {
+          this.ApplyBoardViewportPinch(pair[0], pair[1]);
           return;
         }
         // 视图手势：屏幕坐标 + screenSpace 右乘（transform * delta）；
@@ -1612,13 +1662,17 @@ export class InkController {
 
     // C#：视图手势结束的那次抬指先补一个最终 move 样本，再统一失效一次。
     const viewGestureEnded = this.IsViewManipulating;
-    if (viewGestureEnded) {
+    if (viewGestureEnded && (!canceled || this.GetBoardViewportBounds === null)) {
       this.onPointerMove(p);
     }
     this.Palm.onUp(p.Id);
     this.removeTouchId(p.Id);
     if (this._touches.size < 2) {
       this._manipulator.reset();
+      this.ResetBoardViewportPinch();
+    } else if (this.boardPinch !== null && (p.Id === this.boardPinchA || p.Id === this.boardPinchB)) {
+      const pair = this.tryGetTouchPair();
+      if (pair !== null) this.ApplyBoardViewportPinch(pair[0], pair[1]);
     }
     if (viewGestureEnded) {
       this.invalidate();
@@ -1812,8 +1866,8 @@ export class InkController {
     const start = this._strokeStartTimes.get(previous.Id);
     this.removeLive(previous.Id);
     this._live.set(p.Id, stroke);
-    this.armHeldInk(p.Id, stroke);
     this._liveIds.push(p.Id);
+    this.armHeldInk(p.Id, stroke);
     if (start !== undefined) this._strokeStartTimes.set(p.Id, start);
     this.touchDown(p);
     this.onPointerMove(p);
@@ -2051,7 +2105,7 @@ export class InkController {
 
   /** C# IsViewManipulating：平移中，或双指视图手势进行中（非选择/橡皮工具）。 */
   get IsViewManipulating(): boolean {
-    return this._panPointerId !== null ||
+    return this._panPointerId !== null || this.boardPinch !== null ||
       (!this._selectionGesture && !this.MultiTouchEnabled && this._touches.size >= 2 &&
         this._tool !== InkTool.Select && this._tool !== InkTool.Eraser);
   }
@@ -4359,6 +4413,7 @@ export class InkController {
 
   Dispose(): void {
     this.clearTouchLift();
+    this.ResetBoardViewportPinch();
     this.ClearLaser(false);
     this._panPointerId = null;
     this._live.clear();

@@ -77,7 +77,7 @@ export { placeToolbar, boardDockLayout } from './src/main/ets/selection/LayoutHe
 export type { BoardDockLayoutResult } from './src/main/ets/selection/LayoutHelpers';
 export { LassoGeometry, SelectionRegion } from './src/main/ets/selection/LassoGeometry';
 export type { LassoPoint } from './src/main/ets/selection/LassoGeometry';
-export { TwoFingerManipulator, simulateTwoFinger } from './src/main/ets/ink/TwoFingerManipulator';
+export { BoardViewportPinch, TwoFingerManipulator, simulateTwoFinger } from './src/main/ets/ink/TwoFingerManipulator';
 export type { TwoFingerOptionsInput, TwoFingerSample, TwoFingerUpdate, TwoFingerSimResult } from './src/main/ets/ink/TwoFingerManipulator';
 export { MatrixTransformCenterPointOptions, resolvePivot } from './src/main/ets/ink/MatrixTransformCenter';
 export { TouchIntent, TouchDecision, measureContactWidth, boundsWidth, classifyContact } from './src/main/ets/input/TouchContactClassifier';
