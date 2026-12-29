@@ -253,17 +253,18 @@ internal class BoardMenus(internal val host: MainActivity) {
             if (current == null) "Add" else "Edit") { edit(current) }, columns = 1)
     }
 
-    private fun InkSheet.widthControl(brush: Brush, preview: InkSamplePreview) {
-        val marker = brush.kind == InkTool.HIGHLIGHTER
-        val title = when (brush.kind) {
-            InkTool.HIGHLIGHTER -> "controls.boardPenPalette.highlighterWidth"
-            InkTool.INK_WASH -> "settings.writing.inkWashWidth.title"
-            else -> "controls.boardPenPalette.penWidth"
+    private fun InkSheet.widthControl(brush: Brush, preview: InkSamplePreview, target: WritingSetting? = null) {
+        val widthKey = when (brush.kind) {
+            InkTool.HIGHLIGHTER -> WritingSetting.MARKER_WIDTH
+            InkTool.INK_WASH -> WritingSetting.WASH_WIDTH
+            else -> WritingSetting.PEN_WIDTH
         }
-        val maximum = if (marker || brush.kind == InkTool.INK_WASH) 120 else 30
-        slider(tr(title), brush.width.roundToInt(), 1..maximum) {
-            brush.setWidth(it.toFloat())
-            brush.draw(preview)
+        val maximum = if (brush.kind == InkTool.HIGHLIGHTER || brush.kind == InkTool.INK_WASH) 120 else 30
+        setting(target?.key, widthKey.key) { label ->
+            slider(label, brush.width.roundToInt(), 1..maximum) {
+                brush.setWidth(it.toFloat())
+                brush.draw(preview)
+            }
         }
     }
 
@@ -301,7 +302,18 @@ internal class BoardMenus(internal val host: MainActivity) {
         configurePen(lastPen, back)
     }
 
-    private fun configurePen(kind: InkTool, back: (() -> Unit)?, pin: Boolean = false) {
+    internal fun openWritingSetting(target: WritingSetting, back: () -> Unit) {
+        when (target.editor) {
+            WritingEditor.PRESSURE -> pressureSettings(back, target)
+            WritingEditor.SCRIPT -> smartScript(target = target, back = back)
+            WritingEditor.PEN -> configurePen(InkTool.PEN, back, target = target)
+            WritingEditor.WASH -> configurePen(InkTool.INK_WASH, back, target = target)
+            WritingEditor.MARKER -> highlighterOptions(back, fromSettings = true, target = target)
+            WritingEditor.ERASER -> eraserOptions(back, target)
+        }
+    }
+
+    private fun configurePen(kind: InkTool, back: (() -> Unit)?, pin: Boolean = false, target: WritingSetting? = null) {
         if (back == null && board.tool != kind) tool(kind)
         val brush = Brush(kind)
         host.sheet(tr("controls.boardPenPalette.inkOptionsTitle")) {
@@ -309,10 +321,13 @@ internal class BoardMenus(internal val host: MainActivity) {
             if (back == null) allowPin(pin)
             val preview = brush.sample()
             val wide = host.layout.tablet && host.layout.width >= 760 || host.layout.side && host.layout.width >= 600
-            fun reopen() = configurePen(kind, back, pinned)
+            fun reopen() = configurePen(kind, back, pinned, target)
             fun InkSheet.colors() {
-                section(tr(if (kind == InkTool.INK_WASH) "settings.writing.inkWashColor.title" else "controls.colorPalette.penColors"))
-                colorOptions(palette, brush, if (back != null) ::reopen else null, ::reopen)
+                val colors = if (kind == InkTool.INK_WASH) WritingSetting.WASH_COLOR else WritingSetting.PEN_COLOR
+                setting(target?.key, colors.key) { label ->
+                    section(label)
+                    colorOptions(palette, brush, if (back != null) ::reopen else null, ::reopen)
+                }
             }
             fun InkSheet.nibs() {
                 nibStyles(ui, board.ellipticalNib) { slanted ->
@@ -332,7 +347,7 @@ internal class BoardMenus(internal val host: MainActivity) {
                     }
                 )
                 add(preview)
-                widthControl(brush, preview)
+                widthControl(brush, preview, target)
                 if (wide && kind != InkTool.INK_WASH) nibs()
                 if (!wide || kind != InkTool.PEN && kind != InkTool.INK_WASH) colors()
             }, {
@@ -347,12 +362,18 @@ internal class BoardMenus(internal val host: MainActivity) {
                     }
                 }
                 if (kind == InkTool.INK_WASH) {
-                    slider(tr("settings.writing.inkWashDryness.title"), (board.washDryness * 100).roundToInt(),
-                        0..100, suffix = "%") { board.washDryness = it / 100f; brush.draw(preview) }
-                    slider(tr("settings.writing.inkWashFlatness.title"), (board.washFlatness * 100).roundToInt(),
-                        0..90, suffix = "%") { board.washFlatness = it / 100f; brush.draw(preview) }
-                    slider(tr("settings.writing.inkWashAngle.title"), (board.washAngle.roundToInt() + 360) % 360,
-                        0..359, suffix = "°") { board.washAngle = it.toFloat(); brush.draw(preview) }
+                    setting(target?.key, WritingSetting.WASH_DRYNESS.key) { label ->
+                        slider(label, (board.washDryness * 100).roundToInt(),
+                            0..100, suffix = "%") { board.washDryness = it / 100f; brush.draw(preview) }
+                    }
+                    setting(target?.key, WritingSetting.WASH_FLATNESS.key) { label ->
+                        slider(label, (board.washFlatness * 100).roundToInt(),
+                            0..90, suffix = "%") { board.washFlatness = it / 100f; brush.draw(preview) }
+                    }
+                    setting(target?.key, WritingSetting.WASH_ANGLE.key) { label ->
+                        slider(label, (board.washAngle.roundToInt() + 360) % 360,
+                            0..359, suffix = "°") { board.washAngle = it.toFloat(); brush.draw(preview) }
+                    }
                 }
                 if (!wide && kind != InkTool.INK_WASH) nibs()
                 if (wide && (kind == InkTool.PEN || kind == InkTool.INK_WASH)) colors()
@@ -366,7 +387,8 @@ internal class BoardMenus(internal val host: MainActivity) {
 
     internal fun inkWashSettings(back: () -> Unit) = configurePen(InkTool.INK_WASH, back)
 
-    private fun highlighterOptions(back: (() -> Unit)?, fromSettings: Boolean = false, pin: Boolean = false) {
+    private fun highlighterOptions(back: (() -> Unit)?, fromSettings: Boolean = false, pin: Boolean = false,
+                                   target: WritingSetting? = null) {
         if (!fromSettings && board.tool != InkTool.HIGHLIGHTER) tool(InkTool.HIGHLIGHTER)
         host.sheet(tr("controls.boardPenPalette.highlighter")) {
             parent(back)
@@ -374,11 +396,12 @@ internal class BoardMenus(internal val host: MainActivity) {
             val brush = Brush(InkTool.HIGHLIGHTER)
             val preview = brush.sample()
             add(preview)
-            widthControl(brush, preview)
-            slider(tr("controls.boardPenPalette.highlighterOpacity"),
-                (board.highlighterAlpha / 2.55f).roundToInt(), 0..100, suffix = "%") {
-                board.highlighterAlpha = (it * 2.55f).roundToInt()
-                brush.draw(preview)
+            widthControl(brush, preview, target)
+            setting(target?.key, WritingSetting.MARKER_OPACITY.key) { label ->
+                slider(label, (board.highlighterAlpha / 2.55f).roundToInt(), 0..100, suffix = "%") {
+                    board.highlighterAlpha = (it * 2.55f).roundToInt()
+                    brush.draw(preview)
+                }
             }
             colorOptions(highlighters, brush, back.takeIf { fromSettings }) {
                 highlighterOptions(back, fromSettings, pin = true)
@@ -394,7 +417,7 @@ internal class BoardMenus(internal val host: MainActivity) {
         else -> "controls.eraserPalette.area"
     }
 
-    fun eraserOptions(back: (() -> Unit)?) {
+    fun eraserOptions(back: (() -> Unit)?, target: WritingSetting? = null) {
         if (back == null && board.tool != InkTool.ERASER) tool(InkTool.ERASER)
         host.sheet(tr("board.toolbar.eraser")) {
             parent(back)
@@ -405,11 +428,12 @@ internal class BoardMenus(internal val host: MainActivity) {
                     savePreferences()
                     back?.invoke()
                 }
+            val modes = listOf(WritingSetting.STROKE_ERASE, WritingSetting.AREA_ERASE, WritingSetting.LASSO_ERASE)
             toolTiles(listOf(
-                mode("controls.eraserPalette.wholeStroke", "StrokeErase2", lasso = false, whole = true),
-                mode("controls.eraserPalette.area", "EraseTool", lasso = false, whole = false),
-                mode("controls.eraserPalette.lasso", "LassoErase", lasso = true)
-            ), columns = 3, icon = { glyph, tint ->
+                mode(WritingSetting.STROKE_ERASE.key, "StrokeErase2", lasso = false, whole = true),
+                mode(WritingSetting.AREA_ERASE.key, "EraseTool", lasso = false, whole = false),
+                mode(WritingSetting.LASSO_ERASE.key, "LassoErase", lasso = true)
+            ), columns = 3, highlight = target?.let { modes.indexOf(it) to it.key }, icon = { glyph, tint ->
                 if (glyph == "LassoErase") SelectionOutline(ui.context, lasso = true).apply { color = tint } else null
             })
             if (!board.eraseLasso) eraserDiameterControls(ui, board.eraserWidth, 4..240) { board.eraserWidth = it }

@@ -54,6 +54,7 @@ internal class SettingsState {
     var origin: SettingsPage? = null
     var toolbarLabels: Switch? = null
     var railOffset = 0
+    var searchOffset = 0
 }
 
 internal fun BoardMenus.settingsMenu(back: (() -> Unit)?, state: SettingsState = SettingsState()) {
@@ -163,6 +164,12 @@ internal fun BoardMenus.settingsMenu(back: (() -> Unit)?, state: SettingsState =
             render()
             updateSize()
         }
+        val links = settingLinks(entries, { row -> select(row.page, row) }) { child ->
+            state.searchOffset = rail.scrollY
+            keyboard.hideSoftInputFromWindow(search.windowToken, 0)
+            search.clearFocus()
+            openWritingSetting(child, ::reopen)
+        }
         render = {
             val active = state.page ?: if (split) SettingsPage.GENERAL else null
             val query = state.query.settingsText()
@@ -195,17 +202,22 @@ internal fun BoardMenus.settingsMenu(back: (() -> Unit)?, state: SettingsState =
                             pages.forEach(::category)
                         }
                     } else {
-                        val found = entries.filter { row ->
-                            matches(tr(row.title) + " " + row.id + " " + row.terms + " " + tr(row.page.title))
-                        }.sortedByDescending { tr(it.title).settingsText().startsWith(query) }
+                        val found = links.filter { link -> words.all(link.index::contains) }
+                            .sortedBy { link ->
+                                when {
+                                    link.normalized == query -> 0
+                                    link.normalized.startsWith(query) -> 1
+                                    words.all(link.normalized::contains) -> 2
+                                    else -> 3
+                                }
+                            }
                         // Different keys can translate to the same title (e.g. presenter launch and installation).
-                        val titleCounts = found.groupingBy { tr(it.title).settingsText() }.eachCount()
-                        for (entry in found) {
-                            val label = tr(entry.title)
-                            val duplicate = titleCounts.getValue(label.settingsText()) > 1
-                            command(InkChoice(label, entry.page.glyph) { select(entry.page, entry) },
-                                detail = if (split || duplicate) "" else tr(entry.page.title), opensMenu = true,
-                                subtitle = if (duplicate) tr(entry.page.title) else "")
+                        val titleCounts = found.groupingBy { it.normalized }.eachCount()
+                        for (link in found) {
+                            val subtitle = link.nested || titleCounts.getValue(link.normalized) > 1
+                            command(InkChoice(link.label, link.glyph, click = link.open),
+                                detail = if (split || subtitle) "" else link.parent, opensMenu = true,
+                                subtitle = if (subtitle) link.parent else "")
                         }
                         SettingsPage.entries.filter { page ->
                             matches(page.id + " " + tr(page.title) + " " + tr(page.title + ".keywords"))
@@ -213,7 +225,11 @@ internal fun BoardMenus.settingsMenu(back: (() -> Unit)?, state: SettingsState =
                         if (navigationList.childCount == 0) emptyState("Search", tr("settings.search.noResults"))
                     }
                 }
-                val offset = if (query.isEmpty()) if (initialized && !changing) oldScroll else state.railOffset else 0
+                val offset = when {
+                    query.isNotEmpty() -> state.searchOffset
+                    initialized && !changing -> oldScroll
+                    else -> state.railOffset
+                }
                 rail.post {
                     val selected = activeRow
                     val y = when {
@@ -231,6 +247,8 @@ internal fun BoardMenus.settingsMenu(back: (() -> Unit)?, state: SettingsState =
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
             override fun afterTextChanged(s: Editable?) {
                 if (changing) return
+                if (state.query.isEmpty()) state.railOffset = rail.scrollY
+                state.searchOffset = 0
                 state.query = s.toString()
                 state.previous = ""
                 render()
@@ -261,7 +279,10 @@ internal fun BoardMenus.settingsMenu(back: (() -> Unit)?, state: SettingsState =
             updateSize()
             true
         }
-        onClose = { state.railOffset = rail.scrollY }
+        onClose = {
+            if (state.query.isEmpty()) state.railOffset = rail.scrollY
+            else state.searchOffset = rail.scrollY
+        }
         onResize = {
             val bounds = host.layout
             val nextSplit = bounds.tablet && bounds.width >= 696

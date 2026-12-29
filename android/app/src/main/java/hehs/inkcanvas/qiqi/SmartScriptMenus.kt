@@ -12,11 +12,11 @@ import java.text.NumberFormat
 import java.util.Locale
 import kotlin.math.roundToInt
 
-internal fun BoardMenus.smartScript(selected: Boolean = false, back: (() -> Unit)? = null) {
+internal fun BoardMenus.smartScript(selected: Boolean = false, target: WritingSetting? = null, back: (() -> Unit)? = null) {
     val key = if (selected) "controls.selectionToolbar.smartScript" else "settings.writing.smartScript.title"
     host.sheet(tr(key)) {
         parent(back)
-        anchor = if (selected) SheetAnchor.TOOLS else SheetAnchor.SETTINGS
+        anchor = if (selected) SheetAnchor.TOOLS else SheetAnchor.CENTER
         val value = board.smartScriptSettings
         fun completed(result: SmartScriptEditResult) {
             val message = when (result) {
@@ -35,12 +35,13 @@ internal fun BoardMenus.smartScript(selected: Boolean = false, back: (() -> Unit
                 if (result.changed) refreshSelection() else completed(result)
             }
         } else null
-        primary(option(applyKey, "Assistant") {
+        val apply = option(applyKey, "Assistant") {
             board.refineHandwriting(selected) { result ->
                 if (result.changed) refreshSelection() else completed(result)
             }
-        })
+        }
         if (selected) {
+            primary(apply)
             section(tr("settings.writing.smartScript.style"))
             add(requireNotNull(selectedStyles).view)
             fun adjusted(result: SmartScriptEditResult) {
@@ -68,44 +69,59 @@ internal fun BoardMenus.smartScript(selected: Boolean = false, back: (() -> Unit
             }
             refreshSelection()
         } else {
-            divider()
             val comparison = SmartScriptComparison(ui, value)
-            add(comparison)
             fun update(settings: SmartScriptSettings) {
                 board.smartScriptSettings = settings
                 comparison.refresh(settings)
                 savePreferences()
             }
-            choices(SmartScriptMode.entries.map { mode ->
-                option(mode.label, selected = value.mode == mode) {
-                    board.smartScriptSettings = board.smartScriptSettings.copy(mode = mode)
-                    savePreferences()
-                    smartScript(back = back)
+            mediaColumns({
+                add(comparison)
+                choices(SmartScriptMode.entries.map { mode ->
+                    option(mode.label, selected = value.mode == mode) {
+                        board.smartScriptSettings = board.smartScriptSettings.copy(mode = mode)
+                        savePreferences()
+                        smartScript(target = target, back = back)
+                    }
+                }, columns = if (host.layout.tablet) 4 else 2)
+                setting(target?.key, WritingSetting.STYLE.key) { label ->
+                    section(label)
+                    add(SmartScriptStyleChoices(ui, columns, value.style) { style, show ->
+                        update(board.smartScriptSettings.copy(style = style))
+                        show(style)
+                    }.view)
                 }
-            }, columns = if (host.layout.tablet) 4 else 2)
-            section(tr("settings.writing.smartScript.style"))
-            add(SmartScriptStyleChoices(ui, columns, value.style) { style, show ->
-                update(board.smartScriptSettings.copy(style = style))
-                show(style)
-            }.view)
-            slider(tr("settings.writing.smartScript.characterSpacing"), (value.characterSpacing * 100f).roundToInt(),
-                60..180, suffix = "%", inline = true) {
-                update(board.smartScriptSettings.copy(characterSpacing = it / 100f))
-            }
-            slider(tr("settings.writing.smartScript.lineSpacing"), (value.lineSpacing * 100f).roundToInt(),
-                80..200, suffix = "%", inline = true) {
-                update(board.smartScriptSettings.copy(lineSpacing = it / 100f))
-            }
-            toggle(tr("settings.writing.smartScript.optimizeCjk"), value.optimizeCjk) {
-                update(board.smartScriptSettings.copy(optimizeCjk = it))
-            }
-            toggle(tr("settings.writing.smartScript.straightenStrokes"), value.straighten) {
-                update(board.smartScriptSettings.copy(straighten = it))
-            }
-            toggle(tr("settings.writing.smartScript.alignLines"), value.alignLines) {
-                update(board.smartScriptSettings.copy(alignLines = it))
-            }
-            text(tr("settings.writing.smartScript.note"))
+            }, {
+                setting(target?.key, WritingSetting.CHARACTER_SPACING.key) { label ->
+                    slider(label, (value.characterSpacing * 100f).roundToInt(),
+                        60..180, suffix = "%", inline = true) {
+                        update(board.smartScriptSettings.copy(characterSpacing = it / 100f))
+                    }
+                }
+                setting(target?.key, WritingSetting.LINE_SPACING.key) { label ->
+                    slider(label, (value.lineSpacing * 100f).roundToInt(),
+                        80..200, suffix = "%", inline = true) {
+                        update(board.smartScriptSettings.copy(lineSpacing = it / 100f))
+                    }
+                }
+                setting(target?.key, WritingSetting.OPTIMIZE_CJK.key) { label ->
+                    toggle(label, value.optimizeCjk) {
+                        update(board.smartScriptSettings.copy(optimizeCjk = it))
+                    }
+                }
+                setting(target?.key, WritingSetting.STRAIGHTEN.key) { label ->
+                    toggle(label, value.straighten) {
+                        update(board.smartScriptSettings.copy(straighten = it))
+                    }
+                }
+                setting(target?.key, WritingSetting.ALIGN_LINES.key) { label ->
+                    toggle(label, value.alignLines) {
+                        update(board.smartScriptSettings.copy(alignLines = it))
+                    }
+                }
+                text(tr("settings.writing.smartScript.note"))
+                primary(apply)
+            })
         }
     }
 }

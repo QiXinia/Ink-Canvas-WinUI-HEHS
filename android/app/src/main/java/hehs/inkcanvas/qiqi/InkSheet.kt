@@ -137,10 +137,7 @@ internal class InkSheet(
         body.clipToPadding = true
         body.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
             if (bottom - top != oldBottom - oldTop) {
-                reveal?.let { row ->
-                    val middle = row.top + row.height / 2
-                    body.scrollTo(0, (middle - (bottom - top) / 2).coerceAtLeast(0))
-                }
+                reveal?.let { scrollToRow(it) }
             }
         }
         root.addView(body, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, 1f))
@@ -354,13 +351,33 @@ internal class InkSheet(
         try { build() } finally { content = previous }
     }
 
+    /** Keep a search result together when the label, slider and preview are separate views. */
+    fun <T> setting(target: String?, key: String, build: InkSheet.(String) -> T): T {
+        val label = ui.tr(key)
+        if (target != key) return build(label)
+        val group = ui.row(vertical = true).apply {
+            tag = key
+            gravity = Gravity.TOP
+            background = ui.round(ui.highlight, 8, ui.accent)
+            setPaddingRelative(context.dp(5), context.dp(4), context.dp(5), context.dp(4))
+        }
+        add(group)
+        reveal = group
+        val parent = content
+        content = group
+        return try { build(label) } finally { content = parent }
+    }
+
     fun scrollToRow(row: View? = null) {
         if (row == null) body.scrollTo(0, 0)
         else body.post {
             if (!row.isAttachedToWindow) return@post
             val rect = android.graphics.Rect(0, 0, row.width, row.height)
             body.offsetDescendantRectToMyCoords(row, rect)
-            body.scrollTo(0, (rect.centerY() - body.height / 2).coerceAtLeast(0))
+            val available = body.height - body.paddingTop - body.paddingBottom
+            val top = if (rect.height() >= available) rect.top - body.paddingTop
+                else rect.centerY() - body.height / 2
+            body.scrollTo(0, top.coerceAtLeast(0))
         }
     }
 
@@ -500,7 +517,8 @@ internal class InkSheet(
     }
 
     /** Compact icon actions reflow in split screen and when the system font is enlarged. */
-    fun toolTiles(items: List<InkChoice>, columns: Int = 4, icon: ((String, Int) -> View?)? = null) {
+    fun toolTiles(items: List<InkChoice>, columns: Int = 4, highlight: Pair<Int, String>? = null,
+                  icon: ((String, Int) -> View?)? = null) {
         if (items.isEmpty()) return
         val scale = context.resources.configuration.fontScale.coerceIn(1f, 2f)
         val minCell = ((if (columns == 4) 65 else 88) * scale).toInt()
@@ -509,12 +527,17 @@ internal class InkSheet(
             val inset = context.dp(3)
             setPadding(inset, inset, inset, inset)
         }
-        for (item in items) {
+        for ((index, item) in items.withIndex()) {
             val customIcon = icon?.invoke(item.glyph, item.color ?: if (item.selected) ui.accent else ui.text)
             val button = ui.action(item.title, if (customIcon == null) item.glyph else "", stacked = true, selected = item.selected,
                 enabled = item.enabled, color = item.color, action = item.click)
             if (customIcon != null) {
                 button.addView(customIcon, 0, LinearLayout.LayoutParams(context.dp(24), context.dp(24)))
+            }
+            if (highlight != null && highlight.first == index) {
+                button.tag = highlight.second
+                button.foreground = ui.round(Color.TRANSPARENT, 8, ui.accent)
+                reveal = button
             }
             button.minimumHeight = context.dp(62)
             (button.getChildAt(button.childCount - 1) as? TextView)?.apply {
