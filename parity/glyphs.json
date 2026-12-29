@@ -203,6 +203,30 @@
       "segoeCodepoint": "U+E76C"
     },
     {
+      "name": "PositionToFront",
+      "codepoint": "U+E9C1",
+      "char": "",
+      "target": null
+    },
+    {
+      "name": "PositionForward",
+      "codepoint": "U+E9BD",
+      "char": "",
+      "target": null
+    },
+    {
+      "name": "PositionBackward",
+      "codepoint": "U+E9BB",
+      "char": "",
+      "target": null
+    },
+    {
+      "name": "PositionToBack",
+      "codepoint": "U+E9BF",
+      "char": "",
+      "target": null
+    },
+    {
       "name": "Lock",
       "codepoint": "U+E79E",
       "char": "",

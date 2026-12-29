@@ -216,10 +216,10 @@ public sealed partial class SelectionToolbar : UserControl
     {
         var choices = new[]
         {
-            (Loc.T("controls.selectionToolbar.bringToFront"),"\uE74A", LayerAction.BringToFront),
-            (Loc.T("controls.selectionToolbar.moveForward"),"\uF2B7", LayerAction.MoveForward),
-            (Loc.T("controls.selectionToolbar.moveBackward"),"\uF2A4", LayerAction.MoveBackward),
-            (Loc.T("controls.selectionToolbar.sendToBack"),"\uE74B", LayerAction.SendToBack),
+            (Loc.T("controls.selectionToolbar.bringToFront"), Glyphs.PositionToFront, LayerAction.BringToFront),
+            (Loc.T("controls.selectionToolbar.moveForward"), Glyphs.PositionForward, LayerAction.MoveForward),
+            (Loc.T("controls.selectionToolbar.moveBackward"), Glyphs.PositionBackward, LayerAction.MoveBackward),
+            (Loc.T("controls.selectionToolbar.sendToBack"), Glyphs.PositionToBack, LayerAction.SendToBack),
         };
         var panel = new StackPanel();
         var buttons = new List<(TouchIconButton Button, LayerAction Action)>();

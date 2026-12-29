@@ -46,6 +46,11 @@ public static class Glyphs
     public const string ChevronLeft = "\uF2AB";
     public const string ChevronRight = "\uF2B1";
 
+    public const string PositionToFront = "\uE9C1";
+    public const string PositionForward = "\uE9BD";
+    public const string PositionBackward = "\uE9BB";
+    public const string PositionToBack = "\uE9BF";
+
     public const string Lock = "\uE79E";
     public const string Unlock = "\uE7A4";
     public const string Close = "\uF36A";

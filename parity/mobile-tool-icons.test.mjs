@@ -37,6 +37,20 @@ test('Both mobile hosts resolve the Windows selection, whiteboard and zoom comma
   }
 });
 
+test('Layer commands resolve to four distinct Fluent Position icons in the desktop and mobile catalogs', () => {
+  const controls = read('../src/InkCanvas.Controls/Controls/SelectionToolbar.cs');
+  const icons = new Map(buildGlyphCatalog(source, iconMap()).map(g => [g.name, g.char.codePointAt(0)]));
+  for (const [operation, name, code] of [
+    ['BringToFront', 'PositionToFront', 0xE9C1],
+    ['MoveForward', 'PositionForward', 0xE9BD],
+    ['MoveBackward', 'PositionBackward', 0xE9BB],
+    ['SendToBack', 'PositionToBack', 0xE9BF],
+  ]) {
+    assert.equal(icons.get(name), code, name);
+    assert.ok(controls.includes(`Glyphs.${name}, LayerAction.${operation}`), operation);
+  }
+});
+
 test('A different valid glyph, a missing alias and a mismatched Regular face are detected before packaging', () => {
   const stale = iconMap();
   const target = stale.segoe.find(row => row.name === 'SelectAll');
