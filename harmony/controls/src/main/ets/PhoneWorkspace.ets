@@ -30,6 +30,9 @@ export struct PhoneWorkspace {
   @StorageProp(INK_ICON_REGULAR) regular: boolean = true;
   @Prop dark: boolean = false;
   @Prop useIconFont: boolean = false;
+  @Prop showToolbarLabels: boolean = false;
+  @Prop showEraserButton: boolean = true;
+  @Prop colorfulToolbar: boolean = false;
   @Prop widthVp: number = 360;
   @Prop heightVp: number = 760;
   @Prop uiScale: number = 1;
@@ -100,7 +103,14 @@ export struct PhoneWorkspace {
   }
 
   private layout(): MobileLayout {
-    return mobileLayout(this.widthVp, this.heightVp, this.mode, this.kind === 'pdf', this.allowInkCommands);
+    return mobileLayout(this.widthVp, this.heightVp, this.mode, this.kind === 'pdf', this.allowInkCommands, this.showEraserButton);
+  }
+
+  private toolbarGradient(): LinearGradientOptions {
+    const surface = themeTokens(this.dark).surface;
+    if (!this.colorfulToolbar) return { angle: 135, colors: [[surface, 0], [surface, 1]] };
+    return this.dark ? { angle: 135, colors: [['#FF283D58', 0], ['#FF24433E', 1]] } :
+      { angle: 135, colors: [['#FFDAEAFF', 0], ['#FFE1F5E8', 1]] };
   }
 
   private isWord(): boolean { return this.kind === 'docx' || this.kind === 'doc'; }
@@ -366,7 +376,7 @@ export struct PhoneWorkspace {
   }
 
   @Builder
-  private ButtonItem(id: string, label: string, icon: number, enabled: boolean = true) {
+  private ButtonItem(id: string, label: string, icon: number, enabled: boolean = true, rail: boolean = false) {
     Column({ space: 2 }) {
       if (id === 'shapes' && this.shapeKind >= 0) {
         ShapeSymbol({ kind: this.shapeKind, sides: this.polygonCount, sticky: this.shapeSticky,
@@ -378,8 +388,14 @@ export struct PhoneWorkspace {
         this.Glyph(icon, label, this.active(id))
       }
       if (this.active(id) && (id === 'pen' || id === 'highlighter')) {
-        Row().width(18).height(4).backgroundColor(this.selectedInk).borderRadius(2)
+        Row().width(18).height(rail && this.showToolbarLabels ? 3 : 4).backgroundColor(this.selectedInk).borderRadius(2)
           .border({ width: 0.5, color: this.dark ? '#66FFFFFF' : '#44000000' })
+      }
+      if (rail && this.showToolbarLabels) {
+        Text(label).fontSize(10).width('100%').maxLines(1).textAlign(TextAlign.Center)
+          .textOverflow({ overflow: TextOverflow.Ellipsis }).padding({ left: 2, right: 2 })
+          .fontColor(this.active(id) ? themeTokens(this.dark).accent : themeTokens(this.dark).textPrimary)
+          .accessibilityLevel('no')
       }
     }
     .width(this.layout().button).height(this.layout().button).justifyContent(FlexAlign.Center)
@@ -397,22 +413,22 @@ export struct PhoneWorkspace {
     if (this.folded) {
       Column() {
         this.ButtonItem('toggleCollapse', t('controls.selectionToolbar.expand'), WindowsGlyph.PenWpf)
-      }.padding(5).backgroundColor(themeTokens(this.dark).surface).borderRadius(10).shadow(ShadowStyle.OUTER_DEFAULT_SM)
+      }.padding(5).linearGradient(this.toolbarGradient()).borderRadius(10).shadow(ShadowStyle.OUTER_DEFAULT_SM)
         .hitTestBehavior(HitTestMode.BLOCK_HIERARCHY)
     } else if (this.layout().side) {
       Column() {
         ForEach(this.primary(), (item: PhoneTool) => {
-          this.ButtonItem(item.id, item.text, item.glyph)
+          this.ButtonItem(item.id, item.text, item.glyph, item.enabled, true)
         }, (item: PhoneTool) => item.id + item.text)
-      }.padding(MobileSizing.RAIL_PADDING).backgroundColor(themeTokens(this.dark).surface)
+      }.padding(MobileSizing.RAIL_PADDING).linearGradient(this.toolbarGradient())
         .borderRadius(9).border({ width: 0.5, color: this.dark ? '#30FFFFFF' : '#26000000' })
         .hitTestBehavior(HitTestMode.BLOCK_HIERARCHY)
     } else {
       Row() {
         ForEach(this.primary(), (item: PhoneTool) => {
-          this.ButtonItem(item.id, item.text, item.glyph)
+          this.ButtonItem(item.id, item.text, item.glyph, item.enabled, true)
         }, (item: PhoneTool) => item.id + item.text)
-      }.padding(MobileSizing.RAIL_PADDING).backgroundColor(themeTokens(this.dark).surface)
+      }.padding(MobileSizing.RAIL_PADDING).linearGradient(this.toolbarGradient())
         .borderRadius(9).border({ width: 0.5, color: this.dark ? '#30FFFFFF' : '#26000000' })
         .hitTestBehavior(HitTestMode.BLOCK_HIERARCHY)
     }

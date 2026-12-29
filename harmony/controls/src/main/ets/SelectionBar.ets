@@ -35,10 +35,10 @@ export struct SelectionBar {
   private activate(key: string): void {
     if (key === '') {
       if (this.group === 'scriptCharacters' || this.group === 'scriptLines' || this.group === 'scriptStyles') this.group = 'smartScript';
-      else if (this.group === 'smartScript') this.group = 'more';
+      else if (this.group === 'smartScript' || this.group === 'transform') this.group = 'more';
       else this.group = '';
     } else if (key === 'colors' || key === 'more' || key === 'smartScript' || key === 'scriptCharacters' ||
-      key === 'scriptLines' || key === 'scriptStyles') {
+      key === 'scriptLines' || key === 'scriptStyles' || key === 'transform') {
       this.group = key;
     } else this.onCommand(key);
   }
@@ -140,6 +140,7 @@ export struct SelectionBar {
         if (this.hasHandwriting) {
           this.SmartScriptButton()
         }
+        this.PanelAction('transform', t('controls.selectionToolbar.transform'))
         Button(t('controls.assistant.status.capturing')).height(44).fontSize(14)
           .constraintSize({ minWidth: 92, maxWidth: 146 }).margin({ left: 3, right: 3 })
           .onClick(() => { this.group = ''; this.onCommand('assistantSelection'); })
@@ -172,6 +173,36 @@ export struct SelectionBar {
   }
 
   @Builder
+  private TransformButton(key: string, caption: string, label: string) {
+    Button(caption, { type: ButtonType.Normal }).constraintSize({ minWidth: 44 }).height(44).margin({ right: 3 })
+      .padding({ left: 5, right: 5 }).borderRadius(8).fontSize(14)
+      .fontColor(themeTokens(this.dark).accent).backgroundColor(themeTokens(this.dark).accentSoft)
+      .accessibilityText(label).bindTips(label).onClick(() => this.activate(key))
+  }
+
+  @Builder
+  private TransformActions() {
+    Scroll() {
+      Row() {
+        this.TransformButton('selectionRotate:-90', '\u221290°', this.rotationLabel(-90))
+        this.TransformButton('selectionRotate:90', '+90°', this.rotationLabel(90))
+        this.TransformButton('selectionShrink', '80%', t('controls.selectionToolbar.shrink') + ' 80%')
+        this.TransformButton('selectionEnlarge', '125%', t('controls.selectionToolbar.enlarge') + ' 125%')
+        this.TransformButton('selectionFlipX', '\u2194', t('controls.selectionToolbar.flipHorizontal'))
+        this.TransformButton('selectionFlipY', '\u2195', t('controls.selectionToolbar.flipVertical'))
+        ForEach([-45, 45, -15, 15], (degrees: number) => {
+          this.TransformButton('selectionRotate:' + degrees, (degrees > 0 ? '+' : '\u2212') + Math.abs(degrees) + '°',
+            this.rotationLabel(degrees))
+        }, (degrees: number) => String(degrees))
+      }
+    }.scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Auto).layoutWeight(1)
+  }
+
+  private rotationLabel(degrees: number): string {
+    return t('controls.selectionToolbar.rotationAngle') + ' ' + t('controls.selectionToolbar.angleFormat', degrees);
+  }
+
+  @Builder
   private SmartScriptButton() {
     Button({ type: ButtonType.Normal }) {
       Row({ space: 6 }) {
@@ -190,10 +221,10 @@ export struct SelectionBar {
   private SmartScriptActions() {
     Scroll() {
       Row() {
-        this.ScriptAction('smartScriptApply', t('controls.selectionToolbar.smartScriptApply'))
-        this.ScriptAction('scriptStyles', t('controls.selectionToolbar.style'))
-        this.ScriptAction('scriptCharacters', t('settings.writing.smartScript.characterSpacing'))
-        this.ScriptAction('scriptLines', t('settings.writing.smartScript.lineSpacing'))
+        this.PanelAction('smartScriptApply', t('controls.selectionToolbar.smartScriptApply'))
+        this.PanelAction('scriptStyles', t('controls.selectionToolbar.style'))
+        this.PanelAction('scriptCharacters', t('settings.writing.smartScript.characterSpacing'))
+        this.PanelAction('scriptLines', t('settings.writing.smartScript.lineSpacing'))
       }
     }.scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Auto).layoutWeight(1)
   }
@@ -202,11 +233,11 @@ export struct SelectionBar {
   private SmartScriptStyles() {
     Scroll() {
       Row() {
-        this.ScriptAction('scriptStyleNatural', t('controls.selectionToolbar.styleNatural'))
-        this.ScriptAction('scriptStylePrint', t('controls.selectionToolbar.stylePrint'))
-        this.ScriptAction('scriptStyleRunning', t('controls.selectionToolbar.styleRunning'))
-        this.ScriptAction('scriptStyleSoftBrush', t('controls.selectionToolbar.styleSoftBrush'))
-        this.ScriptAction('scriptStyleRounded', t('controls.selectionToolbar.styleRounded'))
+        this.PanelAction('scriptStyleNatural', t('controls.selectionToolbar.styleNatural'))
+        this.PanelAction('scriptStylePrint', t('controls.selectionToolbar.stylePrint'))
+        this.PanelAction('scriptStyleRunning', t('controls.selectionToolbar.styleRunning'))
+        this.PanelAction('scriptStyleSoftBrush', t('controls.selectionToolbar.styleSoftBrush'))
+        this.PanelAction('scriptStyleRounded', t('controls.selectionToolbar.styleRounded'))
       }
     }.scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Auto).layoutWeight(1)
   }
@@ -240,21 +271,23 @@ export struct SelectionBar {
   }
 
   @Builder
-  private ScriptAction(key: string, label: string, selected: boolean = false) {
+  private PanelAction(key: string, label: string) {
     Button(label, { type: ButtonType.Normal }).height(44).fontSize(13)
       .margin({ left: 2, right: 2 }).padding({ left: 8, right: 8 })
-      .borderRadius(8).fontColor(selected ? Color.White : themeTokens(this.dark).accent)
-      .backgroundColor(selected ? '#FF0067C0' : themeTokens(this.dark).accentSoft)
-      .accessibilityText(label).accessibilitySelected(selected).onClick(() => this.activate(key))
+      .borderRadius(8).fontColor(themeTokens(this.dark).accent)
+      .backgroundColor(themeTokens(this.dark).accentSoft)
+      .accessibilityText(label).onClick(() => this.activate(key))
   }
 
   @Builder
   private Toolbar() {
     Row() {
       if (this.group.length) {
-        this.Item('', t('controls.selectionToolbar.collapse'), WindowsGlyph.PageLeft, '‹')
+        this.Item('', t('dialogs.common.back'), WindowsGlyph.PageLeft, '‹')
         if (this.group === 'colors' && this.hasInk) {
           this.Palette()
+        } else if (this.group === 'transform') {
+          this.TransformActions()
         } else if (this.group === 'smartScript' && this.hasHandwriting) {
           this.SmartScriptActions()
         } else if (this.group === 'scriptStyles' && this.hasHandwriting) {
@@ -286,7 +319,7 @@ export struct SelectionBar {
       }
     }.padding(4).justifyContent(FlexAlign.SpaceEvenly).width(this.barWidth()).height(56)
       .backgroundColor(panelBackground(this.dark, this.enableBlur)).backgroundBlurStyle(panelBlurStyle(this.enableBlur))
-      .borderRadius(16).shadow(ShadowStyle.OUTER_DEFAULT_SM)
+      .borderRadius(16).shadow(ShadowStyle.OUTER_DEFAULT_SM).hitTestBehavior(HitTestMode.BLOCK_HIERARCHY)
   }
 
   build() {

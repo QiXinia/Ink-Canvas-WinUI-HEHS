@@ -209,7 +209,7 @@ import { planBoardPaint } from '@inkcanvas/features';
 import type { BoardAsset, BoardPage, BoardPageInput, BoardPaintOrder, ElementGeometry } from '@inkcanvas/features';
 import { ReplayClock } from '@inkcanvas/core';
 import { BoardArchive, VerifiedBoardPdf, MAX_BOARD_PDF_BYTES, identityMatrix, matrixFromArray, Matrix3x2,
-  multiplyMatrix, invertMatrix } from '@inkcanvas/core';
+  multiplyMatrix, invertMatrix, createRotationMatrix, createScaleMatrix } from '@inkcanvas/core';
 import type { BoardPdfVerifier } from '@inkcanvas/core';
 import { backgroundName, boardPaper, createDefaultPlotDefinition, plotInk, PLOT_WIDTH, PLOT_HEIGHT } from '@inkcanvas/features';
 import {
@@ -3852,6 +3852,9 @@ struct Index {
           physicsLabAvailable: this.physicsLabAvailable,
           unavailableTools: this.blockedPluginTools,
           dark: this.dark, useIconFont: this.iconFontReady, widthVp: this.windowWidth, heightVp: this.windowHeight,
+          showToolbarLabels: this.settings.appearance.isEnableDisPlayFloatBarText,
+          showEraserButton: this.settings.appearance.isShowEraserButton,
+          colorfulToolbar: this.settings.appearance.isColorfulViewboxFloatingBar,
           uiScale: this.settings.appearance.enableViewboxBlackBoardScaleTransform / 100,
           folded: this.collapsed, selected: this.shapeOpen ? 'shapes' : this.selectedId, mode: this.mode, kind: this.coursewareKind,
           lassoSelection: this.lassoSelection,
@@ -7615,7 +7618,18 @@ struct Index {
 
   // 选区工具条动作（G3：Recolor/ScaleWidth/RestoreWidth/Delete/克隆开关/取消）。
   private handleSelectionCommand(key: string): void {
+    if (key.startsWith('selectionRotate:')) {
+      const degrees = Number(key.slice('selectionRotate:'.length));
+      if ([15, 45, 90].includes(Math.abs(degrees))) {
+        this.transformSelected(createRotationMatrix(degrees * Math.PI / 180), 'rotate selection');
+      }
+      return;
+    }
     switch (key) {
+      case 'selectionShrink': this.transformSelected(createScaleMatrix(0.8, 0.8), 'shrink selection'); break;
+      case 'selectionEnlarge': this.transformSelected(createScaleMatrix(1.25, 1.25), 'enlarge selection'); break;
+      case 'selectionFlipX': this.transformSelected(createScaleMatrix(-1, 1), 'flip horizontal'); break;
+      case 'selectionFlipY': this.transformSelected(createScaleMatrix(1, -1), 'flip vertical'); break;
       case 'smartScriptApply': this.refineHandwriting(true); break;
       case 'scriptStyleNatural': this.refineHandwriting(true, SmartScriptStyle.Natural); break;
       case 'scriptStylePrint': this.refineHandwriting(true, SmartScriptStyle.Print); break;
@@ -7640,6 +7654,11 @@ struct Index {
         this.openAiCapture(0);
         break;
     }
+  }
+
+  private transformSelected(matrix: Matrix3x2, history: string): void {
+    if (this.mode === 'courseware' && this.coursewareKind === 'pdf' && !this.pdfCanAnnotate) return;
+    this.controller.TransformSelectionAroundCenter(matrix, history);
   }
 
   private adjustHandwritingSpacing(characters?: number, lines?: number): void {

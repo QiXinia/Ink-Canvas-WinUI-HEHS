@@ -12,7 +12,8 @@ export interface MobileLayout {
   tools: string[];
 }
 
-export function mobileLayout(width: number, height: number, mode: string, pdf: boolean, allowInk: boolean = true): MobileLayout {
+export function mobileLayout(width: number, height: number, mode: string, pdf: boolean, allowInk: boolean = true,
+  showEraser: boolean = true): MobileLayout {
   const side = height < MobileSizing.TABLET_HEIGHT && width > height;
   const wide = width >= MobileSizing.WIDE_WIDTH && height >= MobileSizing.WIDE_HEIGHT;
   const tablet = width >= MobileSizing.TABLET_WIDTH && height >= MobileSizing.TABLET_HEIGHT;
@@ -44,7 +45,8 @@ export function mobileLayout(width: number, height: number, mode: string, pdf: b
     if (capacity === 5 || capacity >= 7) tools.push('fitPage');
     tools.push('more');
   }
-  return { compact, windowMode, button, capacity, side, margin, columns: width >= 560 ? 3 : width < 300 ? 1 : 2, tools };
+  return { compact, windowMode, button, capacity, side, margin, columns: width >= 560 ? 3 : width < 300 ? 1 : 2,
+    tools: showEraser ? tools : tools.filter((id: string): boolean => id !== 'eraser') };
 }
 
 /** The More panel groups only commands left after toolbar and document-permission filtering. */

@@ -2115,7 +2115,7 @@ export class InkController {
   }
 
   private isCurrentScriptJob(job: SmartScriptJob): boolean {
-    return this.scriptJob === job && !this.smartScriptBusy() && this.Document === job.document &&
+    return this.scriptJob === job && !this.inkEditInProgress() && this.Document === job.document &&
       this.Document.Version === job.documentVersion && this.ActiveInkLayer === job.layer && this.Tool === job.tool &&
       this.SelectionChangedCount === job.selectionRevision && this.scriptSettings() === job.settings &&
       (!job.selection || (this.Selection.length === job.current.length &&
@@ -2130,7 +2130,7 @@ export class InkController {
     const pending = this.scriptJob;
     const carriesSpacing = spacing && pending !== null && pending.spacing && this.isCurrentScriptJob(pending);
     this.CancelSmartScriptWork();
-    if (this.smartScriptBusy() || (selection && this.Selection.length === 0) || (spacing && !selection)) return null;
+    if (this.inkEditInProgress() || (selection && this.Selection.length === 0) || (spacing && !selection)) return null;
     const current = selection ? this.Selection.slice() : this.Document.Strokes.filter((stroke: InkStroke) =>
       stroke.InkLayerIndex === this.ActiveInkLayer);
     if (!shouldQueueSmartScript(current) && (!selection || !shouldQueueSmartScript(this.Document.Strokes))) return undefined;
@@ -2269,7 +2269,7 @@ export class InkController {
 
   RefineHandwritingResult(useSelection: boolean, style: SmartScriptStyle = this.smartScriptStyle): SmartScriptApplyResult {
     this.CancelSmartScriptWork();
-    if (this.smartScriptBusy()) return SmartScriptApplyResult.Discarded;
+    if (this.inkEditInProgress()) return SmartScriptApplyResult.Discarded;
     const strokes = useSelection ? this.Selection : this.Document.Strokes.filter((stroke: InkStroke) =>
       stroke.InkLayerIndex === this.ActiveInkLayer);
     const source = useSelection ? this.selectedStyleSources(strokes) : strokes;
@@ -2304,7 +2304,7 @@ export class InkController {
 
   AdjustSelectionSpacingResult(characterSpacing?: number, lineSpacing?: number): SmartScriptApplyResult {
     this.CancelSmartScriptWork();
-    if (this.smartScriptBusy() || this.Selection.length === 0) return SmartScriptApplyResult.Discarded;
+    if (this.inkEditInProgress() || this.Selection.length === 0) return SmartScriptApplyResult.Discarded;
     const state = this.currentSpacingSelection();
     const previousCharacters = state?.characters ?? 1;
     const previousLines = state?.lines ?? 1;
@@ -2355,7 +2355,7 @@ export class InkController {
       Math.abs(point.X - b.Points[index].X) <= 1e-7 && Math.abs(point.Y - b.Points[index].Y) <= 1e-7);
   }
 
-  private smartScriptBusy(): boolean {
+  private inkEditInProgress(): boolean {
     return this._liveIds.length > 0 || this._touches.size > 0 || this._erasing || this._lassoErasing ||
       this._activeHandle !== SelectionHandle.None || this._selectionGesture || this.Playback !== null;
   }
@@ -3837,6 +3837,19 @@ export class InkController {
   }
 
   /** 对选区应用矩阵（可选随缩放改笔宽），一个可撤销单元；元素同步变换。 */
+  TransformSelectionAroundCenter(matrix: Matrix3x2, name: string): boolean {
+    if (!this.HasSelection || this.inkEditInProgress() || matrixEquals(matrix, identityMatrix()) ||
+      !matrixToArray(matrix).every(Number.isFinite) || Math.abs(determinant(matrix)) < 1e-8) return false;
+    const bounds = this.SelectionBounds;
+    if (bounds.isEmpty()) return false;
+    const x = bounds.centerX();
+    const y = bounds.centerY();
+    this.CancelSmartScriptWork();
+    this.TransformSelectionUndoable(multiplyMatrix(multiplyMatrix(createTranslationMatrix(-x, -y), matrix),
+      createTranslationMatrix(x, y)), name, false);
+    return true;
+  }
+
   TransformSelectionUndoable(matrix: Matrix3x2, name: string, scaleWidth: boolean = true): void {
     if (!this.HasSelection) {
       return;
