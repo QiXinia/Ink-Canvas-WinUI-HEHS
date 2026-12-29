@@ -1307,6 +1307,11 @@ public static class LocKeys
     public const string Controls_SelectionToolbar_Solid = "controls.selectionToolbar.solid";
     public const string Controls_SelectionToolbar_StartClosed = "controls.selectionToolbar.startClosed";
     public const string Controls_SelectionToolbar_Style = "controls.selectionToolbar.style";
+    public const string Controls_SelectionToolbar_StyleNatural = "controls.selectionToolbar.styleNatural";
+    public const string Controls_SelectionToolbar_StylePrint = "controls.selectionToolbar.stylePrint";
+    public const string Controls_SelectionToolbar_StyleRounded = "controls.selectionToolbar.styleRounded";
+    public const string Controls_SelectionToolbar_StyleRunning = "controls.selectionToolbar.styleRunning";
+    public const string Controls_SelectionToolbar_StyleSoftBrush = "controls.selectionToolbar.styleSoftBrush";
     public const string Controls_SelectionToolbar_Symmetry = "controls.selectionToolbar.symmetry";
     public const string Controls_SelectionToolbar_TableSettings = "controls.selectionToolbar.tableSettings";
     public const string Controls_SelectionToolbar_Thicker = "controls.selectionToolbar.thicker";
@@ -4885,6 +4890,12 @@ public static class LocKeys
     public const string Settings_Writing_SmartScript_OptimizeCjk = "settings.writing.smartScript.optimizeCjk";
     public const string Settings_Writing_SmartScript_StraightenStrokes = "settings.writing.smartScript.straightenStrokes";
     public const string Settings_Writing_SmartScript_Strong = "settings.writing.smartScript.strong";
+    public const string Settings_Writing_SmartScript_Style = "settings.writing.smartScript.style";
+    public const string Settings_Writing_SmartScript_StyleNatural = "settings.writing.smartScript.styleNatural";
+    public const string Settings_Writing_SmartScript_StylePrint = "settings.writing.smartScript.stylePrint";
+    public const string Settings_Writing_SmartScript_StyleRounded = "settings.writing.smartScript.styleRounded";
+    public const string Settings_Writing_SmartScript_StyleRunning = "settings.writing.smartScript.styleRunning";
+    public const string Settings_Writing_SmartScript_StyleSoftBrush = "settings.writing.smartScript.styleSoftBrush";
     public const string Settings_Writing_SmartScript_Subtle = "settings.writing.smartScript.subtle";
     public const string Settings_Writing_SmartScript_Title = "settings.writing.smartScript.title";
     public const string Settings_Writing_SpeedEraser_Note = "settings.writing.speedEraser.note";
