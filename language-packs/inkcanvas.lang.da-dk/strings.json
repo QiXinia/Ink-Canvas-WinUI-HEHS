@@ -825,6 +825,7 @@
   "board.file.insertVideo": "Indsæt video",
   "board.file.openBoard": "Åbn hele tavlen…",
   "board.file.openToPage": "Åbn i den aktuelle side…",
+  "board.file.pdfImageFallback": "PDF-sider indsat som billeder ({0}) kan blive uskarpe, når du zoomer ind.",
   "board.file.saveBoard": "Gem hele tavlen…",
   "board.file.savePage": "Gem aktuel side…",
   "board.image.exportFailed": "Billedet kunne ikke gemmes: {0}",

@@ -76,6 +76,7 @@
   "board.file.openBoard": "Gesamte Leinwand öffnen…",
   "board.file.insertVideo": "Video einfügen",
   "board.file.insertPdf": "PDF einfügen",
+  "board.file.pdfImageFallback": "Als Bilder eingefügte PDF-Seiten ({0}) können beim Vergrößern unscharf werden.",
   "board.exit.archiveFailed": "Die Leinwand konnte nicht archiviert werden; der Inhalt wurde beibehalten.\n{0}",
   "board.exit.activeInteraction": "Schließen Sie den aktuellen Strich oder das Ziehen ab, bevor Sie die Leinwand verlassen.",
   "board.exit.stillChanging": "Die Leinwand hat sich beim Speichern geändert; schließen Sie die Bearbeitung vor dem Verlassen ab.",

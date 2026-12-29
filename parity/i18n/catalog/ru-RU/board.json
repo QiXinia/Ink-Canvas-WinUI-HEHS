@@ -76,6 +76,7 @@
   "board.file.openBoard": "Открыть всю доску…",
   "board.file.insertVideo": "Вставить видео",
   "board.file.insertPdf": "Вставить PDF",
+  "board.file.pdfImageFallback": "Страницы PDF, вставленные как изображения ({0}), могут размываться при увеличении.",
   "board.exit.archiveFailed": "Не удалось архивировать доску; содержимое сохранено.\n{0}",
   "board.exit.activeInteraction": "Завершите текущий штрих или перетаскивание, прежде чем покинуть доску.",
   "board.exit.stillChanging": "Доска изменилась во время сохранения; завершите редактирование, прежде чем выходить.",

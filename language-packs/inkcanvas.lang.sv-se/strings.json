@@ -825,6 +825,7 @@
   "board.file.insertVideo": "Infoga video",
   "board.file.openBoard": "Öppna hela tavlan…",
   "board.file.openToPage": "Öppna i aktuell sida…",
+  "board.file.pdfImageFallback": "PDF-sidor som infogats som bilder ({0}) kan bli suddiga när du zoomar in.",
   "board.file.saveBoard": "Spara hela tavlan…",
   "board.file.savePage": "Spara aktuell sida…",
   "board.image.exportFailed": "Det gick inte att spara bilden: {0}",

@@ -825,6 +825,7 @@
   "board.file.insertVideo": "Video invoegen",
   "board.file.openBoard": "Heel bord openen…",
   "board.file.openToPage": "Openen in huidige pagina…",
+  "board.file.pdfImageFallback": "Als afbeelding ingevoegde PDF-pagina’s ({0}) kunnen onscherp worden als je inzoomt.",
   "board.file.saveBoard": "Heel bord opslaan…",
   "board.file.savePage": "Huidige pagina opslaan…",
   "board.image.exportFailed": "Kan de afbeelding niet opslaan: {0}",

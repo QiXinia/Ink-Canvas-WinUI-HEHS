@@ -76,6 +76,7 @@
   "board.file.openBoard": "Öppna hela tavlan…",
   "board.file.insertVideo": "Infoga video",
   "board.file.insertPdf": "Infoga PDF",
+  "board.file.pdfImageFallback": "PDF-sidor som infogats som bilder ({0}) kan bli suddiga när du zoomar in.",
   "board.exit.archiveFailed": "Det gick inte att arkivera tavlan; innehållet har behållits.\n{0}",
   "board.exit.activeInteraction": "Slutför aktuellt streck eller drag innan du lämnar tavlan.",
   "board.exit.stillChanging": "Tavlan ändrades under sparandet; slutför redigeringen innan du lämnar.",

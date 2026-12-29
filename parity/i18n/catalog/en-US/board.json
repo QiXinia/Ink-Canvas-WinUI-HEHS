@@ -76,6 +76,7 @@
   "board.file.openBoard": "Open whole board…",
   "board.file.insertVideo": "Insert video",
   "board.file.insertPdf": "Insert PDF",
+  "board.file.pdfImageFallback": "PDF pages inserted as images ({0}) may look blurry when you zoom in.",
   "board.exit.archiveFailed": "Could not archive the board; the content has been kept.\n{0}",
   "board.exit.activeInteraction": "Finish the current stroke or drag before leaving the board.",
   "board.exit.stillChanging": "The board changed while saving; finish editing before leaving.",

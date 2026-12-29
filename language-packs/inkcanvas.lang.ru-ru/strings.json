@@ -825,6 +825,7 @@
   "board.file.insertVideo": "Вставить видео",
   "board.file.openBoard": "Открыть всю доску…",
   "board.file.openToPage": "Открыть в текущую страницу…",
+  "board.file.pdfImageFallback": "Страницы PDF, вставленные как изображения ({0}), могут размываться при увеличении.",
   "board.file.saveBoard": "Сохранить всю доску…",
   "board.file.savePage": "Сохранить текущую страницу…",
   "board.image.exportFailed": "Не удалось сохранить изображение: {0}",

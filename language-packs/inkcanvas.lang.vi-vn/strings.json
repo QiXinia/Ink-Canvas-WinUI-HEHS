@@ -825,6 +825,7 @@
   "board.file.insertVideo": "Chèn video",
   "board.file.openBoard": "Mở toàn bộ bảng…",
   "board.file.openToPage": "Mở vào trang hiện tại…",
+  "board.file.pdfImageFallback": "Các trang PDF được chèn dưới dạng hình ảnh ({0}) có thể bị mờ khi phóng to.",
   "board.file.saveBoard": "Lưu toàn bộ bảng…",
   "board.file.savePage": "Lưu trang hiện tại…",
   "board.image.exportFailed": "Không thể lưu hình ảnh: {0}",

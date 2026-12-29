@@ -825,6 +825,7 @@
   "board.file.insertVideo": "Video einfügen",
   "board.file.openBoard": "Gesamte Leinwand öffnen…",
   "board.file.openToPage": "In aktuelle Seite öffnen…",
+  "board.file.pdfImageFallback": "Als Bilder eingefügte PDF-Seiten ({0}) können beim Vergrößern unscharf werden.",
   "board.file.saveBoard": "Gesamte Leinwand speichern…",
   "board.file.savePage": "Aktuelle Seite speichern…",
   "board.image.exportFailed": "Das Bild konnte nicht gespeichert werden: {0}",

@@ -76,6 +76,7 @@
   "board.file.openBoard": "Abrir lousa inteira…",
   "board.file.insertVideo": "Inserir vídeo",
   "board.file.insertPdf": "Inserir PDF",
+  "board.file.pdfImageFallback": "As páginas do PDF inseridas como imagens ({0}) podem ficar desfocadas ao ampliar.",
   "board.exit.archiveFailed": "Não foi possível arquivar a lousa; o conteúdo foi mantido.\n{0}",
   "board.exit.activeInteraction": "Conclua o traço ou arraste atual antes de sair da lousa.",
   "board.exit.stillChanging": "A lousa mudou durante o salvamento; conclua a edição antes de sair.",

@@ -76,6 +76,7 @@
   "board.file.openBoard": "فتح اللوحة بأكملها…",
   "board.file.insertVideo": "إدراج فيديو",
   "board.file.insertPdf": "إدراج PDF",
+  "board.file.pdfImageFallback": "قد تبدو صفحات PDF المُدرجة كصور ({0}) ضبابية عند التكبير.",
   "board.exit.archiveFailed": "تعذّرت أرشفة اللوحة؛ واحتُفظ بالمحتوى.\n{0}",
   "board.exit.activeInteraction": "أكمل الخط أو السحب الحالي قبل مغادرة اللوحة.",
   "board.exit.stillChanging": "تغيّرت اللوحة أثناء الحفظ؛ أكمل التعديل قبل المغادرة.",

@@ -76,6 +76,7 @@
   "board.file.openBoard": "Heel bord openen…",
   "board.file.insertVideo": "Video invoegen",
   "board.file.insertPdf": "PDF invoegen",
+  "board.file.pdfImageFallback": "Als afbeelding ingevoegde PDF-pagina’s ({0}) kunnen onscherp worden als je inzoomt.",
   "board.exit.archiveFailed": "Kan het bord niet archiveren; de inhoud is bewaard.\n{0}",
   "board.exit.activeInteraction": "Voltooi de huidige streek of sleepbeweging voordat je het bord verlaat.",
   "board.exit.stillChanging": "Het bord is gewijzigd tijdens het opslaan; voltooi het bewerken voordat je vertrekt.",

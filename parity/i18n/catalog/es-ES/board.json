@@ -76,6 +76,7 @@
   "board.file.openBoard": "Abrir toda la pizarra…",
   "board.file.insertVideo": "Insertar vídeo",
   "board.file.insertPdf": "Insertar PDF",
+  "board.file.pdfImageFallback": "Las páginas PDF insertadas como imágenes ({0}) pueden verse borrosas al ampliarlas.",
   "board.exit.archiveFailed": "No se pudo archivar la pizarra; el contenido se ha conservado.\n{0}",
   "board.exit.activeInteraction": "Termina el trazo o el arrastre actual antes de salir de la pizarra.",
   "board.exit.stillChanging": "La pizarra cambió mientras se guardaba; termina de editar antes de salir.",

@@ -828,6 +828,7 @@ export const K = {
   Board_File_InsertVideo: 'board.file.insertVideo',
   Board_File_OpenBoard: 'board.file.openBoard',
   Board_File_OpenToPage: 'board.file.openToPage',
+  Board_File_PdfImageFallback: 'board.file.pdfImageFallback',
   Board_File_SaveBoard: 'board.file.saveBoard',
   Board_File_SavePage: 'board.file.savePage',
   Board_Image_ExportFailed: 'board.image.exportFailed',

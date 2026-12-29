@@ -825,6 +825,7 @@
   "board.file.insertVideo": "Inserisci video",
   "board.file.openBoard": "Apri intera lavagna…",
   "board.file.openToPage": "Apri nella pagina corrente…",
+  "board.file.pdfImageFallback": "Le pagine PDF inserite come immagini ({0}) potrebbero risultare sfocate se ingrandite.",
   "board.file.saveBoard": "Salva intera lavagna…",
   "board.file.savePage": "Salva pagina corrente…",
   "board.image.exportFailed": "Impossibile salvare l'immagine: {0}",

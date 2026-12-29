@@ -76,6 +76,7 @@
   "board.file.openBoard": "開啟整個畫板…",
   "board.file.insertVideo": "插入影片",
   "board.file.insertPdf": "插入 PDF",
+  "board.file.pdfImageFallback": "有 {0} 頁 PDF 已以圖片方式插入，放大後可能不夠清晰。",
   "board.exit.archiveFailed": "白板存檔失敗，內容已保留。\n{0}",
   "board.exit.activeInteraction": "請先完成目前的筆畫或拖曳，再離開白板。",
   "board.exit.stillChanging": "儲存期間白板仍在變更，請完成編輯後再離開。",

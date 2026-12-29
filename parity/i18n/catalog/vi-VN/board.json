@@ -76,6 +76,7 @@
   "board.file.openBoard": "Mở toàn bộ bảng…",
   "board.file.insertVideo": "Chèn video",
   "board.file.insertPdf": "Chèn PDF",
+  "board.file.pdfImageFallback": "Các trang PDF được chèn dưới dạng hình ảnh ({0}) có thể bị mờ khi phóng to.",
   "board.exit.archiveFailed": "Không thể lưu trữ bảng; nội dung đã được giữ lại.\n{0}",
   "board.exit.activeInteraction": "Hoàn tất nét vẽ hoặc thao tác kéo hiện tại trước khi rời bảng.",
   "board.exit.stillChanging": "Bảng đã thay đổi trong khi lưu; hãy hoàn tất chỉnh sửa trước khi rời đi.",

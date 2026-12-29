@@ -76,6 +76,7 @@
   "board.file.openBoard": "Ouvrir tout le tableau…",
   "board.file.insertVideo": "Insérer une vidéo",
   "board.file.insertPdf": "Insérer un PDF",
+  "board.file.pdfImageFallback": "Les pages PDF insérées sous forme d’images ({0}) peuvent devenir floues à l’agrandissement.",
   "board.exit.archiveFailed": "Impossible d'archiver le tableau ; le contenu a été conservé.\n{0}",
   "board.exit.activeInteraction": "Terminez le trait ou le glissement en cours avant de quitter le tableau.",
   "board.exit.stillChanging": "Le tableau a changé pendant l'enregistrement ; terminez la modification avant de quitter.",

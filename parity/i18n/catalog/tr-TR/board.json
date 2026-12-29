@@ -76,6 +76,7 @@
   "board.file.openBoard": "Panonun tamamını aç…",
   "board.file.insertVideo": "Video ekle",
   "board.file.insertPdf": "PDF ekle",
+  "board.file.pdfImageFallback": "Resim olarak eklenen PDF sayfaları ({0}) yakınlaştırıldığında bulanık görünebilir.",
   "board.exit.archiveFailed": "Pano arşivlenemedi; içerik korundu.\n{0}",
   "board.exit.activeInteraction": "Panodan ayrılmadan önce geçerli çizgiyi veya sürüklemeyi tamamlayın.",
   "board.exit.stillChanging": "Kaydetme sırasında pano değişti; ayrılmadan önce düzenlemeyi tamamlayın.",

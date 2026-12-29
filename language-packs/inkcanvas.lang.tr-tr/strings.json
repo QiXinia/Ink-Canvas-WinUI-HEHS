@@ -825,6 +825,7 @@
   "board.file.insertVideo": "Video ekle",
   "board.file.openBoard": "Panonun tamamını aç…",
   "board.file.openToPage": "Geçerli sayfaya aç…",
+  "board.file.pdfImageFallback": "Resim olarak eklenen PDF sayfaları ({0}) yakınlaştırıldığında bulanık görünebilir.",
   "board.file.saveBoard": "Panonun tamamını kaydet…",
   "board.file.savePage": "Geçerli sayfayı kaydet…",
   "board.image.exportFailed": "Görsel kaydedilemedi: {0}",

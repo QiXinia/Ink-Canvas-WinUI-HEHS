@@ -825,6 +825,7 @@
   "board.file.insertVideo": "動画を挿入",
   "board.file.openBoard": "ボード全体を開く…",
   "board.file.openToPage": "現在のページに開く…",
+  "board.file.pdfImageFallback": "PDF のうち {0} ページを画像として挿入しました。拡大するとぼやける場合があります。",
   "board.file.saveBoard": "ボード全体を保存…",
   "board.file.savePage": "現在のページを保存…",
   "board.image.exportFailed": "画像を保存できませんでした: {0}",

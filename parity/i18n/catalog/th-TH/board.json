@@ -76,6 +76,7 @@
   "board.file.openBoard": "เปิดทั้งบอร์ด…",
   "board.file.insertVideo": "แทรกวิดีโอ",
   "board.file.insertPdf": "แทรก PDF",
+  "board.file.pdfImageFallback": "แทรกหน้า PDF จำนวน {0} หน้าเป็นรูปภาพแล้ว เมื่อขยายอาจเห็นภาพไม่ชัด",
   "board.exit.archiveFailed": "ไม่สามารถเก็บถาวรบอร์ดได้ เนื้อหาถูกเก็บไว้แล้ว\n{0}",
   "board.exit.activeInteraction": "ทำเส้นหรือการลากปัจจุบันให้เสร็จก่อนออกจากบอร์ด",
   "board.exit.stillChanging": "บอร์ดมีการเปลี่ยนแปลงระหว่างบันทึก ทำการแก้ไขให้เสร็จก่อนออก",

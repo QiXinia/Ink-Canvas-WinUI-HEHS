@@ -825,6 +825,7 @@
   "board.file.insertVideo": "Sisipkan video",
   "board.file.openBoard": "Buka seluruh papan…",
   "board.file.openToPage": "Buka ke halaman saat ini…",
+  "board.file.pdfImageFallback": "Halaman PDF yang disisipkan sebagai gambar ({0}) mungkin terlihat buram saat diperbesar.",
   "board.file.saveBoard": "Simpan seluruh papan…",
   "board.file.savePage": "Simpan halaman saat ini…",
   "board.image.exportFailed": "Tidak dapat menyimpan gambar: {0}",

@@ -832,6 +832,7 @@ public static class LocKeys
     public const string Board_File_InsertVideo = "board.file.insertVideo";
     public const string Board_File_OpenBoard = "board.file.openBoard";
     public const string Board_File_OpenToPage = "board.file.openToPage";
+    public const string Board_File_PdfImageFallback = "board.file.pdfImageFallback";
     public const string Board_File_SaveBoard = "board.file.saveBoard";
     public const string Board_File_SavePage = "board.file.savePage";
     public const string Board_Image_ExportFailed = "board.image.exportFailed";

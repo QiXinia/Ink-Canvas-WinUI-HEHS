@@ -825,6 +825,7 @@
   "board.file.insertVideo": "वीडियो सम्मिलित करें",
   "board.file.openBoard": "पूरा बोर्ड खोलें…",
   "board.file.openToPage": "वर्तमान पृष्ठ में खोलें…",
+  "board.file.pdfImageFallback": "इमेज के रूप में जोड़े गए PDF पेज ({0}) ज़ूम करने पर धुंधले दिख सकते हैं।",
   "board.file.saveBoard": "पूरा बोर्ड सहेजें…",
   "board.file.savePage": "वर्तमान पृष्ठ सहेजें…",
   "board.image.exportFailed": "छवि सहेजी नहीं जा सकी: {0}",

@@ -76,6 +76,7 @@
   "board.file.openBoard": "Apri intera lavagna…",
   "board.file.insertVideo": "Inserisci video",
   "board.file.insertPdf": "Inserisci PDF",
+  "board.file.pdfImageFallback": "Le pagine PDF inserite come immagini ({0}) potrebbero risultare sfocate se ingrandite.",
   "board.exit.archiveFailed": "Impossibile archiviare la lavagna; il contenuto è stato conservato.\n{0}",
   "board.exit.activeInteraction": "Completa il tratto o il trascinamento corrente prima di uscire dalla lavagna.",
   "board.exit.stillChanging": "La lavagna è cambiata durante il salvataggio; completa la modifica prima di uscire.",

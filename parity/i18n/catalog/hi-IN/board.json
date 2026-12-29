@@ -76,6 +76,7 @@
   "board.file.openBoard": "पूरा बोर्ड खोलें…",
   "board.file.insertVideo": "वीडियो सम्मिलित करें",
   "board.file.insertPdf": "PDF सम्मिलित करें",
+  "board.file.pdfImageFallback": "इमेज के रूप में जोड़े गए PDF पेज ({0}) ज़ूम करने पर धुंधले दिख सकते हैं।",
   "board.exit.archiveFailed": "बोर्ड संग्रहीत नहीं किया जा सका; सामग्री सुरक्षित रखी गई है।\n{0}",
   "board.exit.activeInteraction": "बोर्ड छोड़ने से पहले वर्तमान स्ट्रोक या खींचने की क्रिया पूरी करें।",
   "board.exit.stillChanging": "सहेजते समय बोर्ड बदला गया; छोड़ने से पहले संपादन पूरा करें।",

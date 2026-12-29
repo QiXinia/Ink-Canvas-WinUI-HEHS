@@ -825,6 +825,7 @@
   "board.file.insertVideo": "แทรกวิดีโอ",
   "board.file.openBoard": "เปิดทั้งบอร์ด…",
   "board.file.openToPage": "เปิดเข้าสู่หน้าปัจจุบัน…",
+  "board.file.pdfImageFallback": "แทรกหน้า PDF จำนวน {0} หน้าเป็นรูปภาพแล้ว เมื่อขยายอาจเห็นภาพไม่ชัด",
   "board.file.saveBoard": "บันทึกทั้งบอร์ด…",
   "board.file.savePage": "บันทึกหน้าปัจจุบัน…",
   "board.image.exportFailed": "ไม่สามารถบันทึกรูปภาพ: {0}",

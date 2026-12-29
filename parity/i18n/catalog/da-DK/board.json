@@ -76,6 +76,7 @@
   "board.file.openBoard": "Åbn hele tavlen…",
   "board.file.insertVideo": "Indsæt video",
   "board.file.insertPdf": "Indsæt PDF",
+  "board.file.pdfImageFallback": "PDF-sider indsat som billeder ({0}) kan blive uskarpe, når du zoomer ind.",
   "board.exit.archiveFailed": "Tavlen kunne ikke arkiveres; indholdet er bevaret.\n{0}",
   "board.exit.activeInteraction": "Afslut den aktuelle streg eller det aktuelle træk, før du forlader tavlen.",
   "board.exit.stillChanging": "Tavlen ændrede sig under lagring; afslut redigeringen, før du forlader den.",

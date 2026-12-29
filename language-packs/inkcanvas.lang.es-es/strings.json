@@ -825,6 +825,7 @@
   "board.file.insertVideo": "Insertar vídeo",
   "board.file.openBoard": "Abrir toda la pizarra…",
   "board.file.openToPage": "Abrir en la página actual…",
+  "board.file.pdfImageFallback": "Las páginas PDF insertadas como imágenes ({0}) pueden verse borrosas al ampliarlas.",
   "board.file.saveBoard": "Guardar toda la pizarra…",
   "board.file.savePage": "Guardar página actual…",
   "board.image.exportFailed": "No se pudo guardar la imagen: {0}",

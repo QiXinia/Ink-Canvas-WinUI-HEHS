@@ -825,6 +825,7 @@
   "board.file.insertVideo": "插入影片",
   "board.file.openBoard": "開啟整個畫板…",
   "board.file.openToPage": "開啟到目前頁…",
+  "board.file.pdfImageFallback": "有 {0} 頁 PDF 已以圖片方式插入，放大後可能不夠清晰。",
   "board.file.saveBoard": "儲存整個畫板…",
   "board.file.savePage": "儲存目前頁…",
   "board.image.exportFailed": "存為圖片失敗：{0}",

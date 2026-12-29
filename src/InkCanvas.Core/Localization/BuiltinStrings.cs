@@ -836,6 +836,7 @@ public static class BuiltinStrings
             ["board.file.insertVideo"] = "Insert video",
             ["board.file.openBoard"] = "Open whole board…",
             ["board.file.openToPage"] = "Open into current page…",
+            ["board.file.pdfImageFallback"] = "PDF pages inserted as images ({0}) may look blurry when you zoom in.",
             ["board.file.saveBoard"] = "Save whole board…",
             ["board.file.savePage"] = "Save current page…",
             ["board.image.exportFailed"] = "Could not save the image: {0}",

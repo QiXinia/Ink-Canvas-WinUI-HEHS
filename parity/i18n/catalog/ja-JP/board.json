@@ -76,6 +76,7 @@
   "board.file.openBoard": "ボード全体を開く…",
   "board.file.insertVideo": "動画を挿入",
   "board.file.insertPdf": "PDF を挿入",
+  "board.file.pdfImageFallback": "PDF のうち {0} ページを画像として挿入しました。拡大するとぼやける場合があります。",
   "board.exit.archiveFailed": "ボードのアーカイブに失敗しました。内容は保持されています。\n{0}",
   "board.exit.activeInteraction": "ボードを離れる前に、現在のストロークまたはドラッグを完了してください。",
   "board.exit.stillChanging": "保存中にボードが変更されました。編集を完了してから離れてください。",

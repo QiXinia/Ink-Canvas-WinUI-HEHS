@@ -76,6 +76,7 @@
   "board.file.openBoard": "Buka seluruh papan…",
   "board.file.insertVideo": "Sisipkan video",
   "board.file.insertPdf": "Sisipkan PDF",
+  "board.file.pdfImageFallback": "Halaman PDF yang disisipkan sebagai gambar ({0}) mungkin terlihat buram saat diperbesar.",
   "board.exit.archiveFailed": "Tidak dapat mengarsipkan papan; konten telah dipertahankan.\n{0}",
   "board.exit.activeInteraction": "Selesaikan goresan atau seret saat ini sebelum meninggalkan papan.",
   "board.exit.stillChanging": "Papan berubah saat menyimpan; selesaikan pengeditan sebelum pergi.",

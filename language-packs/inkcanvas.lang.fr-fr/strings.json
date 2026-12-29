@@ -825,6 +825,7 @@
   "board.file.insertVideo": "Insérer une vidéo",
   "board.file.openBoard": "Ouvrir tout le tableau…",
   "board.file.openToPage": "Ouvrir dans la page actuelle…",
+  "board.file.pdfImageFallback": "Les pages PDF insérées sous forme d’images ({0}) peuvent devenir floues à l’agrandissement.",
   "board.file.saveBoard": "Enregistrer tout le tableau…",
   "board.file.savePage": "Enregistrer la page actuelle…",
   "board.image.exportFailed": "Impossible d'enregistrer l'image : {0}",

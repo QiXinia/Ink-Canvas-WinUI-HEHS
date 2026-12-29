@@ -825,6 +825,7 @@
   "board.file.insertVideo": "Inserir vídeo",
   "board.file.openBoard": "Abrir lousa inteira…",
   "board.file.openToPage": "Abrir na página atual…",
+  "board.file.pdfImageFallback": "As páginas do PDF inseridas como imagens ({0}) podem ficar desfocadas ao ampliar.",
   "board.file.saveBoard": "Salvar lousa inteira…",
   "board.file.savePage": "Salvar página atual…",
   "board.image.exportFailed": "Não foi possível salvar a imagem: {0}",
