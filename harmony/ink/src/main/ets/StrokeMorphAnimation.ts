@@ -8,6 +8,8 @@ const MAX_MORPHS = 64;
 const MAX_MORPH_POINTS = 4096;
 const MAX_POINTS_PER_STROKE = 256;
 
+export enum StrokeMorphStart { None, Started, Retargeted }
+
 export function morphEase(progress: number): number {
   const rest = 1 - Math.min(1, Math.max(0, progress));
   return 1 - rest * rest * rest;
@@ -55,6 +57,7 @@ function visibleDelta(a: InkStroke, b: InkStroke): boolean {
 class StrokeMorphAnimation {
   readonly preview: InkStroke;
   readonly version: number;
+  progress: number = 0;
   private from: InkPoint[];
   private target: InkPoint[];
   private start: number;
@@ -78,6 +81,8 @@ class StrokeMorphAnimation {
   update(now: number): boolean {
     if (now >= this.start + this.duration) return false;
     const t = morphEase((now - this.start) / this.duration);
+    if (t === this.progress && this.preview.Count > 0) return true;
+    this.progress = t;
     this.preview.restorePoints(this.from.map((point: InkPoint, i: number): InkPoint =>
       interpolate(point, this.target[i], t, this.target[i].TimeMs)));
     return true;
@@ -91,12 +96,13 @@ export class StrokeMorphs {
 
   clear(): void { this.entries.clear(); }
 
-  retarget(updates: Map<InkStroke, InkStroke>, now: number, online: boolean): void {
+  retarget(updates: Map<InkStroke, InkStroke>, now: number, online: boolean): StrokeMorphStart {
     if (updates.size > MAX_MORPHS) {
       this.clear();
-      return;
+      return StrokeMorphStart.None;
     }
     let points = 0;
+    let started = StrokeMorphStart.None;
     for (const stroke of this.entries.keys()) if (!updates.has(stroke)) points += stroke.Count;
     updates.forEach((target: InkStroke, previous: InkStroke): void => {
       const existing = this.entries.get(previous);
@@ -105,14 +111,21 @@ export class StrokeMorphs {
       if (source.Count === 0 || target.Count === 0 || Math.max(source.Count, target.Count) > MAX_POINTS_PER_STROKE ||
         this.entries.size >= MAX_MORPHS || points + target.Count > MAX_MORPH_POINTS || !visibleDelta(source, target)) return;
       this.entries.set(target, new StrokeMorphAnimation(source, target, now, online ? ONLINE_MORPH_MS : SELECTION_MORPH_MS));
+      if (source !== previous) started = StrokeMorphStart.Retargeted;
+      else if (started === StrokeMorphStart.None) started = StrokeMorphStart.Started;
       points += target.Count;
     });
+    return started;
   }
 
-  advance(now: number): void {
+  advance(now: number): boolean {
+    let different = false;
     this.entries.forEach((morph: StrokeMorphAnimation, target: InkStroke): void => {
+      const previous = morph.progress;
       if (morph.version !== target.GeometryVersion || !morph.update(now)) this.entries.delete(target);
+      else if (morph.progress !== previous) different = true;
     });
+    return different;
   }
 
   get(target: InkStroke): InkStroke | undefined { return this.entries.get(target)?.preview; }

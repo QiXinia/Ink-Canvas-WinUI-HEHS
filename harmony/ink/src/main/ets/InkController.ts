@@ -108,7 +108,7 @@ import {
 } from './ControllerTypes';
 import type { ISelectionElement, ElementSnapshot } from './ControllerTypes';
 import { InkDotAnimation } from './InkDotAnimation';
-import { StrokeMorphs } from './StrokeMorphAnimation';
+import { StrokeMorphs, StrokeMorphStart } from './StrokeMorphAnimation';
 import { InkPlayback } from './InkPlayback';
 import type { LaserPoint, HandlePoint } from './Renderer';
 import { DrawingObject, LayerAction, sortDrawingObjects, nextLayerOrder, arrangeObjects } from './DrawingObject';
@@ -537,6 +537,16 @@ export interface SmartScriptJob {
 
 export enum SmartScriptApplyResult { Applied, Unchanged, Discarded }
 
+export enum SmartScriptMorphEvent {
+  Armed = 'armed', Disabled = 'disabled', NotPen = 'input-ineligible', Held = 'held-line', Reader = 'reader-ink',
+  Off = 'mode-off', Ineligible = 'raw-ink-ineligible', Unchanged = 'geometry-unchanged',
+  SystemMotion = 'system-motion-reduced', AppMotion = 'app-motion-reduced', OutsideBoard = 'outside-whiteboard',
+  Unavailable = 'canvas-unavailable', Budget = 'scene-budget', NoPose = 'no-visible-pose',
+  Online = 'online-started', Selection = 'selection-started', OnlineRetarget = 'online-retargeted',
+  SelectionRetarget = 'selection-retargeted', Retargeted = 'retargeted', Superseded = 'superseded',
+  Finished = 'finished', Interrupted = 'interrupted'
+}
+
 export class InkController {
   Document: InkDocument;
   History: UndoStack;
@@ -589,6 +599,7 @@ export class InkController {
   SmartScriptWorkCanceled: VoidCallback | null = null;
   readonly SmartScriptMorphs: StrokeMorphs = new StrokeMorphs();
   SmartScriptMorphTime: (() => number | null) | null = null;
+  SmartScriptMorphEvent: ((event: SmartScriptMorphEvent) => void) | null = null;
   SmartScriptCharacterSpacing: number = 1;
   SmartScriptLineSpacing: number = 1;
   SmartScriptStraightenStrokes: boolean = true;
@@ -2004,6 +2015,11 @@ export class InkController {
       return;
     }
     const reader = name === 'ink' ? this.ReaderInkContext?.() ?? null : null;
+    if (name === 'ink' && this.SmartScriptMorphEvent !== null) {
+      if (reader !== null) this.SmartScriptMorphEvent(SmartScriptMorphEvent.Reader);
+      else if (lineEndpointHeld) this.SmartScriptMorphEvent(SmartScriptMorphEvent.Held);
+      else if (!freehand) this.SmartScriptMorphEvent(SmartScriptMorphEvent.NotPen);
+    }
     if (freehand && reader !== null && reader.enabled) {
       strokes = [refineReaderPen(strokes[0], this.Document.Strokes, reader)];
     }
@@ -2125,7 +2141,14 @@ export class InkController {
   }
 
   private tryCommitSmartScript(stroke: InkStroke, name: string): boolean {
-    if (this.smartScriptMode === SmartScriptMode.Off || !isRawSmartScriptInk(stroke)) return false;
+    if (this.smartScriptMode === SmartScriptMode.Off) {
+      this.SmartScriptMorphEvent?.(SmartScriptMorphEvent.Off);
+      return false;
+    }
+    if (!isRawSmartScriptInk(stroke)) {
+      this.SmartScriptMorphEvent?.(SmartScriptMorphEvent.Ineligible);
+      return false;
+    }
     const options = this.scriptOptions(this.smartScriptMode);
     const profile = `${this.smartScriptMode}|${options.characterSpacing}|${options.lineSpacing}|` +
       `${options.straightenStrokes}|${options.levelBaseline}|${options.optimizeCjk}`;
@@ -2139,7 +2162,10 @@ export class InkController {
     }
     this.smartScriptProfile = profile;
     const updates = refineStableSmartScriptOnline(stroke, this.smartScriptRecent, options);
-    if (updates.size === 0) return false;
+    if (updates.size === 0) {
+      this.SmartScriptMorphEvent?.(SmartScriptMorphEvent.Unchanged);
+      return false;
+    }
     const latest = updates.get(stroke) ?? stroke;
     updates.delete(stroke);
     const reverse = this.reverseStrokeUpdates(updates);
@@ -2168,7 +2194,12 @@ export class InkController {
       this.SmartScriptMorphs.clear();
       return;
     }
-    this.SmartScriptMorphs.retarget(updates, now, online);
+    const result = this.SmartScriptMorphs.retarget(updates, now, online);
+    if (this.SmartScriptMorphEvent === null) return;
+    if (result === StrokeMorphStart.None) this.SmartScriptMorphEvent(SmartScriptMorphEvent.NoPose);
+    else if (result === StrokeMorphStart.Retargeted) {
+      this.SmartScriptMorphEvent(online ? SmartScriptMorphEvent.OnlineRetarget : SmartScriptMorphEvent.SelectionRetarget);
+    } else this.SmartScriptMorphEvent(online ? SmartScriptMorphEvent.Online : SmartScriptMorphEvent.Selection);
   }
 
   private reverseStrokeUpdates(updates: Map<InkStroke, InkStroke>): Map<InkStroke, InkStroke> {

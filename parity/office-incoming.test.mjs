@@ -39,10 +39,10 @@ const compile = code => stripTypeScriptTypes(code, { mode: 'transform' });
 // corresponding window lifecycle are the only platform services this harness supplies.
 const abilitySource = compile(main('ets/entryability/EntryAbility.ets')
   .replace(/^import .*;$/gm, '').replace('export default class', 'class'));
-function ability(getSharedData, phone = true, onChange = noop) {
+function ability(getSharedData, phone = true, onChange = noop, debug = false) {
   const values = new Map();
   const host = runInNewContext(abilitySource + '\nnew EntryAbility()', {
-    ...grants, UIAbility: class {}, systemShare: { getSharedData }, canIUse: () => true,
+    ...grants, DEBUG: debug, UIAbility: class {}, systemShare: { getSharedData }, canIUse: () => true,
     isPhone: () => phone, is2in1: () => false, supportsTabletToolbar: () => false,
     applySavedLanguage: noop, INKCAST_STOP: '', hilog: { info: noop },
     AppStorage: { setOrCreate(key, value) {
@@ -65,6 +65,22 @@ test('Harmony declares exactly the shared single-file document types for ShareKi
     assert.deepEqual(grants.parseSharedFile(opaque, utd, 1, own), { uri: opaque, format });
     assert.deepEqual(grants.pendingDocument(JSON.stringify({ uri: opaque, format }), own), { uri: opaque, format });
   }
+});
+
+test('Harmony debug-only diagnostics accepts explicit bool flags on cold and warm starts', () => {
+  const key = 'inkcanvasSmartScriptFrames';
+  const launch = value => ({ action: 'ohos.want.action.home', parameters: { [key]: value } });
+  const diagnostic = ability(noop, true, noop, true);
+  const release = ability(noop);
+  diagnostic.host.onCreate(launch('true'));
+  assert.equal(diagnostic.values.has(key), false);
+  diagnostic.host.onNewWant(launch(true));
+  assert.equal(diagnostic.values.get(key), true);
+  diagnostic.host.onNewWant(launch(false));
+  assert.equal(diagnostic.values.get(key), false);
+  release.host.onCreate(launch(true));
+  release.host.onNewWant(launch(true));
+  assert.equal(release.values.has(key), false);
 });
 
 test('cold and warm ShareKit, direct open and late callbacks preserve the latest valid single grant', async () => {
@@ -137,7 +153,8 @@ const handlers = ['canReceiveDocument', 'workspaceHasContent', 'writingInProgres
   'handleKey', 'openBoard', 'exitBoard', 'syncBoard', 'applyInkColor', 'toggleSideBoard', 'rememberBoardPage', 'canReplaceCourseware',
   'startCourseware', 'exitCourseware', 'openPdfCourseware', 'loadPdfCourseware', 'openCourseware', 'cancelCoursewarePassword',
   'deleteImportedPdf', 'prepareBoardInsertion', 'documentViewport', 'updateCoursewareTransform', 'unlockCoursewarePdf',
-  'incomingChanged', 'onPageShow', 'onPageHide', 'stopSmartScriptPaint', 'undoAction', 'redoAction', 'syncHistoryButtons',
+  'incomingChanged', 'onPageShow', 'onPageHide', 'stopSmartScriptPaint', 'refreshSystemMotionPreference',
+  'undoAction', 'redoAction', 'syncHistoryButtons',
   'clearBoardPage', 'confirmPageRemoval', 'showCoursewarePage', 'setPdfReadingMode', 'resetCoursewareViewport',
   'toolAvailable', 'handleAction', 'handleMobileCommand', 'leaveMobileSheet', 'handleBoardCommand', 'clampBarToWindow', 'switchBoardLayer',
   'addBoardLayer', 'syncBoardLayers', 'confirmLayerRemoval', 'askDecision', 'finishDecision',
@@ -177,7 +194,7 @@ function page(kit = {}) {
     incomingCourseware: '', barPointerId: -1, formulaPointer: -1, dragAsset: null, coursewareReturn: null,
     getUIContext: () => ({ getHostContext: () => context }), updatePdfHighlights: noop,
     pdfReading: null, pdfPanPoints: new Map(), coursewarePanX: 0, coursewarePanY: 0, coursewareZoom: 1,
-    scrollMotion: new DocumentScroll(), scrollTicket: 0, smartScriptFrameTimer: -1,
+    scrollMotion: new DocumentScroll(), scrollTicket: 0, smartScriptFrameTimer: -1, smartScriptFrameDiagnostics: null,
     inkCastForeground: { setVisible: noop }, flushCoursewareCheckpoint: noop, scheduleCoursewareCheckpoint: noop,
     pptAudioPlayer: null, videoControllers: new Map(), classroomPanel: '', pptMediaPath: '',
     overlayBlocksInk: () => !!p.overlay, wordDraftChanged: () => false, coursewareBusy: false,

@@ -2,10 +2,11 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { InkDocument, InkPoint, InkStroke, SmartScriptMode, StrokeAttributes } from '@inkcanvas/core';
-import { InkController } from '../harmony/ink/src/main/ets/InkController.ts';
+import { InkController, SmartScriptMorphEvent } from '../harmony/ink/src/main/ets/InkController.ts';
 import { InkTool, PointerKind, PointerSample } from '../harmony/ink/src/main/ets/ControllerTypes.ts';
 import { Invalidation, InkScene } from '../harmony/ink/src/main/ets/Renderer.ts';
-import { morphEase, ONLINE_MORPH_MS, SELECTION_MORPH_MS, StrokeMorphs } from '../harmony/ink/src/main/ets/StrokeMorphAnimation.ts';
+import { morphEase, ONLINE_MORPH_MS, SELECTION_MORPH_MS, StrokeMorphs, StrokeMorphStart } from '../harmony/ink/src/main/ets/StrokeMorphAnimation.ts';
+import { SmartScriptFrameDiagnostics } from '../harmony/entry/src/main/ets/pages/SmartScriptFrameDiagnostics.ts';
 import { loadAdapter } from './node/arkts-adapter.mjs';
 
 const vector = JSON.parse(readFileSync(new URL('../shared/mobile/ink-morph.json', import.meta.url), 'utf8'));
@@ -30,11 +31,12 @@ test('Harmony morph uses shared timing and restarts from the pose already painte
   const target = stroke(vector.target);
   const redirected = stroke(vector.retarget);
   const morph = new StrokeMorphs();
-  morph.retarget(new Map([[from, target]]), 10, true);
+  assert.equal(morph.retarget(new Map([[from, target]]), 10, true), StrokeMorphStart.Started);
   assert.deepEqual(points(morph.get(target)), vector.from);
-  morph.advance(105);
+  assert.equal(morph.advance(105), true);
+  assert.equal(morph.advance(105), false);
   assert.deepEqual(points(morph.get(target)), vector.onlineHalf);
-  morph.retarget(new Map([[target, redirected]]), 115, false);
+  assert.equal(morph.retarget(new Map([[target, redirected]]), 115, false), StrokeMorphStart.Retargeted);
   assert.equal(morph.get(target), undefined);
   assert.deepEqual(points(morph.get(redirected)), vector.onlineHalf);
   morph.advance(225);
@@ -48,6 +50,27 @@ test('Harmony morph uses shared timing and restarts from the pose already painte
   assert.deepEqual(points(redirected), vector.retarget);
   morph.advance(335);
   assert.equal(morph.active, false);
+});
+
+test('Harmony frame diagnostics measures repaint-to-repaint time, transitions and terminal states', () => {
+  const output = [];
+  const trace = new SmartScriptFrameDiagnostics((...fields) => output.push(fields));
+  const stages = SmartScriptMorphEvent;
+  trace.event(stages.Armed, 100);
+  trace.event(stages.SystemMotion, 150);
+  trace.paint(152, false, false, stages.Interrupted);
+  trace.event(stages.Online, 170);
+  trace.paint(172, true, true, null);
+  trace.paint(172, true, false, null);
+  trace.paint(219, true, true, null);
+  trace.event(stages.SelectionRetarget, 241);
+  trace.paint(244, true, true, null);
+  trace.paint(460, false, false, stages.Finished);
+  trace.paint(461, false, false, stages.Interrupted);
+  assert.deepEqual(output, [
+    ['armed', 0, 0, false], ['system-motion-reduced', 0, 0, false], ['online-started', 0, 0, false],
+    ['retargeted', 3, 69, true], ['selection-retargeted', 0, 0, false], ['finished', 2, 216, false]
+  ]);
 });
 
 test('Harmony morph resamples arc length, invalidates edited strokes and bounds dense edits', () => {

@@ -134,7 +134,8 @@ import {
   PalmTouchMode,
   sceneCommandForStroke,
   Invalidation,
-  SmartScriptApplyResult
+  SmartScriptApplyResult,
+  SmartScriptMorphEvent
 } from '@inkcanvas/ink';
 import type { DrawCommand, SceneSelectionInput, ISelectionElement, SmartScriptJob } from '@inkcanvas/ink';
 import type { AnnotatedPdfResult, PagePlacement } from '@inkcanvas/platform';
@@ -277,7 +278,9 @@ import { UndoStack } from '@inkcanvas/core';
 import { textRecognition } from '@kit.CoreVisionKit';
 import { pasteboard, BusinessError, systemDateTime } from '@kit.BasicServicesKit';
 import { common, ConfigurationConstant } from '@kit.AbilityKit';
-import { VERSION_NAME } from 'BuildProfile';
+import { DEBUG, VERSION_NAME } from 'BuildProfile';
+import { hilog } from '@kit.PerformanceAnalysisKit';
+import { SmartScriptFrameDiagnostics } from './SmartScriptFrameDiagnostics';
 import { util } from '@kit.ArkTS';
 import { url as arkUrl } from '@kit.ArkTS';
 import { image } from '@kit.ImageKit';
@@ -676,6 +679,9 @@ struct Index {
   // G6 落点成形动画驱动（16ms 帧步进；动画清空后自停）。
   private dotTimer: number = -1;
   private smartScriptFrameTimer: number = -1;
+  @StorageProp('inkcanvasSmartScriptFrames') @Watch('smartScriptFramesChanged') smartScriptFrames: boolean = false;
+  private smartScriptFrameDiagnostics: SmartScriptFrameDiagnostics | null = null;
+  private smartScriptPosePainted: boolean = false;
   private smartScriptPaintDocument: InkDocument | null = null;
   private smartScriptPaintView: number[] = [];
   private smartScriptRepaintOnShow: boolean = false;
@@ -975,6 +981,8 @@ struct Index {
     this.controller.CancelSmartScriptWork();
     this.controller.SmartScriptMorphTime = null;
     this.stopSmartScriptPaint();
+    this.controller.SmartScriptMorphEvent = null;
+    this.smartScriptFrameDiagnostics = null;
     this.stopCloudScreen();
     if (this.railRefreshTimer >= 0) clearTimeout(this.railRefreshTimer);
     this.railRefreshTimer = -1;
@@ -1123,12 +1131,9 @@ struct Index {
     } catch (e) {
       this.symbolIcons = false;
     }
-    try {
-      this.systemReduceMotion = systemMotionReduced(getContext(this) as common.UIAbilityContext);
-    } catch (e) {
-      this.systemReduceMotion = false;
-    }
+    this.refreshSystemMotionPreference();
     this.loadUiPrefs();
+    this.smartScriptFramesChanged();
     this.syncInkCast();
     setTimeout(() => {
       this.applyWindowTransparency();
@@ -1274,6 +1279,11 @@ struct Index {
 
   private isMotionReduced(): boolean {
     return this.reduceMotion || this.systemReduceMotion;
+  }
+
+  private refreshSystemMotionPreference(): void {
+    try { this.systemReduceMotion = systemMotionReduced(getContext(this) as common.UIAbilityContext); }
+    catch { this.systemReduceMotion = false; }
   }
 
   private toolAvailable(id: string): boolean {
@@ -4210,6 +4220,7 @@ struct Index {
   }
 
   onPageShow(): void {
+    this.refreshSystemMotionPreference();
     this.inkCastForeground.setVisible(true);
     if (this.settingsOpen && this.settingsPage === SettingsPage.Extensions) void this.refreshEasyTierNetworks();
     this.scanBackground = false;
@@ -7175,6 +7186,7 @@ struct Index {
       if (stroke === undefined || (animate && visible === null && this.controller.IsAnimatingDot(stroke))) continue;
       const transform = preview && this.controller.IsPreviewStroke(stroke) ? this.controller.SelectionPreviewTransform : null;
       const pose = visible === null && !preview ? morph.get(stroke) : undefined;
+      if (pose !== undefined) this.smartScriptPosePainted = true;
       frame.ink.push(visible === null && pose === undefined ? this.committedCommands.get(stroke, this.inkSmoothEnabled, transform) :
         sceneCommandForStroke(pose ?? stroke, this.inkSmoothEnabled, transform));
     }
@@ -7198,6 +7210,29 @@ struct Index {
     return systemDateTime.getUptime(systemDateTime.TimeType.STARTUP, true) / 1e6;
   }
 
+  private smartScriptFramesChanged(): void {
+    if (!DEBUG) return;
+    const diagnostics = this.smartScriptFrameDiagnostics;
+    if (!this.smartScriptFrames) {
+      diagnostics?.end(SmartScriptMorphEvent.Disabled, this.smartScriptPaintTime());
+      this.smartScriptFrameDiagnostics = null;
+      this.controller.SmartScriptMorphEvent = null;
+      return;
+    }
+    if (diagnostics !== null) return;
+    this.smartScriptFrameDiagnostics = new SmartScriptFrameDiagnostics(
+      (stage: SmartScriptMorphEvent, frames: number, elapsedMs: number, distinct: boolean): void => {
+        hilog.info(0, 'InkCanvasMorph', 'stage=%{public}s frames=%{public}d elapsedMs=%{public}d distinct=%{public}d',
+          stage, frames, elapsedMs, distinct ? 1 : 0);
+      });
+    this.controller.SmartScriptMorphEvent = (stage: SmartScriptMorphEvent): void => this.noteSmartScriptFrame(stage);
+    this.noteSmartScriptFrame(SmartScriptMorphEvent.Armed);
+  }
+
+  private noteSmartScriptFrame(stage: SmartScriptMorphEvent): void {
+    if (this.smartScriptFrameDiagnostics !== null) this.smartScriptFrameDiagnostics.event(stage, this.smartScriptPaintTime());
+  }
+
   private smartScriptPaintAllowed(): boolean {
     return this.renderer !== null && this.boardOpen && !this.scanBackground && !this.isMotionReduced() && !this.replayOpen &&
       !this.controller.IsViewManipulating && this.controller.Playback === null && this.controller.PreviewStrokes === null &&
@@ -7210,11 +7245,24 @@ struct Index {
   }
 
   private startSmartScriptPaint(): number | null {
-    if (!this.smartScriptPaintAllowed()) return null;
+    if (!this.smartScriptPaintAllowed()) {
+      if (this.smartScriptFrameDiagnostics !== null) {
+        if (!this.boardOpen) this.noteSmartScriptFrame(SmartScriptMorphEvent.OutsideBoard);
+        else if (this.systemReduceMotion) this.noteSmartScriptFrame(SmartScriptMorphEvent.SystemMotion);
+        else if (this.reduceMotion) this.noteSmartScriptFrame(SmartScriptMorphEvent.AppMotion);
+        else if (this.controller.Document.Count > 256 || this.board.Current.Images.length + this.board.Current.Media.length > 2) {
+          this.noteSmartScriptFrame(SmartScriptMorphEvent.Budget);
+        } else this.noteSmartScriptFrame(SmartScriptMorphEvent.Unavailable);
+      }
+      return null;
+    }
     let points = 0;
     for (const stroke of this.controller.Document.Strokes) {
       points += stroke.Count;
-      if (points > 8000) return null;
+      if (points > 8000) {
+        this.noteSmartScriptFrame(SmartScriptMorphEvent.Budget);
+        return null;
+      }
     }
     const view = this.smartScriptViewport();
     if (this.smartScriptPaintDocument !== this.controller.Document ||
@@ -7226,21 +7274,24 @@ struct Index {
     return this.smartScriptPaintTime();
   }
 
-  private stopSmartScriptPaint(): void {
+  private stopSmartScriptPaint(report: boolean = true): void {
     if (this.smartScriptFrameTimer >= 0) clearTimeout(this.smartScriptFrameTimer);
     this.smartScriptFrameTimer = -1;
     this.smartScriptPaintDocument = null;
     this.controller.SmartScriptMorphs.clear();
+    if (report && this.smartScriptFrameDiagnostics !== null) {
+      this.smartScriptFrameDiagnostics.end(SmartScriptMorphEvent.Interrupted, this.smartScriptPaintTime());
+    }
   }
 
-  private advanceSmartScriptPaint(): void {
-    if (!this.controller.SmartScriptMorphs.active) return;
+  private advanceSmartScriptPaint(): boolean {
+    if (!this.controller.SmartScriptMorphs.active) return false;
     if (!this.smartScriptPaintAllowed() || this.smartScriptPaintDocument !== this.controller.Document ||
       this.smartScriptViewport().some((value: number, i: number): boolean => value !== this.smartScriptPaintView[i])) {
-      this.stopSmartScriptPaint();
-      return;
+      this.stopSmartScriptPaint(false);
+      return false;
     }
-    this.controller.SmartScriptMorphs.advance(this.smartScriptPaintTime());
+    return this.controller.SmartScriptMorphs.advance(this.smartScriptPaintTime());
   }
 
   private scheduleSmartScriptPaint(): void {
@@ -9017,7 +9068,9 @@ struct Index {
 
   private paintInkScene(morphFrame: boolean = false): void {
     if (this.renderer === null) return;
-    this.advanceSmartScriptPaint();
+    const hadMorph = this.controller.SmartScriptMorphs.active;
+    this.smartScriptPosePainted = false;
+    const differentMorph = this.advanceSmartScriptPaint();
     const document = this.controller.Document;
     const hiddenInk = !this.boardOpen && this.controller.Tool === InkTool.Pan && !this.replayOpen &&
       (this.mode === 'courseware' ? this.coursewareKind !== 'pdf' && !this.settings.behavior.isShowStrokeOnSelectInPowerPoint :
@@ -9092,6 +9145,11 @@ struct Index {
     scene.Laser = this.controller.LaserTrail;
     const renderStart = this.renderHudOpen ? Date.now() : 0;
     this.renderer.render(scene, Invalidation.full(), raster, morphFrame);
+    if (this.smartScriptFrameDiagnostics !== null) {
+      const end = this.controller.SmartScriptMorphs.active ? null :
+        hadMorph && this.smartScriptPaintDocument !== null ? SmartScriptMorphEvent.Finished : SmartScriptMorphEvent.Interrupted;
+      this.smartScriptFrameDiagnostics.paint(this.smartScriptPaintTime(), this.smartScriptPosePainted, differentMorph, end);
+    }
     if (this.renderHudOpen) this.sampleRenderHud(renderStart, document.Count, committed.length);
     this.drawLassoOverlay();
     this.drawDotAnimations();

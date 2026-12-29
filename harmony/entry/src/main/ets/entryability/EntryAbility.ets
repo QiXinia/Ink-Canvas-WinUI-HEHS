@@ -2,6 +2,7 @@
 import { AbilityConstant, UIAbility, Want } from '@kit.AbilityKit';
 import { window } from '@kit.ArkUI';
 import { hilog } from '@kit.PerformanceAnalysisKit';
+import { DEBUG } from 'BuildProfile';
 import { systemShare } from '@kit.ShareKit';
 import { applySavedLanguage } from './AppLanguage';
 import { is2in1, isPhone } from '@inkcanvas/platform';
@@ -15,6 +16,7 @@ export default class EntryAbility extends UIAbility {
 
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
     hilog.info(0x0000, 'InkCanvas', 'onCreate');
+    this.applyDiagnosticWant(want);
     applySavedLanguage(this.context);
     if (this.receiveDocument(want)) {
       AppStorage.setOrCreate('launchMode', isPhone() ? 'board' : 'document');
@@ -25,7 +27,14 @@ export default class EntryAbility extends UIAbility {
   }
 
   onNewWant(want: Want, launchParam: AbilityConstant.LaunchParam): void {
+    this.applyDiagnosticWant(want);
     this.receiveDocument(want);
+  }
+
+  private applyDiagnosticWant(want: Want): void {
+    if (!DEBUG) return;
+    const enabled = want.parameters?.['inkcanvasSmartScriptFrames'];
+    if (typeof enabled === 'boolean') AppStorage.setOrCreate('inkcanvasSmartScriptFrames', enabled);
   }
 
   private receiveDocument(want: Want): boolean {
