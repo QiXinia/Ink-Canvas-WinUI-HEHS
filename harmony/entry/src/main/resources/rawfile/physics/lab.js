@@ -5,6 +5,32 @@
   const optical=s=>s.sources.some(k=>k==='camera'||k==='spectroscopy')
   const phone=()=>matchMedia('(max-width:760px)').matches
   const shapes={
+    spectroscopy:'M3 6h3l2-2h8l2 2h3v14H3zM7 11v4m3-5v6m4-7v8m3-6v4',
+    acceleration:'M3 16a9 9 0 1 1 18 0M4 19h16M12 15l5-6m-7 6a2 2 0 1 1 4 0',
+    linear:'M3 12h18m-5-5 5 5-5 5M4 8l4 4-4 4',
+    gravity:'M12 3v13m-5-5 5 5 5-5M4 20h16',
+    gyro:'M4 14a8 4 0 1 0 16 0 8 4 0 1 0-16 0zm8-11v18m-3-15 3-3 3 3',
+    rotation:'M5 8a8 8 0 1 1 0 8M5 4v5h5m2 7V8m-3 3 3-3 3 3',
+    orientation:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0zM16 8l-2 6-6 2 2-6z',
+    depth:'M3 6h18M3 18h18M12 9v6m-3-3 3 3 3-3',
+    proximity:'M3 5v14m18-14v14M6 12h12m-3-3 3 3-3 3M9 9l-3 3 3 3',
+    pressure:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0zm-15 0h1m5-6v1m5 5h1m-6 2 4-5m-6 8h4',
+    humidity:'M12 3C10 7 5 11 5 15a7 7 0 1 0 14 0c0-4-5-8-7-12zm-3 11c0 2 1 3 3 4',
+    temperature:'M10 14V5a2 2 0 1 1 4 0v9a4 4 0 1 1-4 0zm2 0v4m5-9h2m-2-4h2',
+    steps:'M6 13c-1-2-2-5-1-8 2-4 6-2 6 2v4zM7 16l4-1c1 4-3 5-4 1zM14 15V9c1-3 5-3 5 1l-1 6zM14 18l4 1c0 4-5 3-4-1z',
+    bluetooth:'M5 6l13 11-6 5V2l6 5L5 18',
+    elevator:'M3 3h18v18H3zM9 16V8m-3 3 3-3 3 3m3-3v8m-3-3 3 3 3-3',
+    centrifugal:'M3 12a9 5 0 1 0 18 0 9 5 0 1 0-18 0zm9 0 6-9m-4 1 4-1 1 4',
+    collision:'M9 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0zm13 0a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0zM12 3v3m0 12v3',
+    altimeter:'M3 19 11 5l5 9 2-3 4 8H3zM8 10l3 2 3-2',
+    sonar:'M3 9v6m4-8a8 8 0 0 1 0 10m4-13a12 12 0 0 1 0 16m10-17v18',
+    scope:'M3 5h18v14H3zM5 12h3l2-4 4 8 2-4h3',
+    amplitude:'M2 12h3l3-7 4 14 4-14 3 7h3M4 3h16m0 18H4',
+    pitch:'M4 20V4m-1 16h18M7 15l4-6 4 2 5-7',
+    doppler:'M11 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0zm1-6a8 8 0 0 1 0 12m3-15a12 12 0 0 1 0 18',
+    correlation:'M3 7h4l2-4 4 8 3-4h5M3 17h6l2-4 4 8 3-4h3',
+    magRuler:'M3 15 15 3l6 6L9 21zM6 12l2 2m1-5 3 3m0-6 2 2',
+    tone:'M9 17V6l11-3v12M9 9l11-3M9 18a3 3 0 1 1-6 0 3 3 0 1 1 6 0zm11-2a3 3 0 1 1-6 0 3 3 0 1 1 6 0z',
     camera:'M3 7h4l1.5-2h7L17 7h4v13H3z M16 13a4 4 0 1 1-8 0 4 4 0 0 1 8 0',
     back:'M20 12H4m7-7-7 7 7 7',more:'M5 12h.1M12 12h.1M19 12h.1',
     reset:'M3 4v6h6M3 10a9 9 0 1 1 .9 6',
@@ -60,8 +86,14 @@
     clearTimeout(notifyTimer);notifyTimer=setTimeout(()=>$('notice').hidden=true,3400)
   }
   function capable(s){return s.sources.every(source=>config.sources.includes(source))&&(!['tone','sonar'].includes(s.id)||has('tone'))}
-  function kind(s){return s.id.endsWith('Clock')?'clock':(s.id.includes('FFT')||s.id==='spectrum')?'data':
-    (shapes[s.id]?s.id:['scope','doppler','amplitude','tone','pitch'].includes(s.id)?'wave':s.group)}
+  function kind(s){
+    const id=s.id==='custom'&&s.sources.length===1?s.sources[0]:s.id
+    if(id.endsWith('Clock'))return 'clock'
+    if(id.includes('FFT')||id==='spectrum')return 'data'
+    if(id==='magnetic')return 'field'
+    if(id==='audio')return 'sound'
+    return shapes[id]?id:s.group
+  }
   function translate(){
     document.documentElement.lang=zh?'zh-Hans':'en'
     document.documentElement.classList.toggle('dark',dark)
@@ -85,13 +117,13 @@
     empty($('groups'));empty($('listing'))
     const query=$('search').value.trim().toLowerCase()
     for(const [k,label] of Object.entries(groups)){
-      const b=action('',t(label),()=>{group=k;list()})
+      const b=action('',t(label),()=>{group=k;list();$('listing').scrollTop=0})
       b.classList.toggle('active',k===group);b.setAttribute('aria-pressed',String(k===group));$('groups').appendChild(b)
     }
     if(custom&&[custom.spec.en,custom.spec.zh,...custom.spec.sources].join(' ').toLowerCase().includes(query)){
       $('listing').appendChild(element('h3',t('本次导入|Imported')))
       const b=element('button'),glyph=element('i','','glyph')
-      glyph.appendChild(icon('data'));b.appendChild(glyph)
+      glyph.appendChild(icon(kind(custom.spec)));b.appendChild(glyph)
       b.appendChild(element('span',S.title(custom.spec,zh),'title'))
       b.appendChild(element('span',capable(custom.spec)?'XML':t('不可用|N/A'),'meta'))
       b.classList.toggle('active',spec===custom.spec&&!staticData)
@@ -124,6 +156,7 @@
   function choose(s,detail){
     if(s===spec&&!staticData&&!analyzed&&engine) {if(detail)document.body.classList.add('detail');return}
     const initial=defaults(s),candidate=newEngine(s,initial)
+    empty($('empty-glyph'));$('empty-glyph').appendChild(icon(kind(s)))
     stop(true);spec=s;opts=initial;staticData=false;sample=false;imported=null;analyzed=false
     engine=candidate;resetView()
     if(detail)document.body.classList.add('detail')
@@ -690,17 +723,22 @@
     $('fit').classList.toggle('on-map',!!d?.asMap)
     const ready=!!(d&&d.x.length)
     $('blank').hidden=ready
-    $('example').hidden=collecting||waiting||staticData||optical(spec)
+    const idle=!ready&&!staticData&&!collecting&&!waiting
+    const localFile=idle&&!capable(spec)&&has('import')&&!!F.recordingType(spec)
+    $('example').hidden=!idle||optical(spec)
+    $('open-recording').hidden=!localFile
     $('hint').textContent=data?.needsCalibration&&engine.rawPositions?t('请用两条已知谱线校准波长|Calibrate wavelengths with two known lines'):
       analyzed&&!ready?t('当前图表缺少可用数据，请检查采样时长和参数。|No result for this graph. Check recording length and settings.'):
       !ready&&data?.needsExposure&&engine.hadInput?
       t('缺少曝光信息，请切换到相对亮度|Exposure details are unavailable. Select Luma.'):
-      !ready&&optical(spec)&&capable(spec)&&!collecting&&!waiting&&!staticData?
-      t('点开始，确认后测量画面中心区域|Tap Start and confirm to sample the centre area'):
+      idle&&capable(spec)&&spec.sources.includes('spectroscopy')?
+      t('让竖直的谱线穿过取景框中央。点“开始”后确认取样。|Centre the vertical spectrum lines. Tap Start and confirm to sample.'):
+      idle&&optical(spec)&&capable(spec)?
+      t('将被测区域放在取景框中央。点“开始”后确认取样。|Centre the area to measure. Tap Start and confirm to sample.'):
       !ready&&data?.x?.length&&(data.logX||data.logY)?
       t('对数轴需要正数，请检查数据或恢复视图|Log scales need positive samples. Check data or reset the view.'):collecting?t('正在等待传感器数据…|Waiting for samples…'):waiting?t('即将开始…|Starting soon…'):
       spec&&capable(spec)?t('开始采集后在这里查看曲线|Start to see the graph here'):
-      has('import')&&F.recordingType(spec)?t('传感器不可用。可打开 CSV 或 JSON 后点“分析”。|No sensor. Open CSV or JSON, then tap Analyse.'):
+      localFile?t('没有可用的传感器。打开 CSV 或 JSON 后点“分析”。|No sensor available. Open a CSV or JSON recording, then tap Analyse.'):
       t('此设备不支持该数据源|Source unavailable on this device')
     $('clear').disabled=!data?.x?.length&&!engine.hadInput
     $('insert').disabled=!ready
@@ -1098,9 +1136,10 @@
   for(const el of document.querySelectorAll('[data-icon]'))el.insertBefore(icon(el.dataset.icon),el.firstChild)
   $('statistics').onclick=statistics;$('settings').onclick=showOptions;$('actions').onclick=options;$('example').onclick=example
   $('recording').onclick=inspectFile
+  $('open-recording').onclick=()=>{if(has('import')&&!$('open-recording').hidden)requestFile()}
   $('open').onclick=requestFile;$('insert').onclick=insert;$('share').onclick=showShare
   $('dismiss').onclick=closeDialog;$('veil').onclick=e=>{if(e.target===$('veil'))closeDialog()}
-  $('search').oninput=list;$('expand').onclick=toggleFocus;$('back').onclick=back;$('run').onclick=start
+  $('search').oninput=()=>{list();$('listing').scrollTop=0};$('expand').onclick=toggleFocus;$('back').onclick=back;$('run').onclick=start
   $('clear').onclick=()=>{
     const reset=spec.plan&&!spec.plan.live
     const p=dialog(t(reset?'恢复实验默认参数？|Restore default parameters?':'清空本次采集？|Clear this recording?'))
@@ -1124,6 +1163,7 @@
   }})
   document.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();back()}})
   window.addEventListener('pagehide',()=>stop(true))
+  window.addEventListener('pageshow',event=>{if(event.persisted)render()})
   setInterval(()=>{
     if(collecting&&spec.plan&&!spec.sources.length){
       engine.tick(baseTime+(performance.now()-startTime)/1000)

@@ -46,9 +46,12 @@
         <canvas id="chart" role="img" tabindex="0" aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown Home End + - 0"></canvas>
         <button id="fit" class="square" data-icon="fit" data-label="显示全部|Fit all" hidden></button>
         <div class="blank" id="blank">
-          <i data-icon="wave"></i>
+          <i id="empty-glyph" aria-hidden="true"></i>
           <strong id="hint"></strong>
-          <button id="example" data-icon="data"><span data-t="查看示例数据|View sample data"></span></button>
+          <div class="blank-actions">
+            <button id="open-recording" data-icon="folder" hidden><span data-t="打开记录|Open recording"></span></button>
+            <button id="example" data-icon="data"><span data-t="查看示例数据|View sample data"></span></button>
+          </div>
         </div>
       </section>
       <div class="stat-row"><div id="stats"></div><button class="square" id="statistics" data-label="查看统计|Inspect statistics" data-icon="data" hidden></button></div>
