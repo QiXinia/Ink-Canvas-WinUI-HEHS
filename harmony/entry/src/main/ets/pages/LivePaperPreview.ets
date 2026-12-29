@@ -15,7 +15,7 @@ import { LivePaperCamera } from './LivePaperCamera';
 import type { PaperCameraControls, PaperCameraInfo } from './LivePaperCamera';
 import { CameraPoint, CameraSize, cameraComparisonIsHorizontal, cameraShutterMode, cameraShutterRowHeight, cameraSideControls,
   cameraSourcePoint, cameraUsesCompactControls, cameraViewportPoint, cameraViewSize, defaultCameraViewport, fitCameraView,
-  zoomCameraViewport } from './PaperCameraGeometry';
+  panCameraViewport, zoomCameraViewport } from './PaperCameraGeometry';
 import type { CameraCaptureMode, CameraViewport } from './PaperCameraGeometry';
 import { PaperInkStroke, PaperStill, drawCameraViewport, drawPaperInk, drawPaperStill, openPaperStill, paperStillJpeg,
   paperStillPage } from './PaperCameraStill';
@@ -60,6 +60,7 @@ export struct LivePaperPreview {
 
   @State private ready: boolean = false;
   @State private opening: boolean = true;
+  @State private cameraRequested: boolean = true;
   @State private pending: string = '';
   @State private status: string = '';
   @State private info: PaperCameraInfo = { width: 1280, height: 720, index: -1, count: 0,
@@ -98,6 +99,7 @@ export struct LivePaperPreview {
   private confirmingBack: boolean = false;
   private liveTurns: number = 0;
   private liveMirror: boolean = false;
+  private hasLiveView: boolean = false;
   private generation: number = 0;
   private requesting: boolean = false;
   private authorized: boolean = false;
@@ -115,6 +117,8 @@ export struct LivePaperPreview {
   private stillPinchDistance: number = 0;
   private stillPinchX: number = 0.5;
   private stillPinchY: number = 0.5;
+  private stillPanPointer: number = -1;
+  private stillPanPoint: CameraPoint | null = null;
   private frameRevision: number = 0;
   private sharedJpeg: ArrayBuffer | null = null;
   private shareTimer: number = -1;
@@ -125,6 +129,8 @@ export struct LivePaperPreview {
   private orientationChanged = (_id: number): void => { this.camera?.updateOrientation(); };
 
   aboutToAppear(): void {
+    this.cameraRequested = this.visualizerPackage === null;
+    this.opening = this.cameraRequested;
     if (this.visualizerPackage !== null) this.penWidth = Math.floor(this.visualizerPackage.strokeWidths.length / 2);
     this.navigation.bind(() => this.requestBack());
     try { display.on('change', this.orientationChanged); } catch {}
@@ -147,15 +153,17 @@ export struct LivePaperPreview {
       this.active = null;
       this.pointer = -1;
       this.stillPinchDistance = 0;
+      this.stillPanPointer = -1;
+      this.stillPanPoint = null;
       this.cancelInkFrame();
       this.redrawActiveInk();
-      if (this.still === null && !this.requesting) {
+      if (this.still === null && this.cameraRequested && !this.requesting) {
         this.opening = false;
         this.status = t('modules.other.visualizer.camera.previewStopped');
       }
     } else if (this.reopenAfterPermission) {
       this.reopenAfterPermission = false;
-      void this.start(this.info.index, true);
+      if (this.cameraRequested && this.still === null && !this.picking) void this.start(this.info.index, true);
     }
   }
 
@@ -180,7 +188,8 @@ export struct LivePaperPreview {
   }
 
   private async start(index: number, keepView: boolean = false): Promise<void> {
-    if (!this.visible || this.inBackground || !this.surfaceId || this.requesting) return;
+    if (!this.visible || this.inBackground || !this.surfaceId || this.requesting || this.picking ||
+      !this.cameraRequested || this.still !== null) return;
     const generation = ++this.generation;
     this.stopCamera();
     this.opening = true;
@@ -238,6 +247,7 @@ export struct LivePaperPreview {
         controller.zoom(this.zoom);
         if (info.minExposure < info.maxExposure) controller.exposure(this.exposure);
         this.ready = true;
+        this.hasLiveView = true;
         controller.setView(this.turns, this.mirror);
         if (!this.frameSeen) this.frameTimeout = setTimeout(() => { this.frameMissing = !this.frameSeen; }, 4300);
         if (this.streamFrames && !info.tracking) {
@@ -287,6 +297,14 @@ export struct LivePaperPreview {
     } finally {
       if (generation === this.generation && this.visible) this.opening = false;
     }
+  }
+
+  private requestCamera(keepView: boolean): void {
+    if (!this.visible || this.inBackground || this.picking || this.pending || this.still !== null) return;
+    this.cameraRequested = true;
+    this.opening = true;
+    this.status = '';
+    void this.start(this.info.index, keepView);
   }
 
   private copyInfo(): PaperCameraInfo {
@@ -441,12 +459,16 @@ export struct LivePaperPreview {
       next = await openPaperStill(new util.Base64Helper().decodeSync(photo.data));
       if (!this.visible) return;
       if (this.still === null) this.rememberLiveView();
+      this.generation++;
+      this.reopenAfterPermission = false;
+      this.cameraRequested = false;
       this.stopCamera();
       this.clearStill();
       this.galleryStill = true;
       this.turns = 0;
       this.mirror = false;
       this.still = next;
+      this.opening = false;
       next = null;
     } catch (error) {
       if (this.visible) this.notify((error as Error).message || t('dialogs.toast.readPaperPhotoFailed'));
@@ -501,6 +523,8 @@ export struct LivePaperPreview {
     this.stillView = defaultCameraViewport();
     this.pointer = -1;
     this.stillPinchDistance = 0;
+    this.stillPanPointer = -1;
+    this.stillPanPoint = null;
     this.active = null;
     this.ink = [];
     this.strokeCount = 0;
@@ -527,6 +551,7 @@ export struct LivePaperPreview {
   }
 
   private requestBack(): boolean {
+    if (this.pending === 'insert' || this.pending === 'share' || this.picking) return true;
     if (this.leaveComparison()) return true;
     if (this.streamFrames || this.still === null || (this.galleryStill && this.ink.length === 0 && this.active === null &&
       this.turns === 0 && !this.mirror)) return false;
@@ -572,15 +597,24 @@ export struct LivePaperPreview {
     this.galleryStill = false;
     this.turns = this.liveTurns;
     this.mirror = this.liveMirror;
-    void this.start(this.info.index, true);
+    this.requestCamera(this.hasLiveView);
+  }
+
+  private openScanner(): void {
+    if (this.pending || this.picking || this.confirmingBack) return;
+    if (this.visualizerPackage !== null && this.hasStillChanges()) {
+      void this.confirmExit(this.onGallery);
+    } else this.onGallery();
   }
 
   private async insert(): Promise<void> {
-    if (this.still === null || this.pending || this.active !== null) return;
+    const still = this.still;
+    if (still === null || this.pending || this.active !== null) return;
     this.pending = 'insert';
     try {
-      const page = await paperStillPage(this.still, this.ink, this.turns * 90, this.mirror);
-      if (this.visible && !this.inBackground && await this.onInsert(page)) this.onStop();
+      const page = await paperStillPage(still, this.ink, this.turns * 90, this.mirror);
+      if (this.visible && !this.inBackground && this.still === still && this.pending === 'insert' &&
+        await this.onInsert(page)) this.onStop();
     } catch (error) {
       if (this.visible) this.notify((error as Error).message || t('modules.other.visualizer.export.boardRejected'));
     } finally { if (this.visible) this.pending = ''; }
@@ -637,6 +671,8 @@ export struct LivePaperPreview {
       this.active = null;
       this.pointer = -1;
       this.stillPinchDistance = 0;
+      this.stillPanPointer = -1;
+      this.stillPanPoint = null;
     }
     this.turns = turns;
     this.mirror = mirror;
@@ -677,6 +713,12 @@ export struct LivePaperPreview {
       this.surface.setXComponentSurfaceRect({ offsetX: 0, offsetY: 0,
         surfaceWidth: Math.round(context.vp2px(size.width)), surfaceHeight: Math.round(context.vp2px(size.height)) });
     } catch { /* The component size is also passed to the camera surface automatically. */ }
+  }
+
+  private surfaceAttached(): void {
+    this.surfaceId = this.surface.getXComponentSurfaceId();
+    this.resizeSurface();
+    if (this.cameraRequested && this.still === null) void this.start(this.info.index);
   }
 
   private redrawStill(): void {
@@ -745,6 +787,8 @@ export struct LivePaperPreview {
   private pinchStill(event: TouchEvent, width: number, height: number): void {
     this.active = null;
     this.pointer = -1;
+    this.stillPanPointer = -1;
+    this.stillPanPoint = null;
     if (event.touches.length !== 2) {
       this.stillPinchDistance = 0;
       this.queueActiveInk();
@@ -764,12 +808,43 @@ export struct LivePaperPreview {
     this.stillPinchY = y;
   }
 
+  private panStill(event: TouchEvent, width: number, height: number): void {
+    if (this.stillView.zoom <= 1) return;
+    if (event.type === TouchType.Down && event.changedTouches.length > 0) {
+      const touch = event.changedTouches[0];
+      this.stillPanPointer = touch.id;
+      this.stillPanPoint = { x: touch.x, y: touch.y };
+    } else if (this.stillPanPointer >= 0) {
+      const touch = event.changedTouches.find((point: TouchObject): boolean => point.id === this.stillPanPointer);
+      const previous = this.stillPanPoint;
+      if (touch !== undefined && previous !== null && (event.type === TouchType.Move || event.type === TouchType.Up)) {
+        this.changeStillViewport(panCameraViewport(this.stillView.zoom,
+          this.stillView.x + (touch.x - previous.x) / width, this.stillView.y + (touch.y - previous.y) / height));
+        this.stillPanPoint = { x: touch.x, y: touch.y };
+      }
+      if (event.type === TouchType.Up && !event.touches.some((point: TouchObject): boolean => point.id === this.stillPanPointer)) {
+        this.stillPanPointer = -1;
+        this.stillPanPoint = null;
+      }
+    }
+    event.stopPropagation();
+  }
+
+  private toggleStillInk(): void {
+    this.annotating = !this.annotating;
+    this.stillPanPointer = -1;
+    this.stillPanPoint = null;
+    this.stillPinchDistance = 0;
+  }
+
   private inkTouch(event: TouchEvent): void {
     if (this.still === null) return;
     if (event.type === TouchType.Cancel) {
       this.active = null;
       this.pointer = -1;
       this.stillPinchDistance = 0;
+      this.stillPanPointer = -1;
+      this.stillPanPoint = null;
       this.cancelInkFrame();
       this.redrawActiveInk();
       return;
@@ -784,7 +859,10 @@ export struct LivePaperPreview {
       return;
     }
     this.stillPinchDistance = 0;
-    if (!this.annotating || !this.visualizerAllows('annotate')) return;
+    if (!this.annotating || !this.visualizerAllows('annotate')) {
+      this.panStill(event, width, height);
+      return;
+    }
     for (const touch of event.changedTouches) {
       const visible = cameraViewportPoint(this.stillView, touch.x / width, touch.y / height);
       const point = cameraSourcePoint(Math.min(1, Math.max(0, visible.x)),
@@ -904,7 +982,7 @@ export struct LivePaperPreview {
         this.DockIcon(t('modules.other.visualizer.toolbar.pinComparison'), WindowsGlyph.Pin, '', () => this.pinComparison(), !this.pending)
       }
       if (this.allowGallery && this.reference === null) {
-        this.Control(t('app.scan.title'), this.onGallery, this.pending.length === 0)
+        this.Control(t('app.scan.title'), () => this.openScanner(), this.pending.length === 0)
       }
     }.width('100%').height(cameraUsesCompactControls(this.contentHeight()) ? 44 : 52)
   }
@@ -934,11 +1012,7 @@ export struct LivePaperPreview {
           .backgroundColor(Color.Transparent)
           .scale({ x: this.mirror === this.controls.front ? 1 : -1, y: 1 })
           .visibility(this.still === null ? Visibility.Visible : Visibility.Hidden)
-          .onLoad(() => {
-            this.surfaceId = this.surface.getXComponentSurfaceId();
-            this.resizeSurface();
-            if (this.still === null) void this.start(this.info.index);
-          })
+          .onLoad(() => this.surfaceAttached())
           .onAreaChange(() => this.resizeSurface())
           .onDestroy(() => {
             this.surfaceId = '';
@@ -980,11 +1054,18 @@ export struct LivePaperPreview {
           }
         }
       }.width(this.fit().width).height(this.fit().height).clip(true)
-      if (this.still === null && (this.status || this.frameMissing)) {
+      if (this.still === null && !this.cameraRequested) {
+        Column({ space: 10 }) {
+          IconGlyph({ symbol: 'camera', fallback: '', size: 31, color: '#BED9FE', enabled: true,
+            fluentCodepoint: WindowsGlyph.Camera, useIconFont: true })
+          this.Control(t('app.presentation.labCameraStart'), () => this.requestCamera(false), !this.inBackground && !this.picking, true)
+          this.Control(t('app.scan.importPhoto'), () => { void this.chooseGallery(true); }, !this.picking && !this.inBackground)
+        }.padding(12).constraintSize({ maxWidth: '95%' }).backgroundColor('#EE101825').borderRadius(12)
+      } else if (this.still === null && (this.status || this.frameMissing)) {
         Column({ space: 12 }) {
           Text(this.status || t('modules.other.visualizer.camera.noFrame')).fontSize(15).fontColor('#DCE5F2')
             .textAlign(TextAlign.Center)
-          this.Control(t('app.scan.cameraRetry'), () => { void this.start(this.info.index, true); },
+          this.Control(t('app.scan.cameraRetry'), () => this.requestCamera(true),
             !this.inBackground, true)
         }.padding(16).constraintSize({ maxWidth: 380 }).backgroundColor('#EE101825').borderRadius(12)
       } else if (this.opening && this.still === null) {
@@ -1009,7 +1090,7 @@ export struct LivePaperPreview {
           .accessibilityText(this.penColorLabel(value, index))
           .accessibilitySelected(index === this.color)
       }, (value: string) => value)
-    }.width(side ? 96 : 44 * this.penColors().length)
+    }.width(side ? this.sideControlWidth() : 44 * this.penColors().length)
   }
 
   @Builder
@@ -1027,7 +1108,7 @@ export struct LivePaperPreview {
             .accessibilityText(t('controls.boardPenPalette.penWidth') + ' ' + value.toString())
             .accessibilitySelected(index === this.penWidth).onClick(() => { this.penWidth = index; })
         }, (value: number) => value.toString())
-      }.width(side ? 96 : 44 * this.visualizerPackage.strokeWidths.length)
+      }.width(side ? this.sideControlWidth() : 44 * this.visualizerPackage.strokeWidths.length)
     }
   }
 
@@ -1044,26 +1125,29 @@ export struct LivePaperPreview {
   }
 
   @Builder
+  private FrozenInkActions() {
+    if (this.visualizerPackage !== null && this.visualizerAllows('annotate')) {
+      this.DockIcon(t('board.dock.pen'), WindowsGlyph.PenWpf, 'square_and_pencil',
+        () => this.toggleStillInk(), !this.pending && this.active === null, this.annotating)
+    }
+    if (this.visualizerAllows('undo')) {
+      this.DockIcon(t('board.toolbar.undo'), WindowsGlyph.Undo, 'undo', () => this.undo(),
+        this.strokeCount > 0 && this.pending.length === 0)
+    }
+  }
+
+  @Builder
   private ViewControls(side: boolean = false) {
     Row() {
       Scroll() {
         Flex({ direction: side ? FlexDirection.Column : FlexDirection.Row,
           alignItems: ItemAlign.Center, space: { main: LengthMetrics.vp(6) } }) {
           if (this.still !== null) {
-            this.OrientationControls()
-            if (this.visualizerAllows('annotate')) {
-              if (this.visualizerPackage !== null) {
-                this.DockIcon(t('board.dock.pen'), WindowsGlyph.PenWpf, 'square_and_pencil',
-                  () => { this.annotating = !this.annotating; }, !this.pending && this.active === null, this.annotating)
-              }
-              if (this.annotating) {
-                this.PenColors(side)
-                this.PenWidthControls(side)
-              }
-            }
-            if (this.visualizerAllows('undo')) {
-              this.DockIcon(t('board.toolbar.undo'), WindowsGlyph.Undo, 'undo', () => this.undo(),
-                this.strokeCount > 0 && this.pending.length === 0)
+            Row({ space: 6 }) { this.OrientationControls() }
+            Row({ space: 6 }) { this.FrozenInkActions() }
+            if (this.annotating && this.visualizerAllows('annotate')) {
+              this.PenColors(side)
+              this.PenWidthControls(side)
             }
           } else if (this.ready) {
             if (this.info.count > 1 && this.visualizerAllows('switch')) {
@@ -1123,8 +1207,10 @@ export struct LivePaperPreview {
         if (!this.streamFrames) {
           this.DockIcon(t('modules.other.visualizer.layout.gallery'), WindowsGlyph.Library, '',
             () => { void this.chooseGallery(); }, !this.picking && !this.pending, false, this.primaryCaptions())
-          this.DockIcon(t('board.more.file'), WindowsGlyph.OpenStrokes, '',
-            () => { void this.chooseGallery(true); }, !this.picking && !this.pending, false, this.primaryCaptions())
+          if (this.cameraRequested || this.still !== null) {
+            this.DockIcon(t('app.scan.importPhoto'), WindowsGlyph.OpenStrokes, '',
+              () => { void this.chooseGallery(true); }, !this.picking && !this.pending, false, this.primaryCaptions())
+          }
         }
       }.layoutWeight(1).justifyContent(FlexAlign.End)
       Stack({ alignContent: Alignment.Center }) {
@@ -1169,8 +1255,10 @@ export struct LivePaperPreview {
 
   private contentHeight(): number { return Math.max(1, this.viewportHeight - this.safeInsets[0] - this.safeInsets[2]); }
 
+  private sideControlWidth(): number { return cameraSideControls(this.contentWidth(), this.contentHeight()); }
+
   private sideViewControls(): boolean {
-    return this.reference === null && cameraSideControls(this.contentWidth(), this.contentHeight()) > 0;
+    return this.reference === null && this.sideControlWidth() > 0;
   }
 
   build() {

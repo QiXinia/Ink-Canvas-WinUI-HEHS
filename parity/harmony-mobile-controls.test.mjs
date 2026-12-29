@@ -3,12 +3,13 @@ import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import test from 'node:test';
 import { InkTool } from '@inkcanvas/ink';
-import { defaultCameraViewport } from '../harmony/entry/src/main/ets/pages/PaperCameraGeometry.ts';
+import { cameraSideControls, cameraSourcePoint, cameraViewportPoint, defaultCameraViewport, panCameraViewport }
+  from '../harmony/entry/src/main/ets/pages/PaperCameraGeometry.ts';
 
 const page = name => readFileSync(new URL(`../harmony/entry/src/main/ets/pages/${name}.ets`, import.meta.url), 'utf8');
 const control = name => readFileSync(new URL(`../harmony/controls/src/main/ets/${name}.ets`, import.meta.url), 'utf8');
 const methods = (source, names) => names.map(name => {
-  const start = source.search(new RegExp(`^  private (async )?${name}\\(`, 'm'));
+  const start = source.search(new RegExp(`^  (private )?(async )?${name}\\(`, 'm'));
   assert.ok(start >= 0, name);
   return source.slice(start, source.indexOf('\n  }', start) + 4);
 }).join('\n');
@@ -39,7 +40,7 @@ test('presentation auto-clear is independent of whether selection ink is painted
 
 test('the frozen photo keeps its ink on cancellation and resuming restores the live orientation', async () => {
   const source = page('LivePaperPreview');
-  const code = methods(source, ['changeView', 'resume', 'resumeCamera', 'confirmExit', 'hasStillChanges']);
+  const code = methods(source, ['changeView', 'resume', 'resumeCamera', 'requestCamera', 'confirmExit', 'hasStillChanges']);
   const previewClass = stripTypeScriptTypes(`class Preview { ${code} }`, { mode: 'transform' });
   const Preview = new Function('defaultCameraViewport', 't', `return ${previewClass}`)(defaultCameraViewport, key => key);
   let answer;
@@ -47,7 +48,7 @@ test('the frozen photo keeps its ink on cancellation and resuming restores the l
   const ink = [{}];
   const still = {};
   const preview = Object.assign(new Preview(), { visible: true, inBackground: false, pending: '', visualizerPackage: {},
-    active: {}, pointer: 7, stillPinchDistance: 90, still, ink, turns: 1, mirror: true, liveTurns: 1, liveMirror: true,
+    active: {}, pointer: 7, stillPinchDistance: 90, still, ink, turns: 1, mirror: true, liveTurns: 1, liveMirror: true, hasLiveView: true,
     clearStill() { this.still = null; this.ink = []; }, start(...args) { reopen.push(args); }, info: { index: 2 },
     redrawStill() {}, updateSharedStill() {}, getUIContext: () => ({ getPromptAction: () => ({
       showDialog: () => new Promise(resolve => { answer = resolve; })
@@ -82,4 +83,97 @@ test('both selection outlines stay available on mobile and the quick tray filter
   const phone = control('PhoneWorkspace');
   assert.match(phone, /this\.primary\(\)\.map\(\(item: PhoneTool\): string => item\.id\)/);
   assert.match(phone, /this\.unavailableTools\.includes\('visualizer'\) \?[\s\S]{0,95}new PhoneTool\('paperScan'/);
+});
+
+test('an installed visualizer can open a local image before any camera request', async () => {
+  const source = page('LivePaperPreview');
+  const code = methods(source, ['aboutToAppear', 'surfaceAttached', 'requestCamera', 'chooseGallery', 'rememberLiveView', 'hasStillChanges']);
+  const previewClass = stripTypeScriptTypes(`class Preview { ${code} }`, { mode: 'transform' });
+  const options = [];
+  const previewBitmap = { size: { width: 40, height: 50 }, bitmap: { async release() {} } };
+  const cameraCalls = [];
+  const fakePicker = { DocumentViewPicker: class {
+    async select(request) { options.push(request); return ['file://photo.png']; }
+  } };
+  const nativeCodec = { Base64Helper: class { decodeSync(value) { return Buffer.from(value, 'base64'); } } };
+  const Preview = new Function('display', 'picker', 'readBoardPhoto', 'openPaperStill', 'util', 'SCAN_EDGE', 't', `return ${previewClass}`)(
+    { on() {} }, fakePicker, async () => ({ data: 'AA==' }), async () => previewBitmap, nativeCodec, 1800, key => key);
+  const fakePreview = config => Object.assign(new Preview(), {
+    visualizerPackage: config, visible: true, inBackground: false, pending: '', picking: false, confirmingBack: false,
+    still: null, active: null, ink: [], turns: 0, mirror: false, generation: 0, ready: false,
+    surface: { getXComponentSurfaceId: () => 'surface' }, navigation: { bind() {} }, resizeSurface() {},
+    start(...args) { cameraCalls.push(args); }, stopCamera() {}, clearStill() { this.still = null; },
+    info: { index: 0 }, getUIContext: () => ({ getHostContext() { return {}; } })
+  });
+  const visualizer = fakePreview({ strokeWidths: [2, 4, 7] });
+  visualizer.aboutToAppear();
+  visualizer.surfaceAttached();
+  assert.equal(visualizer.cameraRequested, false);
+  assert.equal(visualizer.opening, false);
+  assert.deepEqual(cameraCalls, []);
+  await visualizer.chooseGallery(true);
+  assert.equal(visualizer.still, previewBitmap);
+  assert.equal(visualizer.galleryStill, true);
+  assert.equal(visualizer.generation, 1);
+  assert.equal(visualizer.cameraRequested, false);
+  assert.equal(visualizer.penWidth, 1);
+  assert.deepEqual(cameraCalls, []);
+  assert.match(options[0].fileSuffixFilters[0], /\.jpg,\.jpeg,\.png/);
+  visualizer.still = null;
+  visualizer.requestCamera(false);
+  assert.deepEqual(cameraCalls, [[0, false]]);
+
+  const scanner = fakePreview(null);
+  scanner.aboutToAppear();
+  scanner.surfaceAttached();
+  assert.equal(scanner.cameraRequested, true);
+  assert.deepEqual(cameraCalls, [[0, false], [0]]);
+});
+
+test('installed pen colors and widths reach frozen ink in the rotated source coordinates', () => {
+  const touchType = { Down: 0, Move: 1, Up: 2, Cancel: 3 };
+  const source = page('LivePaperPreview');
+  const code = methods(source, ['inkTouch', 'visualizerAllows', 'penColors']);
+  const previewClass = stripTypeScriptTypes(`class Preview { ${code} }`, { mode: 'transform' });
+  const Preview = new Function('TouchType', 'cameraSourcePoint', 'cameraViewportPoint', `return ${previewClass}`)(
+    touchType, cameraSourcePoint, cameraViewportPoint);
+  const preview = Object.assign(new Preview(), {
+    still: {}, turns: 1, mirror: true, streamFrames: false, active: null, pointer: -1, ink: [], annotating: true,
+    pending: '', liveInkCanvas: { width: 200, height: 100 }, inkCanvas: { width: 0, height: 0 },
+    stillView: { zoom: 2, x: 0, y: 0 }, color: 1, penWidth: 2,
+    visualizerPackage: { controls: { frozen: ['annotate'] }, palette: ['#E5484D', '#27AE60'], strokeWidths: [2, 4, 7] },
+    queueActiveInk() {}, cancelInkFrame() {}, redrawActiveInk() {}, updateSharedStill() {}
+  });
+  const touch = (type, x, y) => ({ type: touchType[type], changedTouches: [{ id: 6, x, y }],
+    touches: type === 'Up' ? [] : [{ id: 6, x, y }], stopPropagation() {} });
+  preview.inkTouch(touch('Down', 130, 30));
+  assert.equal(preview.active.color, '#27AE60');
+  assert.equal(preview.active.width, 7 / 200);
+  const spot = cameraViewportPoint(preview.stillView, 130 / 200, 30 / 100);
+  assert.deepEqual(preview.active.points[0], cameraSourcePoint(spot.x, spot.y, 90, true));
+  preview.inkTouch(touch('Up', 175, 40));
+  assert.equal(preview.ink.length, 1);
+  assert.equal(preview.ink[0].color, '#27AE60');
+  assert.equal(preview.ink[0].width, 7 / 200);
+});
+
+test('frozen view pans without annotating at zoom and preserves a side dock after a landscape inset', () => {
+  const touchType = { Down: 0, Move: 1, Up: 2 };
+  const source = page('LivePaperPreview');
+  const previewClass = stripTypeScriptTypes(`class Preview { ${methods(source, ['panStill'])} }`, { mode: 'transform' });
+  const Preview = new Function('TouchType', 'panCameraViewport', `return ${previewClass}`)(touchType, panCameraViewport);
+  const preview = Object.assign(new Preview(), { stillView: { zoom: 2, x: 0, y: 0 }, stillPanPointer: -1,
+    stillPanPoint: null, changeStillViewport(view) { this.stillView = view; } });
+  const event = (type, x, y) => ({ type: touchType[type], changedTouches: [{ id: 3, x, y }],
+    touches: type === 'Up' ? [] : [{ id: 3, x, y }], stopPropagation() {} });
+  preview.panStill(event('Down', 10, 5), 100, 100);
+  preview.panStill(event('Move', 40, -15), 100, 100);
+  assert.deepEqual(preview.stillView, { zoom: 2, x: 0.3, y: -0.2 });
+  preview.panStill(event('Up', 100, -100), 100, 100);
+  assert.deepEqual(preview.stillView, { zoom: 2, x: 0.5, y: -0.5 });
+  assert.equal(preview.stillPanPointer, -1);
+  assert.equal(preview.stillPanPoint, null);
+  const dock = cameraSideControls(500 - 32, 320);
+  assert.ok(dock >= 130);
+  assert.ok(500 - 32 - dock - 28 >= 300);
 });

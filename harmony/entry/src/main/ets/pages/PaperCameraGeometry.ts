@@ -66,7 +66,7 @@ export function fitCameraView(width: number, height: number, maxWidth: number, m
 }
 
 export function cameraSideControls(width: number, height: number): number {
-  if (width < 500 || height >= 530 || width < height * 1.35) return 0;
+  if (width < 460 || height >= 530 || width < height * 1.35) return 0;
   return Math.min(164, Math.max(132, Math.round(width * 0.23)));
 }
 
