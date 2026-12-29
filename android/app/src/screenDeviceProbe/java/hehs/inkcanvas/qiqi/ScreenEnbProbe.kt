@@ -24,7 +24,7 @@ import java.io.FileNotFoundException
 /** Allows the isolated activity to exercise the real content-URI parser and save path. */
 class ScreenEnbProbeProvider : ContentProvider() {
     override fun onCreate() = true
-    override fun getType(uri: Uri) = ENB_MIME
+    override fun getType(uri: Uri) = if (file(uri).name == "qa-selection.png") "image/png" else ENB_MIME
 
     override fun query(uri: Uri, projection: Array<out String>?, selection: String?,
                        selectionArgs: Array<out String>?, sortOrder: String?): Cursor {
@@ -46,7 +46,7 @@ class ScreenEnbProbeProvider : ContentProvider() {
         val target = file(uri)
         val access = when {
             mode == "r" -> ParcelFileDescriptor.MODE_READ_ONLY
-            target.name == "qa-output.enb" && mode in setOf("w", "wt") ->
+            target.name in setOf("qa-output.enb", "qa-selection.png") && mode in setOf("w", "wt") ->
                 ParcelFileDescriptor.MODE_WRITE_ONLY or ParcelFileDescriptor.MODE_CREATE or ParcelFileDescriptor.MODE_TRUNCATE
             else -> throw FileNotFoundException()
         }
@@ -60,7 +60,7 @@ class ScreenEnbProbeProvider : ContentProvider() {
 
     private fun file(uri: Uri): File {
         val name = uri.pathSegments.singleOrNull()
-        if (name !in setOf("qa-source.enb", "qa-crowd.enb", "qa-output.enb")) throw FileNotFoundException()
+        if (name !in setOf("qa-source.enb", "qa-crowd.enb", "qa-output.enb", "qa-selection.png")) throw FileNotFoundException()
         return File(checkNotNull(context).filesDir, checkNotNull(name))
     }
 

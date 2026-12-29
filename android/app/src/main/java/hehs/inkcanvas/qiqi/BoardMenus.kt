@@ -678,37 +678,29 @@ internal class BoardMenus(internal val host: MainActivity) {
                 val chosen = elements.filter { it.id in selected }
                 val formula = board.selectedFormula
                 val labChart = board.selectedLabChart
-                if (board.selectedText != null || formula != null || labChart != null) {
-                    val key = if (formula == null) "modules.infinite.command.editObject" else "modules.infinite.objects.editFormula"
-                    command(option(key, "Edit") {
-                        when {
-                            labChart != null -> host.features.openLab(labChart)
-                            formula != null -> formulaEditor(formula)
-                            else -> textEditor(editing = true)
-                        }
-                    }, opensMenu = true)
-                }
-                if (board.hasHandwritingSelection) command(option("controls.selectionToolbar.smartScript", "Assistant") {
-                    smartScript(selected = true, back = ::selection)
-                }, opensMenu = true)
-                add(selectionActionStrip(ui, buildList {
-                    add(option("controls.selectionToolbar.enlarge", "ZoomIn") { board.scaleSelection(1.25f) })
-                    add(option("controls.selectionToolbar.shrink", "ZoomOut") { board.scaleSelection(.8f) })
-                    add(option("controls.pdfOrganizer.rotate", "Rotate") { board.rotateSelection(90f) })
-                    if (chosen.any { it is Stroke && it.source?.contours.isNullOrEmpty() }) {
-                        add(option("controls.selectionToolbar.thicker", "Add") { board.adjustSelectionWidth(1.25f) })
-                        add(option("controls.selectionToolbar.thinner", "ChromeMinimize") { board.adjustSelectionWidth(.8f) })
+                val widthEditable = chosen.any { it is Stroke && it.source?.contours.isNullOrEmpty() }
+                choices(buildList {
+                    if (board.selectedText != null || formula != null || labChart != null) {
+                        val key = if (formula == null) "modules.infinite.command.editObject" else "modules.infinite.objects.editFormula"
+                        add(option(key, "Edit") {
+                            when {
+                                labChart != null -> host.features.openLab(labChart)
+                                formula != null -> formulaEditor(formula)
+                                else -> textEditor(editing = true)
+                            }
+                        })
                     }
-                }))
-                if (elements.any { it.id !in selected && board.editor.page.active(it) }) {
-                    add(selectionActionStrip(ui, listOf(
-                        option("controls.selectionToolbar.bringToFront", "ChevronUp") { board.bringSelectionToFront() },
-                        option("controls.selectionToolbar.sendToBack", "ChevronDown") { board.sendSelectionToBack() },
-                    )))
-                }
-                if (chosen.any { it is Stroke || it is BoardObject && (it.kind == ObjectKind.TEXT || it.kind == ObjectKind.FORMULA) }) {
-                    swatches(palette + customColors(), Color.TRANSPARENT) { board.recolorSelection(it); dismiss() }
-                }
+                    if (board.hasHandwritingSelection) add(option("controls.selectionToolbar.smartScript", "Assistant") {
+                        smartScript(selected = true, back = ::selection)
+                    })
+                    add(option("controls.selectionToolbar.transform", "Switch") { selectionTransform(widthEditable) })
+                    add(option("controls.selectionToolbar.more", "More") {
+                        val rearrange = elements.any { it.id !in selected && board.editor.page.active(it) }
+                        val recolor = chosen.any { it is Stroke || it is BoardObject &&
+                            (it.kind == ObjectKind.TEXT || it.kind == ObjectKind.FORMULA) }
+                        selectionMore(rearrange, if (recolor) palette + customColors() else null)
+                    })
+                }, columns = if (host.layout.tablet) 3 else 2)
             }
         }
     }

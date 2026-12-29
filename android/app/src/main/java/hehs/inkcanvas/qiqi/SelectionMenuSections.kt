@@ -1,0 +1,108 @@
+package hehs.inkcanvas.qiqi
+
+import android.graphics.Bitmap
+import android.graphics.Color
+import hehs.inkcanvas.qiqi.board.Affine
+import hehs.inkcanvas.qiqi.board.BoardSelectionImage
+import java.io.File
+import java.io.FileNotFoundException
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+
+internal fun BoardMenus.selectionTransform(widthEditable: Boolean) {
+    fun apply(change: Affine) {
+        val center = board.editor.selectionBounds?.center ?: return
+        board.editor.transformSelection(Affine.about(center, change), scaleWidth = false)
+    }
+    host.sheet(tr("controls.selectionToolbar.transform")) {
+        parent(::selection)
+        choices(
+            InkChoice(tr("controls.selectionToolbar.enlarge"), "ZoomIn") { apply(Affine.scale(1.25f)) },
+            InkChoice(tr("controls.selectionToolbar.shrink"), "ZoomOut") { apply(Affine.scale(.8f)) },
+        )
+        section(tr("controls.selectionToolbar.rotationAngle"))
+        add(InkGrid(host, 3, 84, spacingDp = 4).apply {
+            layoutDirection = ui.strings.direction
+            for (angle in listOf(-15, -45, -90, 15, 45, 90)) {
+                val glyph = if (angle < 0) "Recent" else "Rotate"
+                val sign = if (angle > 0) "+$angle" else angle.toString()
+                addView(ui.action(tr("controls.selectionToolbar.angleFormat", sign), glyph, tinted = true) {
+                    apply(Affine.rotate(Math.toRadians(angle.toDouble()).toFloat()))
+                })
+            }
+        })
+        val mirrors = InkGrid(host, 2, 126, spacingDp = 6).apply {
+            layoutDirection = ui.strings.direction
+            addView(ui.action(tr("controls.selectionToolbar.flipHorizontal"), "Switch", tinted = true) {
+                apply(Affine(a = -1f))
+            })
+            addView(ui.action(tr("controls.selectionToolbar.flipVertical"), "Switch", tinted = true) {
+                apply(Affine(d = -1f))
+            }.apply { getChildAt(0).rotation = 90f })
+        }
+        add(mirrors)
+        if (widthEditable) {
+            divider()
+            choices(
+                InkChoice(tr("controls.selectionToolbar.thicker"), "Add") { board.adjustSelectionWidth(1.25f) },
+                InkChoice(tr("controls.selectionToolbar.thinner"), "ChromeMinimize") { board.adjustSelectionWidth(.8f) },
+            )
+        }
+    }
+}
+
+private fun BoardMenus.selectionArrange(back: () -> Unit) {
+    host.sheet(tr("controls.selectionToolbar.layers")) {
+        parent(back)
+        command(InkChoice(tr("controls.selectionToolbar.bringToFront"), "MapLayers", click = board::bringSelectionToFront))
+        command(InkChoice(tr("controls.selectionToolbar.sendToBack"), "MapLayers", click = board::sendSelectionToBack))
+    }
+}
+
+private fun BoardMenus.selectionColor(colors: IntArray, back: () -> Unit) {
+    host.sheet(tr("controls.colorPalette.editColors")) {
+        parent(back)
+        swatches(colors, Color.TRANSPARENT) { color -> board.recolorSelection(color) }
+    }
+}
+
+internal fun BoardMenus.selectionMore(reorder: Boolean, colors: IntArray?) {
+    fun reopen() = selectionMore(reorder, colors)
+    host.sheet(tr("controls.selectionToolbar.more")) {
+        parent(::selection)
+        if (reorder) command(InkChoice(tr("controls.selectionToolbar.layers"), "MapLayers") {
+            selectionArrange(::reopen)
+        }, opensMenu = true)
+        if (colors != null) command(InkChoice(tr("controls.colorPalette.editColors"), "Color") {
+            selectionColor(colors, ::reopen)
+        }, opensMenu = true)
+        command(InkChoice(tr("controls.selectionToolbar.saveAsImage"), "SaveCopy") {
+            dismiss()
+            selectionImage()
+        })
+    }
+}
+
+private fun BoardMenus.selectionImage() {
+    val page = board.editor.page
+    val selected = board.editor.selection.toSet()
+    if (selected.isEmpty()) return
+    val stamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"))
+    val name = tr("app.shell.exportSelectionName", stamp) + ".png"
+    host.saveAs(name, "image/png") { uri ->
+        if (uri == null) return@saveAs
+        host.task("dialogs.toast.saveFailed", {
+            val selection = requireNotNull(BoardSelectionImage.capture(page, selected))
+            val temporary = File.createTempFile("ink-selection-", ".png", host.cacheDir)
+            try {
+                val bitmap = selection.render()
+                try {
+                    temporary.outputStream().buffered().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+                } finally { bitmap.recycle() }
+                val stream = try { host.contentResolver.openOutputStream(uri, "wt") }
+                    catch (_: FileNotFoundException) { host.contentResolver.openOutputStream(uri, "w") }
+                checkNotNull(stream).use { output -> temporary.inputStream().buffered().use { it.copyTo(output) } }
+            } finally { temporary.delete() }
+        }) { host.message(tr("modules.other.visualizer.export.saved", name)) }
+    }
+}

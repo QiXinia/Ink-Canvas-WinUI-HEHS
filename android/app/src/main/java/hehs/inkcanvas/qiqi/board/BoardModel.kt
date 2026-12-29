@@ -206,8 +206,10 @@ internal data class Stroke(
         id = newId(), source = source?.let { it.copy(group = groups.getOrPut(it.group, ::newId)) }
     )
 
-    override fun transformed(by: Affine): Stroke {
-        val scale = by.scale
+    override fun transformed(by: Affine): Stroke = transformed(by, scaleWidth = true)
+
+    fun transformed(by: Affine, scaleWidth: Boolean): Stroke {
+        val scale = if (scaleWidth) by.scale else 1f
         fun angleAfter(angle: Float): Float = kotlin.math.atan2(
             cos(angle) * by.b + sin(angle) * by.d, cos(angle) * by.a + sin(angle) * by.c)
         val nib = kotlin.math.PI.toFloat() / 4

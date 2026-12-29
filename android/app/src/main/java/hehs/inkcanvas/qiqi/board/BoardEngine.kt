@@ -1,6 +1,8 @@
 package hehs.inkcanvas.qiqi.board
 
 import java.util.ArrayDeque
+import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 
@@ -359,16 +361,57 @@ internal class BoardEngine {
         if (changed) change(file.changing(page.copy(elements = items)), selection, retain, frame)
     }
 
-    fun transformSelection(by: Affine) {
+    fun transformSelection(by: Affine) = transformSelection(by, scaleWidth = true)
+
+    fun transformSelection(by: Affine, scaleWidth: Boolean) {
         if (by == Affine.IDENTITY || !by.valid()) return
         for (item in page.elements) {
             if (item.id !in selection) continue
             if (!item.bounds.corners().all { by(it).valid() }) return
             if (item is BoardObject && !item.transform.then(by).valid()) return
-            if (item is Stroke && item.style.width * by.scale !in .01f..10_000f) return
+            if (scaleWidth && item is Stroke && item.style.width * by.scale !in .01f..10_000f) return
         }
-        val frame = selectionFrame?.let { it.copy(transform = it.transform.then(by)) }
-        updateSelected(frame, retain = true) { it.transformed(by) }
+        val frame = selectionFrame?.let { frame ->
+            val next = frame.copy(transform = frame.transform.then(by))
+            when {
+                !next.transform.valid() -> null
+                scaleWidth || abs(by.scale - 1f) <= 1e-4f -> next
+                else -> constantWidthFrame(next, by)
+            }
+        }
+        updateSelected(frame, retain = true) { if (it is Stroke) it.transformed(by, scaleWidth) else it.transformed(by) }
+    }
+
+    private fun constantWidthFrame(frame: ObjectFrame, by: Affine): ObjectFrame {
+        val inverse = frame.transform.inverse()
+        val toFrame = by.then(inverse)
+        val radiusX = hypot(inverse.a, inverse.c)
+        val radiusY = hypot(inverse.b, inverse.d)
+        var left = Float.POSITIVE_INFINITY
+        var top = Float.POSITIVE_INFINITY
+        var right = Float.NEGATIVE_INFINITY
+        var bottom = Float.NEGATIVE_INFINITY
+        fun include(x: Float, y: Float, paddingX: Float = 0f, paddingY: Float = 0f) {
+            left = min(left, x - paddingX)
+            top = min(top, y - paddingY)
+            right = max(right, x + paddingX)
+            bottom = max(bottom, y + paddingY)
+        }
+        for (item in page.elements) {
+            if (item.id !in selection) continue
+            when (item) {
+                is BoardObject -> {
+                    val position = item.transform.then(toFrame)
+                    for (corner in item.rect.corners()) position(corner).let { include(it.x, it.y) }
+                }
+                is Stroke -> for (sample in item.samples) {
+                    val point = toFrame(sample.pos)
+                    val radius = max(.025f, sample.width * .5f)
+                    include(point.x, point.y, radius * radiusX, radius * radiusY)
+                }
+            }
+        }
+        return if (left.isFinite()) frame.copy(bounds = Box(left, top, right, bottom)) else frame
     }
 
     fun recolorSelection(color: Int) = updateSelected {
@@ -407,12 +450,17 @@ internal class BoardEngine {
 
     fun arrangeSelection(front: Boolean) {
         if (selection.isEmpty()) return
-        val selected = page.ordered.filter { it.id in selection }
-        val rest = page.ordered.filterNot { it.id in selection }
+        val stack = page.ordered.filter { item -> when (item) {
+            is Stroke -> item.layer == page.layer
+            is BoardObject -> page.layer == 0 && !item.isPageBackground
+        } }
+        val selected = stack.filter { it.id in selection }
+        val rest = stack.filterNot { it.id in selection }
         val result = if (front) rest + selected else selected + rest
-        if (result.indices.all { result[it] === page.ordered[it] }) return
-        val reordered = result.mapIndexed { index, item -> item.reordered(index.toLong()) }
-        change(file.changing(page.copy(elements = reordered)), selection)
+        if (result.indices.all { result[it] === stack[it] }) return
+        val order = result.mapIndexed { index, item -> item.id to index.toLong() }.toMap()
+        val elements = page.elements.map { item -> order[item.id]?.let(item::reordered) ?: item }
+        change(file.changing(page.copy(elements = elements)), selection, retainSelectionInHistory = true, frame = frameHint)
     }
 
     /** Returns a preview page. A whole drag commits once, and ACTION_CANCEL simply discards it. */

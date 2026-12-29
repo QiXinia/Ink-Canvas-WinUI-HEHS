@@ -54,6 +54,10 @@ internal class ScreenProbeActivity : MainActivity() {
     }
 
     override fun saveAs(name: String, mime: String, result: (Uri?) -> Unit) {
+        if (mime == "image/png" && intent.getBooleanExtra("selection-export-probe", false)) {
+            result(ScreenEnbProbeProvider.uri(this, "qa-selection.png"))
+            return
+        }
         val probe = enb
         if (probe == null || mime != hehs.inkcanvas.qiqi.board.ENB_MIME) super.saveAs(name, mime, result)
         else result(probe.output())
