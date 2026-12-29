@@ -161,6 +161,7 @@ export const mobileSettingsItems: SettingsSearchItem[] = [
     'settings.canvas.cube.title', 'settings.canvas.axes.title']),
   ...group(SettingsPage.Canvas, 'settings.canvas.section.autoAlign', ['settings.canvas.autoAlign.title', 'settings.canvas.alignAngle.title']),
   ...group(SettingsPage.Touch, 'settings.touch.section.transform', ['settings.touch.penPriority.title', 'settings.touch.palm.title',
+    'settings.touch.calibration.title', 'settings.touch.palm.mobileCalibratedErase',
     'settings.touch.reconnect.title', 'settings.touch.transformCenter.title', 'board.more.oneFingerPan',
     'settings.touch.autoTwoFinger.title', 'settings.touch.twoFingerRotateSelection.title', 'settings.touch.multiTouch.title']),
   ...group(SettingsPage.Touch, 'settings.touch.section.twoFinger', [

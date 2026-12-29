@@ -89,6 +89,9 @@ export interface GestureSettings {
   PenHasPriority: boolean;
   PalmErases: boolean;
   PalmTouchMode?: number | null;
+  mobilePalmCalibratedErase?: boolean;
+  mobilePalmCalibrationDisplay?: string;
+  mobilePalmCalibrationThreshold?: number;
   ReconnectTouch?: boolean;
   isEnableMultiTouchMode: boolean;
   singleFingerPan?: boolean;
@@ -364,6 +367,7 @@ export function createDefaultSettings(): AppSettings {
     gesture: {
       PenHasPriority: true,
       PalmErases: true,
+      mobilePalmCalibratedErase: false,
       isEnableMultiTouchMode: true,
       isEnableTwoFingerZoom: true,
       isEnableTwoFingerTranslate: true,

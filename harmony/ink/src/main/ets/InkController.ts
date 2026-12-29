@@ -104,6 +104,7 @@ import {
   ROTATE_OFFSET,
   selectionDragMatrix,
   TouchIntent,
+  measurePalmContact,
   resolvePivot,
   identityMatrix,
   matrixFromArray,
@@ -596,6 +597,11 @@ export class InkController {
   private _eraserMode: InkEraserMode = InkEraserMode.Area;
   PalmErases: boolean = true;
   PalmMode: number | null = null;
+  UseCalibratedPalmInput: boolean = false;
+  private calibratedPalmThreshold: number = 0;
+  private mobilePalmContact: PointerSample | null = null;
+  private mobilePalmLast: PointerSample | null = null;
+  private mobilePalmContacts: Set<number> = new Set<number>();
   SpeedEraserEnabled: boolean = false;
   RepairLiftHook: boolean = false;
   ReconnectTouchEnabled: boolean = false;
@@ -725,7 +731,7 @@ export class InkController {
 
   SetActiveInkLayer(layer: number): boolean {
     if (!Number.isInteger(layer) || layer < 0 || layer >= this.Document.InkLayerCount ||
-      this._liveIds.length > 0 || this._touches.size > 0 || this._erasing || this._lassoErasing) {
+      this._liveIds.length > 0 || this._touches.size > 0 || this._erasing || this._lassoErasing || this.mobilePalmContact !== null) {
       return false;
     }
     if (this.ActiveInkLayer === layer) return true;
@@ -912,6 +918,7 @@ export class InkController {
       return;
     }
     this.CancelHeldRecognition(false);
+    this.CancelCalibratedPalm();
     this.ResetBoardViewportPinch();
     this.FlushTouchLift();
     const previous = this._tool;
@@ -1073,6 +1080,7 @@ export class InkController {
   BindDocument(doc: InkDocument, sharedHistory: UndoStack | null = null): void {
     this.ClearLaser();
     this.ResetBoardViewportPinch();
+    this.ResetCalibratedPalm();
     this.FlushTouchLift();
     if (this._erasing) this.endErase();
     this.EndPlayback();
@@ -1298,11 +1306,14 @@ export class InkController {
     if (this.Playback !== null) {
       return;
     }
+    if (this.mobilePalmContact !== null && this.mobilePalmContact.Id !== p.Id) this.CancelCalibratedPalm();
+    if (this.beginCalibratedPalm(p)) return;
     if (this.continueTouch(p)) return;
-    const palmMode = this.PalmMode ?? (this.PalmErases ? PalmTouchMode.ExclusiveErase : PalmTouchMode.Reject);
+    const palmMode = this.effectivePalmMode();
     if (p.Kind === PointerKind.Touch && this.Palm.PenHasPriority && this.Palm.IsPenActive &&
       !(palmMode === PalmTouchMode.ParallelErase && this.Palm.isPalmContact(p.ContactWidth, p.ContactHeight))) return;
-    this.Palm.onDown(p.Id, p.Kind, p.ContactWidth, p.ContactHeight);
+    const hasContact = !this.UseCalibratedPalmInput || measurePalmContact(p.ContactWidth, p.ContactHeight, false) > 0;
+    this.Palm.onDown(p.Id, p.Kind, hasContact ? p.ContactWidth : 0, hasContact ? p.ContactHeight : 0);
     if (this._tool !== InkTool.Select &&
       (this._tool !== InkTool.Pen || this._touches.size > 0 || this.Palm.shouldErase(p.Id, p.Kind))) {
       this.SmartScriptMorphs.clear();
@@ -1465,6 +1476,7 @@ export class InkController {
 
   onPointerMove(p: PointerSample): void {
     if (this.pendingTouchLift?.Id === p.Id) return;
+    if (this.moveCalibratedPalm(p)) return;
     if (this._tool === InkTool.Laser) {
       this.appendLaser(p, false);
       return;
@@ -1624,6 +1636,10 @@ export class InkController {
   }
 
   private finishPointer(p: PointerSample, canceled: boolean): void {
+    if (this.mobilePalmContacts.delete(p.Id)) {
+      if (this.mobilePalmContact?.Id === p.Id) this.CancelCalibratedPalm();
+      return;
+    }
     if (this._tool === InkTool.Laser) {
       if (!canceled) this.appendLaser(p, false);
       if (this.laserPointer === p.Id) this.laserPointer = null;
@@ -1790,9 +1806,77 @@ export class InkController {
     return Math.max(0.01, Math.sqrt(Math.abs(determinant(this.ViewTransform))));
   }
 
+  ConfigureCalibratedPalm(threshold: number): void {
+    const value = Number.isFinite(threshold) && threshold > 0 && threshold <= 200 ? threshold : 0;
+    if (this.calibratedPalmThreshold === value) return;
+    this.CancelCalibratedPalm();
+    this.calibratedPalmThreshold = value;
+  }
+
+  CancelCalibratedPalm(): void {
+    const active = this.mobilePalmContact;
+    this.mobilePalmContact = null;
+    this.mobilePalmLast = null;
+    if (active !== null && this._erasing && this._eraserPointerId === active.Id) this.endErase();
+  }
+
+  ResetCalibratedPalm(): void {
+    this.CancelCalibratedPalm();
+    this.mobilePalmContacts.clear();
+  }
+
+  private effectivePalmMode(): number {
+    const mode = this.PalmMode ?? (this.PalmErases ? PalmTouchMode.ExclusiveErase : PalmTouchMode.Reject);
+    if (this.UseCalibratedPalmInput && mode !== PalmTouchMode.Off) return PalmTouchMode.Reject;
+    return mode;
+  }
+
+  IsCalibratedPalmContact(p: PointerSample): boolean {
+    return this.mobilePalmContacts.has(p.Id) ||
+      this.UseCalibratedPalmInput && this.calibratedPalmThreshold > 0 && this.PalmMode !== PalmTouchMode.Off &&
+      p.Kind === PointerKind.Touch && (this._tool === InkTool.Pen || this._tool === InkTool.Highlighter) &&
+      this.ActiveStroke === null && !this.Palm.IsPenActive && this._touches.size === 0 && !this._erasing &&
+      this.mobilePalmContacts.size === 0 && measurePalmContact(p.ContactWidth, p.ContactHeight, false) >= this.calibratedPalmThreshold;
+  }
+
+  private beginCalibratedPalm(p: PointerSample): boolean {
+    if (!this.IsCalibratedPalmContact(p)) return false;
+    if (this.mobilePalmContacts.has(p.Id)) return true;
+    this.mobilePalmContact = p;
+    this.mobilePalmLast = p;
+    this.mobilePalmContacts.add(p.Id);
+    this.SmartScriptMorphs.clear();
+    return true;
+  }
+
+  private moveCalibratedPalm(p: PointerSample): boolean {
+    const first = this.mobilePalmContact;
+    const last = this.mobilePalmLast;
+    if (first === null || last === null || first.Id !== p.Id) return this.mobilePalmContacts.has(p.Id);
+    const active = this._erasing && this._eraserPointerId === p.Id;
+    const stable = p.Kind === PointerKind.Touch && p.TimeMs >= last.TimeMs &&
+      measurePalmContact(p.ContactWidth, p.ContactHeight, false) >= this.calibratedPalmThreshold &&
+      Math.hypot(p.X - last.X, p.Y - last.Y) <= 96;
+    if (!stable || this.Palm.IsPenActive) {
+      this.CancelCalibratedPalm();
+      return true;
+    }
+    this.mobilePalmLast = p;
+    if (active) {
+      const world = this.toWorld(p.X, p.Y);
+      this.eraseAlong(this._lastEraserPoint, world);
+      this._lastEraserPoint = world;
+    } else if (p.TimeMs - first.TimeMs >= 90 && Math.hypot(p.X - first.X, p.Y - first.Y) >= 3) {
+      this._gestureEraserRadius = Math.max(8, Math.min(60, Math.max(p.ContactWidth, p.ContactHeight) / 2)) / this.viewScale();
+      this.beginErase(p.Id, this.toWorld(p.X, p.Y), true);
+    }
+    return true;
+  }
+
   private promotePalm(p: PointerSample, world: Point2): boolean {
-    const mode = this.PalmMode;
+    const mode = this.UseCalibratedPalmInput ? this.effectivePalmMode() : this.PalmMode;
     if (mode === null || mode === PalmTouchMode.Off || p.Kind !== PointerKind.Touch ||
+      this.UseCalibratedPalmInput && measurePalmContact(p.ContactWidth, p.ContactHeight, false) <= 0 ||
       !this.Palm.isPalmContact(p.ContactWidth, p.ContactHeight)) return false;
     const stroke = this._live.get(p.Id);
     if (stroke === undefined || stroke.Count === 0) return false;
@@ -1882,6 +1966,7 @@ export class InkController {
   }
 
   FinishStrokesBeforeViewportChange(): void {
+    this.ResetCalibratedPalm();
     this.FlushTouchLift();
     for (const id of this._liveIds.slice()) {
       const stroke = this._live.get(id);
@@ -4413,6 +4498,7 @@ export class InkController {
 
   Dispose(): void {
     this.clearTouchLift();
+    this.ResetCalibratedPalm();
     this.ResetBoardViewportPinch();
     this.ClearLaser(false);
     this._panPointerId = null;

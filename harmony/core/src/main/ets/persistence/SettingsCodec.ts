@@ -203,6 +203,9 @@ const DEF_CANVAS = new SectionDef('canvas', [
 const DEF_GESTURE = new SectionDef('gesture', [
   new FieldDef('PenHasPriority', BOOL),
   new FieldDef('PalmErases', BOOL),
+  new FieldDef('mobilePalmCalibratedErase', BOOL),
+  new FieldDef('mobilePalmCalibrationDisplay', STR_NONEMPTY),
+  new FieldDef('mobilePalmCalibrationThreshold', NUM),
   new FieldDef('PalmTouchMode', NUM_NULL),
   new FieldDef('ReconnectTouch', BOOL),
   new FieldDef('isEnableMultiTouchMode', BOOL),

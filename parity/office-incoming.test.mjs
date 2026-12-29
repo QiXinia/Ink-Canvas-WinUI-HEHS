@@ -167,7 +167,7 @@ const handlers = ['canReceiveDocument', 'workspaceHasContent', 'writingInProgres
   'handleKey', 'openBoard', 'exitBoard', 'syncBoard', 'applyInkColor', 'toggleSideBoard', 'rememberBoardPage', 'canReplaceCourseware',
   'startCourseware', 'exitCourseware', 'openPdfCourseware', 'loadPdfCourseware', 'openCourseware', 'cancelCoursewarePassword',
   'deleteImportedPdf', 'prepareBoardInsertion', 'documentViewport', 'updateCoursewareTransform', 'unlockCoursewarePdf',
-  'incomingChanged', 'onPageShow', 'onPageHide', 'stopSmartScriptPaint', 'refreshSystemMotionPreference', 'stopBoardShapeHold',
+  'incomingChanged', 'onPageShow', 'onPageHide', 'stopSmartScriptPaint', 'refreshSystemMotionPreference', 'stopBoardShapeHold', 'closeMobilePalmCalibration',
   'undoAction', 'redoAction', 'syncHistoryButtons',
   'clearBoardPage', 'confirmPageRemoval', 'showCoursewarePage', 'setPdfReadingMode', 'resetCoursewareViewport',
   'toolAvailable', 'handleAction', 'handleMobileCommand', 'leaveMobileSheet', 'handleBoardCommand', 'clampBarToWindow', 'switchBoardLayer',

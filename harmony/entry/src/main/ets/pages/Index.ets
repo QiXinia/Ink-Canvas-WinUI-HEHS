@@ -239,7 +239,8 @@ import { boardPreview } from '@inkcanvas/controls';
 import type { BoardNavigatorModel, BoardPreview, PreviewItem } from '@inkcanvas/controls';
 import { picker, fileIo, fileUri } from '@kit.CoreFileKit';
 import { KeyCode } from '@kit.InputKit';
-import { promptAction, matrix4, componentSnapshot, window, screenshot } from '@kit.ArkUI';
+import { promptAction, matrix4, componentSnapshot, window, screenshot, display } from '@kit.ArkUI';
+import { PalmCalibrationSession, PalmCalibrationSample, PALM_CALIBRATION_SAMPLES, matchingPalmThreshold } from '@inkcanvas/core';
 import { registerInkIconFonts } from './InkIconFonts';
 import { OfficeMedia, OfficePage, OfficePageSource, OFFICE_RENDERER_URL, officeRendererResource } from './OfficePageSource';
 import { MAX_BOARD_PDF_TRANSFER } from './OfficePdf';
@@ -964,6 +965,14 @@ struct Index {
   // 触摸校准垫：采集接触宽度样本。
   @State calibrationOpen: boolean = false;
   @State calibrationSamples: number[] = [];
+  @State private palmCalibrationOpen: boolean = false;
+  @State private palmCalibrationFingers: number = 0;
+  @State private palmCalibrationPalms: number = 0;
+  @State private palmCalibrationThreshold: number = 0;
+  @State private palmCalibrationStatus: number = PalmCalibrationSample.Waiting;
+  @State private palmScreenKey: string = '';
+  private palmCalibrationScreen: string = '';
+  private palmCalibration: PalmCalibrationSession = new PalmCalibrationSession();
   // ---- AI 魔法套索 --------------------------------------------------------
   @State lassoArmed: boolean = false;
   @State lassoActive: boolean = false;
@@ -2053,6 +2062,8 @@ struct Index {
     this.controller.Palm.PenHasPriority = this.settings.gesture.PenHasPriority;
     this.controller.PalmErases = this.settings.gesture.PalmErases;
     this.controller.PalmMode = this.settings.gesture.PalmTouchMode ?? null;
+    this.controller.UseCalibratedPalmInput = true;
+    this.refreshPalmScreen();
     this.controller.ReconnectTouchEnabled = this.settings.gesture.ReconnectTouch === true;
     this.controller.SpeedEraserEnabled = this.settings.canvas.SpeedEraser === true;
     this.controller.RepairLiftHook = this.settings.canvas.RepairLiftHook === true;
@@ -2946,6 +2957,9 @@ struct Index {
         }
         .width('100%').height('100%')
         .hitTestBehavior(HitTestMode.Transparent)
+      }
+      if (this.palmCalibrationOpen) {
+        this.MobilePalmCalibration()
       }
 
 
@@ -4199,6 +4213,7 @@ struct Index {
       const nextWidth = Number(newValue.width);
       const nextHeight = Number(newValue.height);
       const sizeChanged = nextWidth !== this.windowWidth || nextHeight !== this.windowHeight;
+      if (sizeChanged) this.controller.ResetCalibratedPalm();
       if (sizeChanged && this.mode === 'courseware') this.controller.FinishStrokesBeforeViewportChange();
       this.windowWidth = nextWidth;
       this.windowHeight = nextHeight;
@@ -4677,6 +4692,8 @@ struct Index {
   onPageHide(): void {
     this.stopBoardShapeHold();
     this.controller.CancelHeldRecognition();
+    this.closeMobilePalmCalibration();
+    this.controller.ResetCalibratedPalm();
     this.pdfPanPoints.clear();
     this.controller.ResetBoardViewportPinch();
     if (this.visualizerDownloading) this.cancelVisualizerInstall();
@@ -4816,6 +4833,7 @@ struct Index {
     if (this.constructionOpen) { if (!this.coursewareBusy) this.constructionOpen = false; return true; }
     if (this.changelogOpen) { this.changelogOpen = false; return true; }
     if (this.updateOpen) { this.updateOpen = false; return true; }
+    if (this.palmCalibrationOpen) { this.closeMobilePalmCalibration(); return true; }
     if (this.calibrationOpen) { this.calibrationOpen = false; this.calibrationSamples = []; return true; }
     if (this.guideOpen) { this.guideOpen = false; return true; }
     if (this.replayOpen) { this.closeReplay(); return true; }
@@ -5664,15 +5682,21 @@ struct Index {
       this.controller.Palm.PenHasPriority = v;
       this.touchSettings();
     })
-    this.SettingOptions('settings.touch.palm.title', [t('settings.touch.palm.eraseWhileWriting'), t('settings.touch.palm.globalLock'), t('settings.touch.palm.rejectOnly'), t('settings.touch.palm.off')],
-      () => this.settings.gesture.PalmTouchMode ?? (this.settings.gesture.PalmErases ? PalmTouchMode.ExclusiveErase : PalmTouchMode.Reject),
+    this.SettingOptions('settings.touch.palm.title', [t('settings.touch.palm.rejectOnly'), t('settings.touch.palm.off')],
+      () => this.settings.gesture.PalmTouchMode === PalmTouchMode.Off ? 1 : 0,
       (i: number) => {
-        this.settings.gesture.PalmTouchMode = i;
-        this.settings.gesture.PalmErases = i === PalmTouchMode.ParallelErase || i === PalmTouchMode.ExclusiveErase;
-        this.controller.PalmMode = i;
-        this.controller.PalmErases = this.settings.gesture.PalmErases;
+        this.settings.gesture.PalmTouchMode = i === 1 ? PalmTouchMode.Off : PalmTouchMode.Reject;
+        this.settings.gesture.PalmErases = false;
+        this.controller.PalmMode = this.settings.gesture.PalmTouchMode;
+        this.controller.PalmErases = false;
+        this.refreshPalmScreen();
         this.touchSettings();
       })
+    this.SettingButton('settings.touch.calibration.title', t('settings.touch.calibration.start'), () => this.openMobilePalmCalibration())
+    this.SettingToggle('settings.touch.palm.mobileCalibratedErase', () => this.mobilePalmEnabled(),
+      (value: boolean) => this.setMobilePalmEnabled(value))
+    this.SettingInfo(() => t(this.palmScreenKey === '' || this.palmCalibrationStatus === PalmCalibrationSample.MissingAxes
+      ? 'settings.touch.palm.mobileUnavailable' : 'settings.touch.palm.mobileHint'))
     this.SettingToggle('settings.touch.reconnect.title', () => this.settings.gesture.ReconnectTouch === true, (v: boolean) => {
       this.controller.FlushTouchLift();
       this.settings.gesture.ReconnectTouch = v;
@@ -8356,6 +8380,157 @@ struct Index {
   }
 
   // 应用触摸校准：乘数 = 目标参考宽度 / 平均接触宽度，写入 advanced.touchMultiplier。
+  @Builder
+  MobilePalmCalibration() {
+    Stack({ alignContent: Alignment.Center }) {
+      Scroll() {
+        Column({ space: 10 }) {
+          Row({ space: 10 }) {
+            Button({ type: ButtonType.Normal }) {
+              Text(t('dialogs.calibration.cancel')).fontColor(themeTokens(this.dark).textPrimary).fontSize(14)
+            }.height(44).padding({ left: 12, right: 12 }).borderRadius(8)
+              .backgroundColor(themeTokens(this.dark).accentSoft).onClick(() => this.closeMobilePalmCalibration())
+            Text(t('dialogs.calibration.title')).fontSize(18).fontWeight(FontWeight.Medium)
+              .fontColor(themeTokens(this.dark).textPrimary).layoutWeight(1)
+          }.width('100%')
+          Text(this.mobilePalmCalibrationMessage()).fontSize(14).fontColor(themeTokens(this.dark).textPrimary).width('100%')
+          Stack()
+            .width('100%').height(this.windowHeight < 400 ? 88 : 136).borderRadius(10)
+            .border({ width: 1, color: themeTokens(this.dark).accent }).backgroundColor(themeTokens(this.dark).accentSoft)
+            .accessibilityText(t('dialogs.calibration.area')).enabled(this.palmCalibrationScreen !== '' &&
+              this.palmCalibrationPalms < PALM_CALIBRATION_SAMPLES)
+            .onTouch((event: TouchEvent) => this.sampleMobilePalmCalibration(event))
+          Row({ space: 8 }) {
+            Button({ type: ButtonType.Normal }) {
+              Text(t('dialogs.common.reset')).fontSize(14).fontColor(themeTokens(this.dark).textPrimary)
+            }.height(44).layoutWeight(1).borderRadius(8).backgroundColor(themeTokens(this.dark).accentSoft)
+              .onClick(() => this.openMobilePalmCalibration())
+            Button(t('dialogs.calibration.apply'), { type: ButtonType.Normal }).height(44).layoutWeight(1).borderRadius(8)
+              .enabled(this.palmCalibrationThreshold > 0 && this.palmCalibrationScreen !== '')
+              .onClick(() => this.saveMobilePalmCalibration())
+          }.width('100%')
+        }.width('100%').padding(16)
+      }.width('92%').constraintSize({ maxWidth: 440, maxHeight: '90%' }).borderRadius(14)
+        .backgroundColor(this.dark ? '#20242C' : '#FFFFFF')
+    }.width('100%').height('100%').backgroundColor('#66000000').zIndex(37).hitTestBehavior(HitTestMode.BLOCK_HIERARCHY)
+  }
+
+  private currentPalmScreen(): string {
+    try {
+      const name = this.getUIContext().getWindowName();
+      if (name === undefined || name === '') return '';
+      const id = window.findWindow(name).getWindowProperties().displayId;
+      const screen = display.getDisplayByIdSync(id);
+      if (!Number.isInteger(id) || !Number.isFinite(screen.densityDPI) || screen.densityDPI <= 0 ||
+        screen.width < 1 || screen.height < 1) return '';
+      return JSON.stringify([id, screen.name, Math.min(screen.width, screen.height),
+        Math.max(screen.width, screen.height), screen.densityDPI]);
+    } catch { return ''; }
+  }
+
+  private savedMobilePalmThreshold(): number {
+    const gesture = this.settings.gesture;
+    return matchingPalmThreshold(gesture.mobilePalmCalibrationDisplay ?? '', this.palmScreenKey,
+      gesture.mobilePalmCalibrationThreshold ?? 0);
+  }
+
+  private mobilePalmEnabled(): boolean {
+    return this.settings.gesture.mobilePalmCalibratedErase === true && this.controller.PalmMode !== PalmTouchMode.Off &&
+      this.savedMobilePalmThreshold() > 0;
+  }
+
+  private refreshPalmScreen(): void {
+    const screen = this.currentPalmScreen();
+    if (screen !== this.palmScreenKey) this.palmScreenKey = screen;
+    this.controller.ConfigureCalibratedPalm(this.mobilePalmEnabled() ? this.savedMobilePalmThreshold() : 0);
+  }
+
+  private setMobilePalmEnabled(value: boolean): void {
+    this.refreshPalmScreen();
+    if (value && this.savedMobilePalmThreshold() === 0) {
+      this.openMobilePalmCalibration();
+      return;
+    }
+    if (value && this.controller.PalmMode === PalmTouchMode.Off) {
+      this.settings.gesture.PalmTouchMode = PalmTouchMode.Reject;
+      this.controller.PalmMode = PalmTouchMode.Reject;
+    }
+    this.settings.gesture.mobilePalmCalibratedErase = value;
+    this.refreshPalmScreen();
+    this.touchSettings();
+  }
+
+  private openMobilePalmCalibration(): void {
+    this.refreshPalmScreen();
+    this.palmCalibrationScreen = this.palmScreenKey;
+    this.palmCalibration.reset();
+    this.palmCalibrationFingers = 0;
+    this.palmCalibrationPalms = 0;
+    this.palmCalibrationThreshold = 0;
+    this.palmCalibrationStatus = PalmCalibrationSample.Waiting;
+    this.palmCalibrationOpen = true;
+  }
+
+  private closeMobilePalmCalibration(): void {
+    if (!this.palmCalibrationOpen) return;
+    this.palmCalibrationOpen = false;
+    this.palmCalibration.reset();
+    this.palmCalibrationScreen = '';
+  }
+
+  private mobilePalmCalibrationMessage(): string {
+    if (this.palmCalibrationScreen === '' || this.palmCalibrationStatus === PalmCalibrationSample.MissingAxes) {
+      return t('settings.touch.palm.mobileUnavailable');
+    }
+    if (this.palmCalibrationStatus === PalmCalibrationSample.Invalid) return t('dialogs.calibration.invalid');
+    if (this.palmCalibrationThreshold > 0) return t('dialogs.calibration.complete', this.palmCalibrationThreshold.toFixed(1));
+    const finger = t('dialogs.calibration.fingerInstruction', PALM_CALIBRATION_SAMPLES);
+    if (this.palmCalibrationPalms >= PALM_CALIBRATION_SAMPLES) return t('dialogs.calibration.tooClose', finger);
+    return this.palmCalibrationFingers < PALM_CALIBRATION_SAMPLES
+      ? t('dialogs.calibration.writingProgress', this.palmCalibrationFingers, PALM_CALIBRATION_SAMPLES, finger)
+      : t('dialogs.calibration.palmProgress', this.palmCalibrationPalms, PALM_CALIBRATION_SAMPLES);
+  }
+
+  private sampleMobilePalmCalibration(event: TouchEvent): void {
+    event.stopPropagation();
+    if (pointerKind(event.source, event.sourceTool) !== PointerKind.Touch) return;
+    if (event.type === TouchType.Cancel) {
+      this.palmCalibration.cancel();
+      return;
+    }
+    if (event.type === TouchType.Down && this.currentPalmScreen() !== this.palmCalibrationScreen) {
+      this.openMobilePalmCalibration();
+      return;
+    }
+    for (const touch of event.changedTouches) {
+      const isolated = event.changedTouches.length === 1 && event.touches.every((item: TouchObject): boolean => item.id === touch.id);
+      if (event.type === TouchType.Down) {
+        this.palmCalibrationStatus = PalmCalibrationSample.Waiting;
+        this.palmCalibration.begin(touch.id, isolated);
+      }
+      this.palmCalibration.sample(touch.id, touch.width ?? 0, touch.height ?? 0, isolated);
+      if (event.type !== TouchType.Up) continue;
+      const result = this.palmCalibration.finish(touch.id, isolated);
+      if (result === PalmCalibrationSample.Waiting) continue;
+      this.palmCalibrationStatus = result;
+      this.palmCalibrationFingers = this.palmCalibration.fingerCount;
+      this.palmCalibrationPalms = this.palmCalibration.palmCount;
+      this.palmCalibrationThreshold = matchingPalmThreshold(this.palmCalibrationScreen, this.palmCalibrationScreen,
+        this.palmCalibration.threshold);
+    }
+  }
+
+  private saveMobilePalmCalibration(): void {
+    if (matchingPalmThreshold(this.palmCalibrationScreen, this.currentPalmScreen(), this.palmCalibrationThreshold) === 0) {
+      this.openMobilePalmCalibration();
+      return;
+    }
+    this.settings.gesture.mobilePalmCalibrationDisplay = this.palmCalibrationScreen;
+    this.settings.gesture.mobilePalmCalibrationThreshold = this.palmCalibrationThreshold;
+    this.setMobilePalmEnabled(true);
+    this.closeMobilePalmCalibration();
+  }
+
   private applyCalibration(): void {
     const m = calibrationMultiplier(this.calibrationSamples, this.settings.advanced.nibModeBoundsWidthThresholdValue);
     this.settings.advanced.touchMultiplier = m;
@@ -9911,7 +10086,7 @@ struct Index {
       || this.yesNoOpen
       || this.updateOpen
       || this.changelogOpen
-      || this.calibrationOpen
+      || this.calibrationOpen || this.palmCalibrationOpen
       || this.aiCaptureOpen
       || this.aiResultOpen
       || this.aiNotesGenerating
@@ -9948,6 +10123,11 @@ struct Index {
       if (this.formulaPointer >= 0) this.finishFormulaDrag();
       this.finishImageDrag(false);
       return;
+    }
+    if (event.type === TouchType.Down) {
+      if (this.settings.gesture.mobilePalmCalibratedErase === true &&
+        pointerKind(event.source, event.sourceTool) === PointerKind.Touch) this.refreshPalmScreen();
+      if (event.touches.length > 1) this.controller.CancelCalibratedPalm();
     }
     if (event.type === TouchType.Down && this.mode === 'annotate' && !this.startDismissed) this.startDismissed = true;
     if (this.mode === 'courseware' && this.coursewareKind === 'pdf' &&
@@ -10031,7 +10211,7 @@ struct Index {
       if ((this.boardOpen || this.mode === 'courseware') && this.settings.gesture.singleFingerPan &&
         sample.Kind === PointerKind.Touch && this.controller.Tool !== InkTool.Select &&
         this.controller.Tool !== InkTool.Shape &&
-        this.controller.Tool !== InkTool.Pan && !this.lassoArmed && !this.ctrlHeld) {
+        this.controller.Tool !== InkTool.Pan && !this.lassoArmed && !this.ctrlHeld && !this.controller.IsCalibratedPalmContact(sample)) {
         this.cursorVisible = false;
         this.routeDocumentTouch(event.type, sample);
         continue;
@@ -11943,7 +12123,8 @@ struct Index {
   // A page and its strokes share a transform. The free-canvas pan tool would only move the strokes.
   private routeDocumentTouch(type: TouchType, sample: PointerSample): boolean {
     const touchPan = this.settings.gesture.singleFingerPan === true && sample.Kind === PointerKind.Touch &&
-      this.controller.Tool !== InkTool.Select && this.controller.Tool !== InkTool.Shape && this.controller.Tool !== InkTool.Pan;
+      this.controller.Tool !== InkTool.Select && this.controller.Tool !== InkTool.Shape && this.controller.Tool !== InkTool.Pan &&
+      !this.controller.IsCalibratedPalmContact(sample);
     const boardPan = this.boardOpen && sample.Kind === PointerKind.Touch && (touchPan || this.controller.Tool === InkTool.Pan);
     if (this.mode !== 'courseware' && !boardPan) return false;
     const layout = this.pdfReading;
