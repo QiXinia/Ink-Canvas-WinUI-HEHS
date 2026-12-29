@@ -44,6 +44,7 @@ const fileIo = { OpenMode, WhenceType: { SEEK_SET: 0 },
     const bytes = handle.file.bytes.subarray(handle.at, handle.at + Math.min(2, options.length));
     new Uint8Array(data).set(bytes);
     handle.at += bytes.length;
+    state.onRead?.();
     return bytes.length;
   },
   async write(fd, data) {
@@ -82,7 +83,7 @@ const kit = { fileIo,
   } },
   picker: { DocumentViewPicker: class {
     constructor(context) { assert.equal(context.cacheDir, '/private-cache'); }
-    async save(options) { state.pickerCalls.push(options); return state.choices; }
+    async save(options) { state.pickerCalls.push(options); state.onChoice?.(); return state.choices; }
   } }
 };
 globalThis.harmonyPickedFileKit = kit;
@@ -101,6 +102,29 @@ const context = { cacheDir: '/private-cache' };
 const board = { name: 'board.icink', extension: '.icink', type: 'ICINK', output: Uint8Array.of(2, 7, 1), original: null };
 const backups = () => [...entries.keys()].filter(path => path.endsWith('.bak'));
 const noConfirm = () => assert.fail('a new or ineligible target should never prompt');
+
+test('Harmony refuses to write selected PNG data if the selection is superseded in the picker or during replacement', async () => {
+  let current = true;
+  const request = { name: 'selection.png', extension: '.png', type: 'PNG image', output: Uint8Array.of(137, 80, 78, 71),
+    original: null, isCurrent: () => current };
+  state.choices = ['file://docs/selection.png'];
+  state.onChoice = () => { current = false; };
+  try {
+    assert.equal(await savePickedDocument(context, request, noConfirm), false);
+    assert.equal(entries.has(state.choices[0]), false);
+  } finally { delete state.onChoice; }
+  put(state.choices[0], [10, 20, 30]);
+  current = true;
+  assert.equal(await savePickedDocument(context, request, async () => { current = false; return true; }), false);
+  assert.deepEqual([...fileAt(state.choices[0]).bytes], [10, 20, 30]);
+  current = true;
+  state.onRead = () => { current = false; };
+  try {
+    assert.equal(await savePickedDocument(context, request, async () => true), false);
+    assert.deepEqual([...fileAt(state.choices[0]).bytes], [10, 20, 30]);
+    assert.deepEqual(backups(), []);
+  } finally { delete state.onRead; }
+});
 
 test('Harmony passes a board or page name and one type without prompting on empty or unnamed write-only targets', async () => {
   state.choices = ['file://docs/renamed.icink'];

@@ -16,6 +16,7 @@ export struct SelectionBar {
   @Prop cloneMode: boolean = false;
   @Prop hasInk: boolean = true;
   @Prop hasHandwriting: boolean = false;
+  @Prop canExport: boolean = false;
   @Prop canRaise: boolean = false;
   @Prop canLower: boolean = false;
   @Prop @Watch('resetMenu') historyRevision: number = 0;
@@ -141,6 +142,7 @@ export struct SelectionBar {
           this.SmartScriptButton()
         }
         this.PanelAction('transform', t('controls.selectionToolbar.transform'))
+        if (this.canExport) this.PanelAction('selectionPng', t('controls.selectionToolbar.saveAsImage'))
         Button(t('controls.assistant.status.capturing')).height(44).fontSize(14)
           .constraintSize({ minWidth: 92, maxWidth: 146 }).margin({ left: 3, right: 3 })
           .onClick(() => { this.group = ''; this.onCommand('assistantSelection'); })

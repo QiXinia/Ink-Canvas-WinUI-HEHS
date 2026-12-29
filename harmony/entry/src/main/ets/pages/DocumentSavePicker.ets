@@ -11,6 +11,7 @@ export interface DocumentSaveRequest {
   type: string;
   output: Uint8Array | string;
   original: SourceDocument | null;
+  isCurrent?: () => boolean;
 }
 
 interface ChosenDocument {
@@ -40,11 +41,11 @@ async function chooseOutput(context: common.UIAbilityContext, name: string, exte
 export async function savePickedDocument(context: common.UIAbilityContext, request: DocumentSaveRequest,
   confirmReplace: (name: string) => Promise<boolean>, offerRecovery: (name: string) => Promise<boolean>): Promise<boolean> {
   const chosen = await chooseOutput(context, request.name, request.extension, request.type);
-  if (chosen === null) return false;
+  if (chosen === null || request.isCurrent?.() === false) return false;
   const backupPath = context.cacheDir.length > 0 ? context.cacheDir + '/save-original-' + util.generateRandomUUID() + '.bak' : '';
   try {
     return await commitPickedDocument(request.output, { uri: chosen.uri, name: chosen.name, backupPath,
-      original: request.original, confirmReplace });
+      original: request.original, confirmReplace, isCurrent: request.isCurrent });
   } catch (error) {
     if (!(error instanceof PickedDocumentRecoveryError)) throw error as Error;
     if (!await offerRecovery(error.originalName)) return false;

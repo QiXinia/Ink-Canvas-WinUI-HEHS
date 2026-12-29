@@ -216,7 +216,7 @@ import {
   boardNativeText, insertBoardFormula, editBoardFormula, moveBoardFormula, deleteBoardFormula, hitBoardFormula
 } from '@inkcanvas/features';
 import type { BoardNativeText, BoardFormula } from '@inkcanvas/features';
-import { boardDocumentBounds, hitBoardFrame, planBoardCapture } from '@inkcanvas/features';
+import { boardDocumentBounds, hitBoardFrame, planBoardCapture, planBoardSelectionPng } from '@inkcanvas/features';
 import type { BoardCapturePlan } from '@inkcanvas/features';
 import { FormulaView, FormulaEditorPanel } from '@inkcanvas/controls';
 import { FormulaPlotPanel, DesktopMcpPanel, BoardLibraryPanel, BoardCloudPanel, PdfOrganizerPanel } from '@inkcanvas/controls';
@@ -246,7 +246,7 @@ import { MAX_DOCUMENT, MAX_PDF_DOCUMENT, MAX_PDF_PAGES, OFFICE_TYPES } from './O
 import { IncomingCourseware, incomingDialogSize, incomingFileLabel, pendingDocument } from './IncomingCourseware';
 import { CoursewareReturn } from './CoursewareReturn';
 import { organizePdf, writeOfficePdf } from './OfficeOutput';
-import { renderBoardPagePng, writeBoardDocumentPdf } from './BoardVisualExport';
+import { renderBoardPagePng, renderBoardSelectionPng, writeBoardDocumentPdf } from './BoardVisualExport';
 import { savePickedDocument } from './DocumentSavePicker';
 import type { BoardVisualPage } from './BoardVisualExport';
 import { coursewareDataFingerprint, documentDataSha256 } from '@inkcanvas/platform';
@@ -2701,6 +2701,7 @@ struct Index {
           dark: this.dark, enableBlur: this.blurEnabled, useIconFont: this.iconFontReady,
           widthVp: this.selectionToolbarWidth, cloneMode: this.cloneMode, hasInk: this.hasInkSelection,
           hasHandwriting: this.hasHandwritingSelection,
+          canExport: this.toolAvailable('shareCanvas') && !this.shareBusy && !this.pdfExportBusy && !this.boardFileBusy,
           historyRevision: this.selectionToolbarHistory,
           characterSpacing: $selectionCharacterSpacing, lineSpacing: $selectionLineSpacing,
           canRaise: this.canRaiseSelection, canLower: this.canLowerSelection,
@@ -7630,6 +7631,7 @@ struct Index {
       case 'selectionEnlarge': this.transformSelected(createScaleMatrix(1.25, 1.25), 'enlarge selection'); break;
       case 'selectionFlipX': this.transformSelected(createScaleMatrix(-1, 1), 'flip horizontal'); break;
       case 'selectionFlipY': this.transformSelected(createScaleMatrix(1, -1), 'flip vertical'); break;
+      case 'selectionPng': void this.saveSelectionPng(); break;
       case 'smartScriptApply': this.refineHandwriting(true); break;
       case 'scriptStyleNatural': this.refineHandwriting(true, SmartScriptStyle.Natural); break;
       case 'scriptStylePrint': this.refineHandwriting(true, SmartScriptStyle.Print); break;
@@ -7659,6 +7661,44 @@ struct Index {
   private transformSelected(matrix: Matrix3x2, history: string): void {
     if (this.mode === 'courseware' && this.coursewareKind === 'pdf' && !this.pdfCanAnnotate) return;
     this.controller.TransformSelectionAroundCenter(matrix, history);
+  }
+
+  private async saveSelectionPng(): Promise<void> {
+    if (this.shareBusy || this.pdfExportBusy || this.boardFileBusy || !this.controller.HasSelection ||
+      this.controller.Selection.some((stroke: InkStroke): boolean => stroke.InkLayerIndex !== this.controller.ActiveInkLayer) ||
+      !this.toolAvailable('shareCanvas')) return;
+    const doc = this.controller.Document;
+    const version = doc.Version;
+    const revision = this.controller.SelectionChangedCount;
+    const mode = this.mode;
+    const page = this.boardOpen ? this.board.Current : null;
+    const coursewarePage = this.coursewareIndex;
+    const isCurrent = (): boolean => this.mode === mode && this.controller.Document === doc &&
+      doc.Version === version && this.controller.SelectionChangedCount === revision && this.toolAvailable('shareCanvas') &&
+      (page === null ? this.coursewareIndex === coursewarePage : this.boardOpen && this.board.Current === page);
+    const active = (): boolean => !this.scanBackground && isCurrent();
+    this.shareBusy = true;
+    try {
+      const picked: BoardAsset[] = [];
+      for (const element of this.controller.SelectedElements) {
+        const asset = element instanceof BoardSelectionElement ? element.selectedAsset() : null;
+        if (asset === null) throw new Error('selection element is unavailable');
+        picked.push(asset);
+      }
+      const plan = planBoardSelectionPng(doc.Strokes, this.controller.Selection, page?.Images ?? [], page?.Media ?? [],
+        picked, CAPTURE_MAX_EDGE, active());
+      if (plan === null) throw new Error('selection has no exportable contents');
+      const png = await renderBoardSelectionPng(plan, this.inkSmoothEnabled, active);
+      if (png === null || !active()) return;
+      const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
+      const saved = await savePickedDocument(context, { name: 'selection.png', extension: '.png',
+        type: t('board.image.pngFileType'), output: png, original: null, isCurrent },
+        (destination: string) => this.confirmFileReplacement(destination),
+        (destination: string) => this.offerFileRecovery(destination));
+      if (saved) promptAction.showToast({ message: t('app.board.saved'), duration: 2000 });
+    } catch {
+      if (active()) promptAction.showToast({ message: t('dialogs.toast.saveFailed'), duration: 2000 });
+    } finally { this.shareBusy = false; }
   }
 
   private adjustHandwritingSpacing(characters?: number, lines?: number): void {

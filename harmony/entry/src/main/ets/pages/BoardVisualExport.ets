@@ -5,7 +5,7 @@ import { fileIo } from '@kit.CoreFileKit';
 import { AI_CARD_CONTENT_TYPE, formulaPreview, layoutFormula, t } from '@inkcanvas/core';
 import { paintFormulaBox } from '@inkcanvas/controls';
 import { BoardBackground, boardPageDrawItems, boardPageRaster, editableBoardPdfLayers } from '@inkcanvas/features';
-import type { BoardAsset, BoardNativeText, BoardPage, BoardPageDrawItem, BoardPageRaster } from '@inkcanvas/features';
+import type { BoardAsset, BoardNativeText, BoardPage, BoardPageDrawItem, BoardPageRaster, BoardSelectionPngPlan } from '@inkcanvas/features';
 import { sceneCommandForStroke } from '@inkcanvas/ink';
 import { CanvasInkRenderer } from '@inkcanvas/platform';
 import { boardPdfInkTransform, boardPdfPageSize, buildPdfInkSnapshotCooperatively, buildPdfStamp, OfficePdfWriter, readCoursewareJpeg } from './OfficePdf';
@@ -117,17 +117,19 @@ async function paintAsset(context: CanvasRenderer, asset: BoardAsset, isVideo: b
   } finally { await source.release(); }
 }
 
-async function renderPage(model: BoardVisualPage, plan: BoardPageRaster, items: BoardPageDrawItem[], smooth: boolean, pdf: boolean,
+async function renderPage(model: BoardVisualPage | null, plan: BoardPageRaster, items: BoardPageDrawItem[], smooth: boolean, pdf: boolean,
   active: () => boolean): Promise<Uint8Array | null> {
   const canvas = new OffscreenCanvas(plan.Width, plan.Height, LengthMetricsUnit.PX);
   try {
     const context = canvas.getContext('2d');
-    context.fillStyle = model.pattern === BoardBackground.White ? '#FFFFFFFF' : model.paper;
-    context.fillRect(0, 0, plan.Width, plan.Height);
+    if (model !== null) {
+      context.fillStyle = model.pattern === BoardBackground.White ? '#FFFFFFFF' : model.paper;
+      context.fillRect(0, 0, plan.Width, plan.Height);
+    }
     context.scale(plan.Scale, plan.Scale);
     context.translate(-plan.Bounds[0], -plan.Bounds[1]);
-    paintPaper(context, plan, model);
-    const ink = model.pattern === BoardBackground.Black || model.pattern === BoardBackground.Green ? '#FFFFFFFF' : '#FF172A40';
+    if (model !== null) paintPaper(context, plan, model);
+    const ink = model?.pattern === BoardBackground.Black || model?.pattern === BoardBackground.Green ? '#FFFFFFFF' : '#FF172A40';
     let completed = 0;
     for (const item of items) {
       if (!active()) return null;
@@ -170,6 +172,11 @@ async function renderPage(model: BoardVisualPage, plan: BoardPageRaster, items: 
 
 export function renderBoardPagePng(model: BoardVisualPage, smooth: boolean, active: () => boolean): Promise<Uint8Array | null> {
   return renderPage(model, boardPageRaster(model.page, RASTER_EDGE), boardPageDrawItems(model.page), smooth, false, active);
+}
+
+export function renderBoardSelectionPng(selection: BoardSelectionPngPlan, smooth: boolean,
+  active: () => boolean): Promise<Uint8Array | null> {
+  return renderPage(null, selection.raster, selection.items, smooth, false, active);
 }
 
 export async function writeBoardDocumentPdf(path: string, pages: BoardVisualPage[], smooth: boolean,

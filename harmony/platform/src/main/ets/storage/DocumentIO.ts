@@ -48,6 +48,7 @@ export interface PickedDocumentTarget {
   backupPath: string;
   original: SourceDocument | null;
   confirmReplace: (name: string) => Promise<boolean>;
+  isCurrent?: () => boolean;
 }
 
 export class PickedDocumentRecoveryError extends Error {
@@ -78,7 +79,7 @@ async function backupDocument(target: PickedDocumentTarget, fd: number, before: 
   }
   try {
     if (!sameContents(before, await fileIo.stat(reader.fd))) throw new Error(t('app.office.chooseDifferentTarget'));
-    if (!await target.confirmReplace(target.name)) return false;
+    if (target.isCurrent?.() === false || !await target.confirmReplace(target.name) || target.isCurrent?.() === false) return false;
     if (!sameContents(before, await fileIo.stat(fd))) throw new Error(t('app.office.chooseDifferentTarget'));
     fileIo.lseek(fd, 0, fileIo.WhenceType.SEEK_SET);
     const copy = await fileIo.open(target.backupPath, fileIo.OpenMode.CREATE | fileIo.OpenMode.WRITE_ONLY);
@@ -122,6 +123,7 @@ export async function commitPickedDocument(output: Uint8Array | string, target: 
   if (original !== null && documentKey(target.uri) === documentKey(original.uri)) {
     throw new Error(t('app.office.chooseDifferentTarget'));
   }
+  if (target.isCurrent?.() === false) return false;
   const file = await fileIo.open(target.uri, fileIo.OpenMode.CREATE | fileIo.OpenMode.WRITE_ONLY);
   let removeBackup = false;
   try {
@@ -136,6 +138,7 @@ export async function commitPickedDocument(output: Uint8Array | string, target: 
       removeBackup = !!target.backupPath;
       if (!await backupDocument(target, file.fd, before)) return false;
     }
+    if (target.isCurrent?.() === false) return false;
     try {
       if (typeof output === 'string') await fileIo.copyFile(output, file.fd);
       else await writeExact(file.fd, output);

@@ -324,6 +324,31 @@ export interface BoardCapturePlan {
   Height: number;
 }
 
+export interface BoardSelectionPngPlan {
+  raster: BoardPageRaster;
+  items: BoardPageDrawItem[];
+}
+
+export function planBoardSelectionPng(page: InkStroke[], strokes: InkStroke[], images: BoardAsset[], media: BoardAsset[],
+  selected: BoardAsset[], maxEdge: number, canCopy: boolean): BoardSelectionPngPlan | null {
+  if (!canCopy || selected.some((item: BoardAsset): boolean => item.IsPageBackground === true)) return null;
+  const capture = planBoardCapture(page, strokes, images.concat(media), selected, maxEdge);
+  if (capture === null) return null;
+  const items: BoardPageDrawItem[] = [];
+  const videos = new Set<BoardAsset>(media);
+  for (const asset of capture.Images) {
+    const video = videos.has(asset);
+    items.push({ Asset: asset, Video: video, Layer: 0,
+      Order: asset.LayerOrder ?? -Number.MAX_SAFE_INTEGER + (video ? 1 : 0) });
+  }
+  for (const stroke of capture.Strokes) {
+    items.push({ Stroke: stroke, Layer: stroke.InkLayerIndex, Order: stroke.LayerOrder ?? Number.MAX_SAFE_INTEGER });
+  }
+  items.sort((a: BoardPageDrawItem, b: BoardPageDrawItem): number => a.Layer - b.Layer || a.Order - b.Order);
+  return { items, raster: { Bounds: [capture.Left, capture.Top, capture.Right, capture.Bottom],
+    Width: capture.Width, Height: capture.Height, Scale: capture.Scale } };
+}
+
 // Filter by identity and keep the drawing order. A bounding box is only used
 // for framing: items sharing a location or an imported ID are never added.
 export function planBoardCapture(page: InkStroke[], selected: InkStroke[], assets: BoardAsset[],

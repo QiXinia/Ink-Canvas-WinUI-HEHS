@@ -5,7 +5,8 @@ import { deflateSync, inflateSync } from 'node:zlib';
 import test from 'node:test';
 import { InkPoint, InkStroke, PenNib, ShapeKind, StrokeAttributes } from '@inkcanvas/core';
 import { BoardBackground, BoardDocument } from '../harmony/features/src/main/ets/board/BoardDocument.ts';
-import { boardDocumentBounds, boardPageDrawItems, boardPageRaster, editableBoardPdfLayers } from '../harmony/features/src/main/ets/board/BoardCapture.ts';
+import { boardDocumentBounds, boardPageDrawItems, boardPageRaster, editableBoardPdfLayers,
+  planBoardSelectionPng } from '../harmony/features/src/main/ets/board/BoardCapture.ts';
 import { boardViewport, fitBoardViewport } from '../harmony/controls/src/main/ets/MobileLayout.ts';
 import { writingViewport } from '../harmony/controls/src/main/ets/TabletLayout.ts';
 import { boardPreview } from '../harmony/controls/src/main/ets/BoardPreview.ts';
@@ -270,7 +271,7 @@ test('Harmony native export entry points render distinct pages, preserve media b
   globalThis.OffscreenCanvas = TestCanvas;
   globalThis.HarmonyBoardRaster = state;
   try {
-    const { renderBoardPagePng, writeBoardDocumentPdf } = await loadAdapter(
+    const { renderBoardPagePng, renderBoardSelectionPng, writeBoardDocumentPdf } = await loadAdapter(
       new URL('../harmony/entry/src/main/ets/pages/BoardVisualExport.ets', import.meta.url), {
         '@kit.ArkUI': 'export const LengthMetricsUnit = { PX: "px" };',
         '@kit.ArkTS': `export { util } from '${arktsShim}';
@@ -371,6 +372,31 @@ test('Harmony native export entry points render distinct pages, preserve media b
     await renderBoardPagePng(pages[1], false, () => true);
     assert.equal(state.packed.at(-1)[2], 'image/png');
     assert.deepEqual(state.canvases.at(-1).calls[0], ['set', 'fillStyle', '#FFFFFFFF']);
+    const selectedStroke = stroke(2, -18, -12, 50, 60);
+    selectedStroke.LayerOrder = 10;
+    const under = { ...board.Current.Images[0], Id: 'selected-under', IsPageBackground: false, LayerOrder: 6,
+      Data: fixtureJpeg, Left: -12, Top: -5, Width: 25, Height: 35, Transform: null };
+    const over = { ...under, Id: 'selected-over', LayerOrder: 15, Left: 2, Top: 6, Opacity: .5 };
+    const sameId = { ...over, Data: 'unselected-secret-do-not-decode', Opacity: 1 };
+    const allAssets = [board.Current.Images[0], sameId, under, over];
+    const allInk = [selectedStroke, pressure];
+    assert.equal(planBoardSelectionPng(allInk, [selectedStroke], allAssets, [], [over], 800, false), null);
+    assert.equal(planBoardSelectionPng(allInk, [selectedStroke], allAssets, [], [board.Current.Images[0]], 800, true), null);
+    assert.equal(planBoardSelectionPng(allInk, [selectedStroke], allAssets, [], [{ ...over }], 800, true), null);
+    const selected = planBoardSelectionPng(allInk, [selectedStroke], allAssets, [], [under, over], 800, true);
+    assert.deepEqual(selected.items.map(item => item.Asset ?? item.Stroke), [under, selectedStroke, over]);
+    assert.ok(selected.raster.Bounds[0] < -18);
+    assert.ok(selected.raster.Bounds[1] < -12);
+    assert.ok(await renderBoardSelectionPng(selected, false, () => true));
+    const isolated = state.canvases.at(-1).calls;
+    assert.equal(isolated[0][0], 'scale');
+    assert.equal(isolated.some(([op]) => op === 'fillRect'), false);
+    assert.deepEqual(isolated.filter(([op]) => op === 'drawImage' || op === 'fill').map(([op]) => op), ['drawImage', 'fill', 'drawImage']);
+    assert.ok(isolated.some(([op, key, value]) => op === 'set' && key === 'globalAlpha' && value === .5));
+    assert.deepEqual(state.packed.at(-1), [selected.raster.Width, selected.raster.Height, 'image/png']);
+    const beforeCancelledSelection = state.packed.length;
+    assert.equal(await renderBoardSelectionPng(selected, false, () => false), null);
+    assert.equal(state.packed.length, beforeCancelledSelection);
     const before = state.packed.length;
     assert.equal(await writeBoardDocumentPdf('abandoned.pdf', pages, false, () => false), false);
     assert.equal(state.packed.length, before);

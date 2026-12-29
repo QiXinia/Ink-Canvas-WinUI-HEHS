@@ -3836,9 +3836,11 @@ export class InkController {
     apply(after, false);
   }
 
-  /** 对选区应用矩阵（可选随缩放改笔宽），一个可撤销单元；元素同步变换。 */
+  /** Uses the center of the selection bounds and keeps the stored pen widths. */
   TransformSelectionAroundCenter(matrix: Matrix3x2, name: string): boolean {
     if (!this.HasSelection || this.inkEditInProgress() || matrixEquals(matrix, identityMatrix()) ||
+      this.Selection.some((stroke: InkStroke): boolean => stroke.InkLayerIndex !== this.ActiveInkLayer) ||
+      this.SelectedElements.some((item: ISelectionElement): boolean => !item.isPresent()) ||
       !matrixToArray(matrix).every(Number.isFinite) || Math.abs(determinant(matrix)) < 1e-8) return false;
     const bounds = this.SelectionBounds;
     if (bounds.isEmpty()) return false;
@@ -3850,6 +3852,7 @@ export class InkController {
     return true;
   }
 
+  /** 对选区应用矩阵（可选随缩放改笔宽），一个可撤销单元；元素同步变换。 */
   TransformSelectionUndoable(matrix: Matrix3x2, name: string, scaleWidth: boolean = true): void {
     if (!this.HasSelection) {
       return;

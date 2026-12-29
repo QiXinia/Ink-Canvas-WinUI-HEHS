@@ -9,7 +9,7 @@ import { createRotationMatrix, createScaleMatrix, identityMatrix, Matrix3x2, mat
 import { BoardDocument } from '../harmony/features/src/main/ets/board/BoardDocument.ts';
 import { BoardSelectionElement } from '../harmony/features/src/main/ets/board/BoardSelectionElement.ts';
 import { InkController } from '../harmony/ink/src/main/ets/InkController.ts';
-import { InkTool } from '../harmony/ink/src/main/ets/ControllerTypes.ts';
+import { InkTool, PointerKind, PointerSample } from '../harmony/ink/src/main/ets/ControllerTypes.ts';
 import { mobileLayout, selectionSpace } from '../harmony/controls/src/main/ets/MobileLayout.ts';
 
 function path(x, y, layer = 0) {
@@ -108,4 +108,41 @@ test('Hidden eraser stays off the phone rail without changing its touch target o
   assert.match(host, /showToolbarLabels: this.settings.appearance.isEnableDisPlayFloatBarText/);
   assert.match(host, /showEraserButton: this.settings.appearance.isShowEraserButton/);
   assert.match(host, /colorfulToolbar: this.settings.appearance.isColorfulViewboxFloatingBar/);
+});
+
+test('Touch reselects transformed contours and never activates the same group on a different ink layer', () => {
+  const controller = new InkController();
+  controller.Tool = InkTool.Select;
+  controller.Document.restoreInkLayers(2);
+  const first = path(34, 36);
+  const second = path(70, 54);
+  const otherLayer = path(34, 36, 1);
+  const source = { GroupId: 'shared-id', Provider: 'synthetic-group' };
+  first.ShapeSource = source;
+  second.ShapeSource = source;
+  otherLayer.ShapeSource = source;
+  const frozen = points(otherLayer);
+  controller.Document.addRange([first, second, otherLayer]);
+  controller.ViewTransform = new Matrix3x2(1.7, 0, 0, 1.7, 35, 18);
+  function tap(point) {
+    const view = transformPointByMatrix(controller.ViewTransform, point.X, point.Y);
+    controller.onPointerDown(new PointerSample(1, view.X, view.Y, .5, 0, 0, PointerKind.Touch, 10));
+    controller.onPointerUp(new PointerSample(1, view.X, view.Y, .5, 0, 0, PointerKind.Touch, 30));
+  }
+  tap(first.Points[0]);
+  assert.deepEqual(controller.Selection, [first, second]);
+  const oldBounds = controller.SelectionBounds;
+  assert.ok(controller.TransformSelectionAroundCenter(createRotationMatrix(Math.PI / 2), 'rotate group'));
+  assert.ok(Math.abs(controller.SelectionBounds.width() - oldBounds.width()) > 1);
+  controller.ClearSelection();
+  tap(first.Points[0]);
+  assert.deepEqual(controller.Selection, [first, second]);
+  assert.deepEqual(points(otherLayer), frozen);
+  assert.ok(controller.SetActiveInkLayer(1));
+  assert.deepEqual(controller.Selection, []);
+  tap(otherLayer.Points[0]);
+  assert.deepEqual(controller.Selection, [otherLayer]);
+  controller.Selection = [first, otherLayer];
+  assert.equal(controller.TransformSelectionAroundCenter(createScaleMatrix(-1, 1), 'stale mixed layer'), false);
+  assert.deepEqual(points(otherLayer), frozen);
 });
