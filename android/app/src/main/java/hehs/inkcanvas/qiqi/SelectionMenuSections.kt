@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import hehs.inkcanvas.qiqi.board.Affine
 import hehs.inkcanvas.qiqi.board.BoardSelectionImage
+import hehs.inkcanvas.qiqi.board.SelectionLayerOrder
 import hehs.inkcanvas.qiqi.features.target
 import java.io.File
 import java.io.FileNotFoundException
@@ -57,8 +58,18 @@ internal fun BoardMenus.selectionTransform(widthEditable: Boolean) {
 private fun BoardMenus.selectionArrange(back: () -> Unit) {
     host.sheet(tr("controls.selectionToolbar.layers")) {
         parent(back)
-        command(InkChoice(tr("controls.selectionToolbar.bringToFront"), "MapLayers", click = board::bringSelectionToFront))
-        command(InkChoice(tr("controls.selectionToolbar.sendToBack"), "MapLayers", click = board::sendSelectionToBack))
+        val available = board.editor.selectionLayerOrders()
+        fun action(key: String, icon: String, order: SelectionLayerOrder) =
+            InkChoice(tr("controls.selectionToolbar.$key"), icon, enabled = order in available) {
+                board.editor.arrangeSelection(order)
+                selectionArrange(back)
+            }
+        choices(
+            action("bringToFront", "LayerToFront", SelectionLayerOrder.TO_FRONT),
+            action("moveForward", "ChevronUp", SelectionLayerOrder.FORWARD),
+            action("moveBackward", "ChevronDown", SelectionLayerOrder.BACKWARD),
+            action("sendToBack", "LayerToBack", SelectionLayerOrder.TO_BACK),
+        )
     }
 }
 

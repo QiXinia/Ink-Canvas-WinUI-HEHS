@@ -50,13 +50,14 @@ internal class InkPainter {
         liveWash = null
     }
 
-    fun draw(canvas: Canvas, stroke: Stroke) {
+    fun draw(canvas: Canvas, stroke: Stroke, selectionTint: Int = 0) {
         val paths = cached.get(stroke.id)?.takeIf { it.stroke === stroke }?.paths ?: run {
             val built = build(stroke)
             cached.put(stroke.id, Mesh(stroke, built, 24 + stroke.samples.size * if (built.size > 1) 24 else 1))
             built
         }
         paint(canvas, stroke.style.displayColor, paths)
+        if (selectionTint != 0) paint(canvas, selectionTint, paths)
     }
 
     fun drawLive(canvas: Canvas, brush: BrushDynamics) {
@@ -74,10 +75,11 @@ internal class InkPainter {
         paint(canvas, style.displayColor, arrayOf(outline(samples, style)))
     }
 
-    fun drawMorphed(canvas: Canvas, target: Stroke, samples: List<Sample>) {
-        if (target.style.effectiveTaper == InkTaper.INK_WASH) {
-            paint(canvas, target.style.displayColor, build(target.copy(samples = samples)))
-        } else drawPreview(canvas, target.style, samples)
+    fun drawMorphed(canvas: Canvas, target: Stroke, samples: List<Sample>, selectionTint: Int = 0) {
+        val paths = if (target.style.effectiveTaper == InkTaper.INK_WASH) build(target.copy(samples = samples))
+            else arrayOf(outline(samples, target.style))
+        paint(canvas, target.style.displayColor, paths)
+        if (selectionTint != 0) paint(canvas, selectionTint, paths)
     }
 
     private fun paint(canvas: Canvas, color: Int, paths: Array<Path>) {

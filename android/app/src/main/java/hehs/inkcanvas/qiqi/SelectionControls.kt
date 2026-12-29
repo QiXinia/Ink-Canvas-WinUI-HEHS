@@ -63,7 +63,7 @@ internal fun selectionActionStrip(ui: InkUi, actions: List<InkChoice>) = InkGrid
 }
 
 /** The 30-unit lasso path is shared with the Windows SelectionPalette. */
-internal class SelectionOutline(context: Context) : View(context) {
+internal class SelectionOutline(context: Context, private val size: Float = 24f) : View(context) {
     private val outline = Path().apply {
         moveTo(5f, 22f)
         cubicTo(24f, 31f, 34f, 8f, 19f, 4f)
@@ -85,6 +85,11 @@ internal class SelectionOutline(context: Context) : View(context) {
         }
 
     init { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val side = context.dp(size.toInt())
+        setMeasuredDimension(resolveSize(side, widthMeasureSpec), resolveSize(side, heightMeasureSpec))
+    }
 
     override fun onDraw(canvas: Canvas) {
         val size = min(width, height)

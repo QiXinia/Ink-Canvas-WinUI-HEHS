@@ -44,6 +44,8 @@ internal class ScreenProbeActivity : MainActivity() {
             if (!isFinishing && !isDestroyed) provePdfStrokeIdentities()
         } else if (intent.getBooleanExtra("selection-device-probe", false)) window.decorView.post {
             if (!isFinishing && !isDestroyed) proveBoardSelection(intent.getIntExtra("selection-phase", 0))
+        } else if (intent.hasExtra("multi-select-probe")) window.decorView.post {
+            if (!isFinishing && !isDestroyed) prepareMultiSelectProbe(intent.getStringExtra("multi-select-probe") == "lasso")
         } else if (intent.hasExtra("lasso-eraser-probe")) window.decorView.post {
             if (!isFinishing && !isDestroyed) proveLassoEraser(intent.getIntExtra("lasso-eraser-probe", 0))
         } else if (intent.hasExtra("shape-hold-probe")) window.decorView.post {

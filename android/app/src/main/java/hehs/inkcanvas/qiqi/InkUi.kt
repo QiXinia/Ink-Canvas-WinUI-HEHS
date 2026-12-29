@@ -101,8 +101,9 @@ internal class InkUi(val context: Context, val strings: InkStrings, useFilled: B
                 val glyph = String(Character.toChars(value))
                 if (font.hasGlyph(glyph)) put(name, glyph)
             }
-            val formula = "\uE7F1"
-            if (font.hasGlyph(formula)) put("Formula", formula)
+            val fluent = mapOf("Formula" to "\uE7F1", "MultiSelect" to "\uE85B",
+                "LayerToFront" to "\uF1A5", "LayerToBack" to "\uF151")
+            for ((name, glyph) in fluent) if (font.hasGlyph(glyph)) put(name, glyph)
         }
     }
 
@@ -159,7 +160,9 @@ internal class InkUi(val context: Context, val strings: InkStrings, useFilled: B
         return Icon.createWithAdaptiveBitmap(image)
     }
 
-    fun icon(name: String, size: Float, color: Int): View = toolVectorGlyph(context, name, size, color)
+    fun icon(name: String, size: Float, color: Int): View =
+        if (name == "LassoSelect") SelectionOutline(context, size).also { it.color = color }
+        else toolVectorGlyph(context, name, size, color)
         ?: label(icons[name].orEmpty(), size, color).apply {
             typeface = iconFace
             setTextSize(TypedValue.COMPLEX_UNIT_DIP, size)

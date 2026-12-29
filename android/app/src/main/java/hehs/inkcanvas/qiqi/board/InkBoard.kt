@@ -33,6 +33,17 @@ class InkBoard @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
             field = value
         }
     internal var requireFullRegionSelection = true
+    internal var multiSelect = false
+        set(value) {
+            if (field == value) return
+            field = value
+            changed()
+        }
+    internal fun exitMultiSelect(): Boolean {
+        if (!multiSelect) return false
+        multiSelect = false
+        return true
+    }
     internal var palmOptions = BoardPalmOptions()
         set(value) {
             if (field != value) input.cancelGestureForBack()
@@ -40,6 +51,8 @@ class InkBoard @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
         }
     internal fun cancelSelectionGesture(): Boolean = input.cancelSelectionGesture()
     internal fun cancelGestureForBack(): Boolean = input.cancelGestureForBack()
+    internal val selectionInteraction get() = input.selectionInteraction
+    internal fun selectionInteractionChanged() { onChanged?.invoke() }
     internal val smartPreview = SmartScriptPreview(::postInvalidateOnAnimation)
     private var handwriting: BoardSmartScript? = null
     internal var smartScriptTiming: ((SmartScriptWorkTiming) -> Unit)? = null
@@ -77,6 +90,7 @@ class InkBoard @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
             input.cancel()
             repeatShape = false
             field = value
+            multiSelect = false
             if (value != InkTool.SELECT && value != InkTool.LASSO) editor.deselect()
             changed()
         }
@@ -138,6 +152,9 @@ class InkBoard @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
     val dirty get() = editor.dirty
     val revision get() = editor.revision
     val hasSelection get() = editor.selection.isNotEmpty()
+    internal val canAdjustSelectionWidth get() = hasSelection && editor.page.elements.any {
+        it is Stroke && it.id in editor.selection && it.source?.contours.isNullOrEmpty()
+    }
     internal val hasHandwritingSelection get() = editor.selection.isNotEmpty() && editor.page.elements.any {
         it is Stroke && it.id in editor.selection && !it.shape && it.source == null && !it.style.highlighter
     }
@@ -188,24 +205,33 @@ class InkBoard @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
     fun markSaved() = editor.markSaved()
     fun undo() { input.cancel(); editor.undo() }
     fun redo() { input.cancel(); editor.redo() }
-    fun clearPage() { input.cancel(); editor.clear(false) }
-    fun clearLayer() { input.cancel(); editor.clear(true) }
-    fun addPage() { input.cancel(); editor.addPage() }
-    fun duplicatePage() { input.cancel(); editor.addPage(duplicate = true) }
-    fun deletePage() { input.cancel(); editor.deletePage() }
-    fun movePage(to: Int) { input.cancel(); editor.movePage(to) }
-    fun goToPage(index: Int) { input.cancel(); editor.goTo(index) }
-    fun toggleSideBoard() { input.cancel(); editor.toggleSideBoard() }
-    fun addLayer() { input.cancel(); editor.addLayer() }
-    fun selectLayer(index: Int) { input.cancel(); editor.selectLayer(index) }
-    fun deleteLayer() { input.cancel(); editor.deleteLayer() }
-    fun selectAll() { tool = InkTool.SELECT; editor.selectAll() }
-    fun invertSelection() { tool = InkTool.SELECT; editor.invertSelection() }
-    fun deselect() = editor.deselect()
+    private fun endSelectionScope() {
+        input.cancel()
+        multiSelect = false
+    }
+
+    fun clearPage() { endSelectionScope(); editor.clear(false) }
+    fun clearLayer() { endSelectionScope(); editor.clear(true) }
+    fun addPage() { endSelectionScope(); editor.addPage() }
+    fun duplicatePage() { endSelectionScope(); editor.addPage(duplicate = true) }
+    fun deletePage() { endSelectionScope(); editor.deletePage() }
+    fun movePage(to: Int) { endSelectionScope(); editor.movePage(to) }
+    fun goToPage(index: Int) { endSelectionScope(); editor.goTo(index) }
+    fun toggleSideBoard() { endSelectionScope(); editor.toggleSideBoard() }
+    fun addLayer() { endSelectionScope(); editor.addLayer() }
+    fun selectLayer(index: Int) { endSelectionScope(); editor.selectLayer(index) }
+    fun deleteLayer() { endSelectionScope(); editor.deleteLayer() }
+    fun selectAll() {
+        if (tool != InkTool.SELECT && tool != InkTool.LASSO) tool = InkTool.SELECT
+        editor.selectAll()
+    }
+    fun invertSelection() {
+        if (tool != InkTool.SELECT && tool != InkTool.LASSO) tool = InkTool.SELECT
+        editor.invertSelection()
+    }
+    fun deselect() { multiSelect = false; editor.deselect() }
     fun deleteSelection() = editor.deleteSelection()
     fun duplicateSelection() = editor.duplicateSelection()
-    fun bringSelectionToFront() = editor.arrangeSelection(true)
-    fun sendSelectionToBack() = editor.arrangeSelection(false)
     fun replaceSelectedText(text: String) = editor.replaceText(text)
     fun recolorSelection(color: Int) = editor.recolorSelection(color)
     fun adjustSelectionWidth(factor: Float) = editor.setWidth(factor)
@@ -274,7 +300,7 @@ class InkBoard @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
     }
 
     fun newDocument() {
-        input.cancel()
+        endSelectionScope()
         handwriting?.resetDocument()
         renderer.clear()
         editor.load(BoardFile())
@@ -282,7 +308,7 @@ class InkBoard @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
     fun save(output: OutputStream) = snapshot().save(output)
     fun load(input: InputStream) = load(BoardSnapshot.load(input))
     fun load(snapshot: BoardSnapshot) {
-        input.cancel()
+        endSelectionScope()
         handwriting?.resetDocument()
         renderer.clear()
         editor.load(snapshot.document)

@@ -7,6 +7,7 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.os.Build
 import android.os.SystemClock
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
@@ -101,7 +102,17 @@ internal class BoardInput(
     }
 
     private var mode = Mode.IDLE
+        set(value) {
+            if (value == field) return
+            val selecting = selectionInteraction
+            field = value
+            if (selectionInteraction != selecting) board.selectionInteractionChanged()
+        }
     val active get() = mode != Mode.IDLE
+    val selectionInteraction get() = when (mode) {
+        Mode.BOX, Mode.LASSO, Mode.MOVE, Mode.SCALE, Mode.ROTATE, Mode.RESIZE -> true
+        else -> false
+    }
     private var primary = -1
     private var secondary = -1
     private var stylus = false
@@ -136,6 +147,7 @@ internal class BoardInput(
     private val eraserRadiusPx get() = (palmStroke?.radius?.takeIf { mode == Mode.PALM_ERASE }
         ?: eraserMotion?.radius ?: (board.eraserWidth * .5f)) * dp
     private val lasso = ArrayList<Vec>()
+    private var selectionMembership = SelectionMembership.REPLACE
     private data class LassoEraseStart(val page: BoardPage, val screen: Affine)
     private var lassoEraseStart: LassoEraseStart? = null
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -197,6 +209,7 @@ internal class BoardInput(
         palmStroke = null
         delta = Affine.IDENTITY
         lasso.clear()
+        selectionMembership = SelectionMembership.REPLACE
         lassoEraseStart = null
         renderer.ink.endLive()
         board.parent?.requestDisallowInterceptTouchEvent(false)
@@ -295,7 +308,7 @@ internal class BoardInput(
         style = board.style(tool)
         when (tool) {
             InkTool.HAND -> mode = Mode.PAN
-            InkTool.SELECT, InkTool.LASSO -> selectStart(displayed)
+            InkTool.SELECT, InkTool.LASSO -> selectStart(displayed, event.metaState)
             InkTool.LASER -> {
                 mode = Mode.LASER
                 laser += from
@@ -342,15 +355,26 @@ internal class BoardInput(
         return true
     }
 
-    private fun selectStart(displayed: FrameOutline?) {
-        val box = selectionArea
-        if (box != null && (displayed != null && startDrag(displayed, box) || startDrag(box, box))) return
-        if (tool == InkTool.SELECT && editor.selectPoint(from, 8f * dp / screen.scale, clearOnMiss = false)) {
-            mode = Mode.MOVE
-        } else {
-            mode = if (tool == InkTool.LASSO) Mode.LASSO else Mode.BOX
-            lasso += from
+    private val selectTolerance get() = 8f * dp / screen.scale
+
+    private fun selectStart(displayed: FrameOutline?, metaState: Int) {
+        val modifiers = KeyEvent.normalizeMetaState(metaState)
+        selectionMembership = when {
+            modifiers and KeyEvent.META_CTRL_ON != 0 -> SelectionMembership.TOGGLE
+            modifiers and KeyEvent.META_SHIFT_ON != 0 -> SelectionMembership.ADD
+            board.multiSelect -> SelectionMembership.TOGGLE
+            else -> SelectionMembership.REPLACE
         }
+        if (selectionMembership == SelectionMembership.REPLACE) {
+            val box = selectionArea
+            if (box != null && (displayed != null && startDrag(displayed, box) || startDrag(box, box))) return
+            if (tool == InkTool.SELECT && editor.selectPoint(from, selectTolerance, clearOnMiss = false)) {
+                mode = Mode.MOVE
+                return
+            }
+        }
+        mode = if (tool == InkTool.LASSO) Mode.LASSO else Mode.BOX
+        lasso += from
     }
 
     private fun startDrag(displayed: FrameOutline, model: FrameOutline): Boolean {
@@ -376,7 +400,7 @@ internal class BoardInput(
             mode = Mode.SCALE
             return true
         }
-        if (origin !in displayed) return false
+        if (origin !in displayed || editor.singleSelectionIsCovered(from, selectTolerance)) return false
         mode = Mode.MOVE
         return true
     }
@@ -564,8 +588,10 @@ internal class BoardInput(
                 erasing?.let(editor::commitErase)
             }
             Mode.ERASE_LASSO -> finishLassoErase(event.position(index))
-            Mode.LASSO, Mode.BOX -> if (tap) editor.selectPoint(from, 8f * dp / screen.scale)
-                else finishRegionSelection(screen.inverse()(event.position(index)).takeIf(Vec::valid) ?: last)
+            Mode.LASSO, Mode.BOX -> if (tap) {
+                val hit = editor.selectPoint(from, selectTolerance, membership = selectionMembership)
+                if (!hit) board.exitMultiSelect()
+            } else finishRegionSelection(screen.inverse()(event.position(index)).takeIf(Vec::valid) ?: last)
             Mode.MOVE, Mode.SCALE, Mode.ROTATE, Mode.RESIZE -> {
                 if (mode == Mode.MOVE && tap && delta == Affine.IDENTITY) activateSelectedObject(event.eventTime)
                 else editor.transformSelection(delta)
@@ -585,7 +611,9 @@ internal class BoardInput(
         val region = BoardSelectionRegion(points.map(view::invoke), view)
         if (!region.valid) return
         val full = board.requireFullRegionSelection
-        editor.selectRegion(full) { region.matches(it, full, renderer.ink) }
+        editor.selectRegion(full, additive = selectionMembership != SelectionMembership.REPLACE) {
+            region.matches(it, full, renderer.ink)
+        }
     }
 
     private fun finishLassoErase(pixel: Vec) {
@@ -633,7 +661,7 @@ internal class BoardInput(
     fun draw(canvas: Canvas) {
         val preview = board.smartPreview.frame()
         renderer.draw(canvas, erasing ?: shapeHold.previewPage ?: editor.page, screen, selected = editor.selection, delta = delta,
-            preview = preview)
+            preview = preview, showSelectionTint = board.multiSelect)
         val depth = canvas.save()
         canvas.concat(screen.androidMatrix())
         val draft = shapeDraft?.takeIf { it.page === editor.page }
@@ -686,7 +714,7 @@ internal class BoardInput(
             paint.pathEffect = DashPathEffect(floatArrayOf(5f * dp, 4f * dp), 0f)
             canvas.drawPath(path, paint)
             paint.pathEffect = null
-            return
+            if (!board.multiSelect || mode == Mode.ERASE_LASSO) return
         }
         val morph = preview?.selectionBounds?.invoke(editor.page.elements, editor.selection)
         val selected = morph?.let { ObjectFrame(it, Affine.IDENTITY) } ?: editor.selectionFrame ?: return
@@ -703,6 +731,7 @@ internal class BoardInput(
             close()
         }
         canvas.drawPath(border, paint)
+        if (board.multiSelect) return
         val top = outline.position(Handle.TOP)
         canvas.drawLine(top.x, top.y, handle.x, handle.y, paint)
         for (p in Handle.entries.filter(outline::visible).map(outline::position) + handle) {

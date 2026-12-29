@@ -1,10 +1,16 @@
 package hehs.inkcanvas.qiqi.board
 
 import java.util.ArrayDeque
+import java.util.Collections
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+
+internal enum class SelectionMembership { REPLACE, ADD, TOGGLE }
+internal enum class SelectionLayerOrder { TO_FRONT, FORWARD, BACKWARD, TO_BACK }
+
+private fun Element.selectionUnit() = group?.let { true to it } ?: (false to id)
 
 /** UI-independent editor. Each user command publishes a new immutable page and one undo record. */
 internal class BoardEngine {
@@ -330,10 +336,24 @@ internal class BoardEngine {
         if (selection.isNotEmpty()) notify(emptySet())
     }
 
-    fun selectPoint(point: Vec, tolerance: Float, clearOnMiss: Boolean = true): Boolean {
-        val hit = page.ordered.lastOrNull { selectable(it) && it.hit(point, if (it is Stroke) tolerance else 0f) }
-        if (hit != null) select(listOf(hit)) else if (clearOnMiss) deselect()
+    private fun selectionHit(point: Vec, tolerance: Float) = page.ordered.lastOrNull {
+        selectable(it) && it.hit(point, if (it is Stroke) tolerance else 0f)
+    }
+
+    fun selectPoint(point: Vec, tolerance: Float, clearOnMiss: Boolean = true,
+                    membership: SelectionMembership = SelectionMembership.REPLACE): Boolean {
+        val hit = selectionHit(point, tolerance)
+        if (hit != null) select(listOf(hit), membership)
+        else if (clearOnMiss && membership == SelectionMembership.REPLACE) deselect()
         return hit != null
+    }
+
+    fun singleSelectionIsCovered(point: Vec, tolerance: Float): Boolean {
+        val hit = selectionHit(point, tolerance) ?: return false
+        if (hit.id in selection) return false
+        if (selection.size == 1) return true
+        val groups = page.elements.asSequence().filter { it.id in selection }.map(Element::selectionUnit)
+        return groups.distinct().take(2).count() == 1
     }
 
     fun selectLasso(path: List<Vec>) {
@@ -342,14 +362,15 @@ internal class BoardEngine {
         selectRegion(full = false) { it.inLasso(path, box) }
     }
 
-    fun selectRegion(full: Boolean, matches: (Element) -> Boolean) {
+    fun selectRegion(full: Boolean, additive: Boolean = false, matches: (Element) -> Boolean) {
         val matched = mutableListOf<Element>()
         val incomplete = mutableSetOf<String>()
         for (item in page.elements) {
             if (!selectable(item) || item.group in incomplete) continue
             if (matches(item)) matched.add(item) else if (full) item.group?.let(incomplete::add)
         }
-        select(if (incomplete.isEmpty()) matched else matched.filterNot { it.group in incomplete })
+        select(if (incomplete.isEmpty()) matched else matched.filterNot { it.group in incomplete },
+            if (additive) SelectionMembership.ADD else SelectionMembership.REPLACE)
     }
 
     private fun selectable(item: Element): Boolean = page.active(item) && when (item) {
@@ -357,13 +378,18 @@ internal class BoardEngine {
         is BoardObject -> item.opacity > 0f
     }
 
-    private fun select(items: List<Element>) {
+    private fun select(items: List<Element>, membership: SelectionMembership = SelectionMembership.REPLACE) {
         val ids = items.mapTo(mutableSetOf()) { it.id }
         val groups = items.mapNotNull { it.group }.toSet()
         if (groups.isNotEmpty()) {
             for (item in page.elements) if (selectable(item) && item.group in groups) ids += item.id
         }
-        notify(ids)
+        val next = when (membership) {
+            SelectionMembership.REPLACE -> ids
+            SelectionMembership.ADD -> selection + ids
+            SelectionMembership.TOGGLE -> if (items.firstOrNull()?.id in selection) selection - ids else selection + ids
+        }
+        if (next != selection) notify(next)
     }
 
     fun deleteSelection() {
@@ -478,18 +504,51 @@ internal class BoardEngine {
         })), selection)
     }
 
-    fun arrangeSelection(front: Boolean) {
-        if (selection.isEmpty()) return
-        val stack = page.ordered.filter { item -> when (item) {
-            is Stroke -> item.layer == page.layer
-            is BoardObject -> page.layer == 0 && !item.isPageBackground
-        } }
-        val selected = stack.filter { it.id in selection }
-        val rest = stack.filterNot { it.id in selection }
-        val result = if (front) rest + selected else selected + rest
-        if (result.indices.all { result[it] === stack[it] }) return
-        val order = result.mapIndexed { index, item -> item.id to index.toLong() }.toMap()
-        val elements = page.elements.map { item -> order[item.id]?.let(item::reordered) ?: item }
+    private fun editableLayerStack() = page.ordered.filter {
+        selectable(it) && (it !is BoardObject || !it.isPageBackground)
+    }
+
+    fun selectionLayerOrders(): Set<SelectionLayerOrder> {
+        if (selection.isEmpty()) return emptySet()
+        val groups = editableLayerStack().groupBy(Element::selectionUnit).values.toList()
+        val firstPicked = groups.indexOfFirst { group -> group.any { it.id in selection } }
+        val firstOther = groups.indexOfFirst { group -> group.none { it.id in selection } }
+        if (firstPicked < 0 || firstOther < 0) return emptySet()
+        val lastPicked = groups.indexOfLast { group -> group.any { it.id in selection } }
+        val lastOther = groups.indexOfLast { group -> group.none { it.id in selection } }
+        return buildSet {
+            if (firstPicked < lastOther) addAll(listOf(SelectionLayerOrder.TO_FRONT, SelectionLayerOrder.FORWARD))
+            if (firstOther < lastPicked) addAll(listOf(SelectionLayerOrder.TO_BACK, SelectionLayerOrder.BACKWARD))
+        }
+    }
+
+    fun arrangeSelection(front: Boolean) = arrangeSelection(if (front) SelectionLayerOrder.TO_FRONT else SelectionLayerOrder.TO_BACK)
+
+    fun arrangeSelection(order: SelectionLayerOrder) {
+        if (order !in selectionLayerOrders()) return
+        val stack = editableLayerStack()
+        val groups = stack.groupBy(Element::selectionUnit).values.toMutableList()
+        fun selected(group: List<Element>) = group.any { it.id in selection }
+        val arranged = when (order) {
+            SelectionLayerOrder.TO_FRONT -> groups.filterNot(::selected) + groups.filter(::selected)
+            SelectionLayerOrder.TO_BACK -> groups.filter(::selected) + groups.filterNot(::selected)
+            SelectionLayerOrder.FORWARD -> groups.apply {
+                for (i in lastIndex - 1 downTo 0) {
+                    if (selected(this[i]) && !selected(this[i + 1])) Collections.swap(this, i, i + 1)
+                }
+            }
+            SelectionLayerOrder.BACKWARD -> groups.apply {
+                for (i in 1..lastIndex) {
+                    if (selected(this[i]) && !selected(this[i - 1])) Collections.swap(this, i, i - 1)
+                }
+            }
+        }
+        // Reuse editable ranks and positions so locked items keep their own rank and valid ranks can tie.
+        val movable = stack.mapTo(HashSet()) { it.id }
+        val replacement = arranged.flatten().zip(stack) { item, slot ->
+            if (item.order == slot.order) item else item.reordered(slot.order ?: 0L)
+        }.iterator()
+        val elements = page.elements.map { if (it.id in movable) replacement.next() else it }
         change(file.changing(page.copy(elements = elements)), selection, retainSelectionInHistory = true, frame = frameHint)
     }
 

@@ -54,7 +54,8 @@ internal class BoardRenderer(onPdfTile: (() -> Unit)? = null) {
 
     fun draw(canvas: Canvas, page: BoardPage, matrix: Affine, includeInk: Boolean = true,
              selected: Set<String> = emptySet(), delta: Affine = Affine.IDENTITY,
-             preview: SmartScriptPreview.Frame? = null, boardClip: Box? = null, rasterInk: Set<String> = emptySet()) {
+             preview: SmartScriptPreview.Frame? = null, boardClip: Box? = null, rasterInk: Set<String> = emptySet(),
+             showSelectionTint: Boolean = false) {
         val saved = canvas.save()
         val tiles = pdfTiles.takeIf { boardClip == null }
         if (!transparentPaper) canvas.drawColor(color(page.paper))
@@ -68,7 +69,9 @@ internal class BoardRenderer(onPdfTile: (() -> Unit)? = null) {
         var formulaPaper: Int? = color(page.paper)
         for (item in page.ordered) {
             if (!includeInk && item is Stroke && item.id !in rasterInk) continue
-            val transform = if (item.id in selected) delta else Affine.IDENTITY
+            val active = item.id in selected
+            val transform = if (active) delta else Affine.IDENTITY
+            val tint = if (active && showSelectionTint) 0x702563eb else 0
             val inkBounds = (item as? Stroke)?.let { preview?.bounds?.invoke(it) } ?: item.bounds
             val bounds = if (transform == Affine.IDENTITY) inkBounds else inkBounds.transformed(transform)
             if (!bounds.inflated(25f).intersects(viewport)) continue
@@ -77,7 +80,7 @@ internal class BoardRenderer(onPdfTile: (() -> Unit)? = null) {
             when (item) {
                 is Stroke -> {
                     val samples = preview?.samples?.invoke(item)
-                    if (samples == null) ink.draw(canvas, item) else ink.drawMorphed(canvas, item, samples)
+                    if (samples == null) ink.draw(canvas, item, tint) else ink.drawMorphed(canvas, item, samples, tint)
                 }
                 is BoardObject -> {
                     canvas.concat(item.transform.androidMatrix())
@@ -94,6 +97,13 @@ internal class BoardRenderer(onPdfTile: (() -> Unit)? = null) {
                             }
                             if (item.locked) formulaPaper = null
                         }
+                    }
+                    if (tint != 0) {
+                        paint.style = Paint.Style.STROKE
+                        paint.strokeWidth = 3f / item.transform.then(transform).then(matrix).scale.coerceAtLeast(.05f)
+                        paint.color = tint
+                        canvas.drawRect(item.rect.rectF(), paint)
+                        paint.style = Paint.Style.FILL
                     }
                 }
             }

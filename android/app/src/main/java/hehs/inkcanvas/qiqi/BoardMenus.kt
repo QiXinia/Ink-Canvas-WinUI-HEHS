@@ -192,6 +192,10 @@ internal class BoardMenus(internal val host: MainActivity) {
     }
     fun pickEraser() { if (board.tool == InkTool.ERASER) eraser() else tool(InkTool.ERASER) }
     fun pickSelection() { if (selecting || board.hasSelection) selection() else tool(lastSelect) }
+    fun toggleMultiSelect() {
+        if (!selecting) tool(lastSelect)
+        board.multiSelect = !board.multiSelect
+    }
     fun shapeTitle(shape: InkTool): String = if (shape == InkTool.POLYGON)
         "${tr("controls.shapeMenu.polygons")} · ${tr("controls.shapeMenu.verticesFormat", board.polygonSides)}"
     else tr("controls.shape.${requireNotNull(shape.shapeLabel)}")
@@ -713,8 +717,22 @@ internal class BoardMenus(internal val host: MainActivity) {
 
     fun selection() {
         host.sheet(tr("board.toolbar.selectionOptions")) {
+            lateinit var multi: LinearLayout
+            fun updateMulti() {
+                val active = board.multiSelect
+                val tint = if (active) ui.accent else ui.text
+                multi.isSelected = active
+                multi.background = ui.clickable(if (active) ui.highlight else ui.card)
+                for (i in 0 until multi.childCount) (multi.getChildAt(i) as? android.widget.TextView)?.setTextColor(tint)
+            }
             add(selectionModeControls(ui, tr("controls.selectionPalette.rectangle"), tr("controls.selectionPalette.lasso"),
-                board.tool) { tool(it) })
+                board.tool) { tool(it); updateMulti() })
+            multi = ui.action(tr("controls.selectionPalette.multiSelect"), "MultiSelect", tinted = true) {
+                toggleMultiSelect()
+                updateMulti()
+            }.apply { tooltipText = tr("controls.selectionPalette.multiSelectHint") }
+            updateMulti()
+            add(multi)
             toggle(tr("settings.canvas.fullRegion.title"), board.requireFullRegionSelection) { enabled ->
                 board.requireFullRegionSelection = enabled
                 host.preferences.edit().putBoolean("requireFullRegionSelection", enabled).apply()
@@ -735,7 +753,7 @@ internal class BoardMenus(internal val host: MainActivity) {
                 val chosen = elements.filter { it.id in selected }
                 val formula = board.selectedFormula
                 val labChart = board.selectedLabChart
-                val widthEditable = chosen.any { it is Stroke && it.source?.contours.isNullOrEmpty() }
+                val widthEditable = board.canAdjustSelectionWidth
                 if (board.selectedText != null || formula != null || labChart != null) {
                     val key = if (formula == null) "modules.infinite.command.editObject" else "modules.infinite.objects.editFormula"
                     command(option(key, "Edit") {

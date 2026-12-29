@@ -103,6 +103,49 @@ class BoardSelectionActionsTest {
         assertFalse(editor.canUndo)
     }
 
+    @Test fun layerStepsKeepNonAdjacentShapeMembersTogetherAndUndoEachAction() {
+        val editor = BoardEngine()
+        val source = ShapeSource("group", "inkcanvas.shape", "")
+        val locked = BoardObject(ObjectKind.IMAGE, Box(0f, 0f, 200f, 180f), locked = true, order = 0L, id = "locked")
+        val base = stroke("base", 30f, 90f).copy(order = 1L)
+        val first = stroke("first", 30f, 20f).copy(shape = true, source = source, order = 2L)
+        val picture = BoardObject(ObjectKind.IMAGE, Box(80f, 50f, 121f, 98f), order = 3L, id = "picture")
+        val second = stroke("second", 35f, 44f).copy(shape = true, source = source, order = 4L)
+        val upper = stroke("upper", 60f, 48f).copy(order = 5L)
+        val other = stroke("different-layer", 65f, 59f).copy(layer = 1, order = 4L)
+        val initial = listOf(locked, base, first, picture, second, upper, other)
+        editor.load(BoardFile(Deck(listOf(BoardPage(initial, layers = 2)))))
+        editor.selectRegion(full = false) { it.id == first.id }
+        val selected = setOf(first.id, second.id)
+        val frame = editor.selectionFrame
+        fun assertOrder(vararg visible: Element) {
+            assertEquals(listOf(locked.id) + visible.map(Element::id) + other.id, editor.page.ordered.map(Element::id))
+            assertEquals(selected, editor.selection)
+            assertSame(locked, editor.page.ordered.first())
+            assertSame(other, editor.page.ordered.last())
+            assertEquals(frame, editor.selectionFrame)
+        }
+        assertEquals(SelectionLayerOrder.entries.toSet(), editor.selectionLayerOrders())
+        editor.arrangeSelection(SelectionLayerOrder.FORWARD)
+        assertOrder(base, picture, first, second, upper)
+        editor.arrangeSelection(SelectionLayerOrder.TO_FRONT)
+        assertOrder(base, picture, upper, first, second)
+        assertEquals(setOf(SelectionLayerOrder.TO_BACK, SelectionLayerOrder.BACKWARD), editor.selectionLayerOrders())
+        val atFront = editor.revision
+        editor.arrangeSelection(SelectionLayerOrder.FORWARD)
+        assertEquals(atFront, editor.revision)
+        editor.arrangeSelection(SelectionLayerOrder.BACKWARD)
+        assertOrder(base, picture, first, second, upper)
+        editor.arrangeSelection(SelectionLayerOrder.TO_BACK)
+        assertOrder(first, second, base, picture, upper)
+        assertEquals(setOf(SelectionLayerOrder.TO_FRONT, SelectionLayerOrder.FORWARD), editor.selectionLayerOrders())
+        repeat(4) { editor.undo() }
+        assertEquals(initial, editor.page.elements)
+        assertEquals(selected, editor.selection)
+        repeat(4) { editor.redo() }
+        assertOrder(first, second, base, picture, upper)
+    }
+
     private fun stroke(id: String, x: Float, y: Float) = Stroke(
         listOf(Sample(Vec(x, y), pressure = .28f, width = 5f, time = 0, hasPressure = true),
             Sample(Vec(x + 25f, y + 8f), pressure = .66f, width = 8f, time = 24, hasPressure = true)),

@@ -161,7 +161,7 @@ private fun BoardMenus.quickTools(sheet: InkSheet, back: () -> Unit): Unit = wit
             }
             if (compact || capacity < 6 || host.chrome.usesTopWriting) {
                 add(option("board.toolbar.shape", "ShapesWpf", drawingShape) { shapes() })
-                add(option("board.toolbar.select", "Select", selecting) { pickSelection() })
+                add(option("board.toolbar.select", if (board.tool == InkTool.LASSO) "LassoSelect" else "Select", selecting) { pickSelection() })
             }
             add(option("board.more.laser", "Laser", board.tool == InkTool.LASER) { tool(InkTool.LASER) })
             add(option("modules.infinite.command.pan", "Move", board.tool == InkTool.HAND) { tool(InkTool.HAND) })
