@@ -730,7 +730,7 @@ internal class BoardMenus(internal val host: MainActivity) {
             }
             add(selectionModeControls(ui, tr("controls.selectionPalette.rectangle"), tr("controls.selectionPalette.lasso"),
                 board.tool) { tool(it); updateMulti() })
-            multi = ui.action(tr("controls.selectionPalette.multiSelect"), "MultiSelect", tinted = true) {
+            multi = ui.action(tr("controls.selectionPalette.multiSelect"), "MultiselectLtr", tinted = true) {
                 toggleMultiSelect()
                 updateMulti()
             }.apply { tooltipText = tr("controls.selectionPalette.multiSelectHint") }

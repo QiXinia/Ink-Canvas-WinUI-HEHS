@@ -43,12 +43,14 @@ internal class CalculatorPanel(host: FeatureHost) : ClassroomPage(host) {
         for (line in listOf("C()⌫", "789÷", "456×", "123−", "%0.+")) {
             val row = ui.row().apply { layoutDirection = View.LAYOUT_DIRECTION_LTR }
             for (key in line) {
-                val text = key.toString()
-                val button = ui.action(text, "", selected = key in "÷×−+", tinted = true) { press(key) }
-                if (key == 'C') button.contentDescription = tr("dialogs.common.reset")
-                if (key == '⌫') button.contentDescription = tr("dialogs.common.delete")
-                val glyph = button.getChildAt(0) as TextView
-                glyph.textSize = if (layout.tablet) 28f else if (layout.side) 18f else 22f
+                val button = if (key == '⌫') {
+                    ui.action(tr("dialogs.common.delete"), "Backspace", caption = false, tinted = true) { press(key) }
+                } else {
+                    ui.action(key.toString(), "", selected = key in "÷×−+", tinted = true) { press(key) }.apply {
+                        if (key == 'C') contentDescription = tr("dialogs.common.reset")
+                        (getChildAt(0) as TextView).textSize = if (layout.tablet) 28f else if (layout.side) 18f else 22f
+                    }
+                }
                 row.addView(button, across(inset = keyMargin, height = MATCH_PARENT))
             }
             keys.addView(row, down())

@@ -222,7 +222,7 @@ internal class CanvasChrome(context: Context) : FrameLayout(context) {
         val cap = layout.barCapacity
         if ((state.selection || state.multiSelect) && compactSelectionRail) {
             item("board.toolbar.selectionOptions", state.selectionGlyph, active = true) { menus.selection() }
-            item("controls.selectionPalette.multiSelect", "MultiSelect", active = state.multiSelect, click = menus::toggleMultiSelect)
+            item("controls.selectionPalette.multiSelect", "MultiselectLtr", active = state.multiSelect, click = menus::toggleMultiSelect)
             if (cap >= 6 && state.formula) item("modules.infinite.objects.editFormula", "Edit") { editFormula() }
             if (cap >= 5 && state.selection) item("controls.selectionToolbar.clone", "Copy") { board.duplicateSelection() }
             if (cap >= 4) item("controls.selectionToolbar.deselect", "Cancel") { board.deselect() }
@@ -292,7 +292,7 @@ internal class CanvasChrome(context: Context) : FrameLayout(context) {
                 else -> null
             }
             if (hold != null) button.setOnLongClickListener { hold(); true }
-            if (item.glyph == "MultiSelect") button.tooltipText = tr("controls.selectionPalette.multiSelectHint")
+            if (item.glyph == "MultiselectLtr") button.tooltipText = tr("controls.selectionPalette.multiSelectHint")
             bar.addView(button, dp(layout.button), dp(if (captions) 56 else 48))
         }
         place(bar, if (layout.side) Gravity.CENTER_VERTICAL or Gravity.END
@@ -486,7 +486,7 @@ internal class CanvasChrome(context: Context) : FrameLayout(context) {
 
     private fun selectionBar(state: Display) {
         val reset = InkChoice(tr("controls.selectionToolbar.deselect"), "Cancel", click = board::deselect)
-        val multi = InkChoice(tr("controls.selectionPalette.multiSelect"), "MultiSelect", selected = state.multiSelect,
+        val multi = InkChoice(tr("controls.selectionPalette.multiSelect"), "MultiselectLtr", selected = state.multiSelect,
             click = menus::toggleMultiSelect)
         val primary = buildList {
             if (state.selection) {
@@ -519,7 +519,7 @@ internal class CanvasChrome(context: Context) : FrameLayout(context) {
             val button = ui.action(item.title, item.glyph, stacked = captions, caption = captions, selected = item.selected,
                 color = item.color, action = item.click)
             if (captions) (button.getChildAt(button.childCount - 1) as? TextView)?.maxLines = 2
-            if (item.glyph == "MultiSelect") button.tooltipText = tr("controls.selectionPalette.multiSelectHint")
+            if (item.glyph == "MultiselectLtr") button.tooltipText = tr("controls.selectionPalette.multiSelectHint")
             bar.addView(button, dp(cell), dp(if (captions) 60 else MobileSizing.TOOL))
         }
         floatingSelection = bar

@@ -11,6 +11,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.HorizontalScrollView
+import android.widget.TextView
 import hehs.inkcanvas.qiqi.board.BrushDynamics
 import hehs.inkcanvas.qiqi.board.EraserSweep
 import hehs.inkcanvas.qiqi.board.InkPainter
@@ -196,12 +197,14 @@ internal class PageInkSession(
             controls.removeAllViews()
             val captions = host.activity.toolbarLabelsEnabled && !host.layout.shortReader &&
                 host.activity.resources.configuration.fontScale < 1.35f
-            val side = host.activity.dp(if (captions) 56 else 48)
+            val side = host.activity.dp(MobileSizing.TOOL)
             val height = host.activity.dp(if (captions) 58 else 48)
             fun add(button: View) = controls.addView(button, side, height)
             fun control(key: String, glyph: String, selected: Boolean = false, enabled: Boolean = true,
                         action: () -> Unit) = ui.action(host.str(key), glyph, stacked = captions, caption = captions,
-                selected = selected, enabled = enabled, action = action)
+                selected = selected, enabled = enabled, action = action).apply {
+                if (captions) (getChildAt(childCount - 1) as? TextView)?.maxLines = 2
+            }
             fun select(value: InkTool, label: String, icon: String) {
                 val action = control(label, icon, selected = tool == value) {
                     if (tool == value) options() else { cancel(); tool = value; sync() }
@@ -277,6 +280,15 @@ internal class PageInkSession(
                 add(control("board.more.oneFingerPan", "Hand", selected = !fingerDraw) {
                     setFingerDraw(!fingerDraw)
                 })
+            if (captions) {
+                val available = toolbar.layoutParams?.width?.takeIf { it > 0 } ?: host.activity.dp(host.layout.readerWidth)
+                val slots = (0 until controls.childCount).sumOf { controls.getChildAt(it).layoutParams.width / side }
+                val labelledSide = (available / slots).coerceIn(side, host.activity.dp(56))
+                if (labelledSide > side) for (i in 0 until controls.childCount) {
+                    val button = controls.getChildAt(i)
+                    button.layoutParams = button.layoutParams.apply { width = width / side * labelledSide }
+                }
+            }
         }
         if (notify) onChanged?.invoke()
     }

@@ -101,8 +101,8 @@ internal class InkUi(val context: Context, val strings: InkStrings, useFilled: B
                 val glyph = String(Character.toChars(value))
                 if (font.hasGlyph(glyph)) put(name, glyph)
             }
-            val fluent = mapOf("Formula" to "\uE7F1", "MultiSelect" to "\uE85B")
-            for ((name, glyph) in fluent) if (font.hasGlyph(glyph)) put(name, glyph)
+            val formula = "\uE7F1"
+            if (font.hasGlyph(formula)) put("Formula", formula)
         }
     }
 
