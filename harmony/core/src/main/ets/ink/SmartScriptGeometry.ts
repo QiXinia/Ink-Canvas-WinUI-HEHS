@@ -134,13 +134,14 @@ function denoise(points: Point2[], baseWidth: number, optimizeCjk: boolean): Poi
   return result;
 }
 
-function reduceCorners(points: Point2[], tolerance: number): Point2[] {
+function reduceCorners(points: Point2[], tolerance: number, canceled?: () => boolean): Point2[] {
   const last = points.length - 1;
   const keep: boolean[] = new Array<boolean>(points.length).fill(false);
   keep[0] = true;
   keep[last] = true;
   const stack: number[] = [0, last];
   while (stack.length > 0) {
+    if (canceled?.()) return [];
     const end = stack.pop() as number;
     const start = stack.pop() as number;
     if (end <= start + 1) continue;
@@ -280,7 +281,7 @@ function blendByArcLength(raw: Point2[], refined: Point2[], strength: number): P
 }
 
 export function refineScriptGeometry(raw: Point2[], baseWidth: number, strength: number,
-  straightenStrokes: boolean = true, optimizeCjk: boolean = true): Point2[] {
+  straightenStrokes: boolean = true, optimizeCjk: boolean = true, canceled?: () => boolean): Point2[] {
   if (raw.length < 4 || strength <= 0) return raw.slice();
   const filtered = denoise(raw, baseWidth, optimizeCjk);
   const unique: Point2[] = [filtered[0]];
@@ -290,7 +291,8 @@ export function refineScriptGeometry(raw: Point2[], baseWidth: number, strength:
   if (unique.length < 3) return filtered;
   const bounds = scriptBounds(filtered, baseWidth);
   const tolerance = clampScript(Math.max(bounds.width(), bounds.height()) * 0.045, 0.8, 3.2);
-  const corners = reduceCorners(unique, tolerance);
+  const corners = reduceCorners(unique, tolerance, canceled);
+  if (corners.length === 0) return raw;
   if (corners.length < 3) {
     const line = corners.length === 2 && straightenStrokes ? straighten(filtered, baseWidth, strength, false) : null;
     if (line === null) return blendByArcLength(raw, filtered, strength);

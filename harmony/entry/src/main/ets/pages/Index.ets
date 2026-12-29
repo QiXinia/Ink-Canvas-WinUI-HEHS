@@ -7108,13 +7108,17 @@ struct Index {
     if (unchangedPreset && this.smartScriptJob === null) return;
     const job = this.controller.PrepareSmartScriptJob(selection, characters, lines);
     if (job === undefined) {
-      const changed = spacing ? this.controller.AdjustSelectionSpacing(characters, lines) : this.controller.RefineHandwriting(selection);
-      if (!changed && !unchangedPreset) this.showSmartScriptNoChange();
+      const result = spacing ? this.controller.AdjustSelectionSpacingResult(characters, lines) : this.controller.RefineHandwritingResult(selection);
+      if (!unchangedPreset) this.showSmartScriptResult(result);
       if (spacing) this.refreshSelectionSpacing();
       return;
     }
     if (job === null) {
-      if (!unchangedPreset) this.showSmartScriptNoChange();
+      if (!unchangedPreset) this.showSmartScriptResult(SmartScriptApplyResult.Unchanged);
+      return;
+    }
+    if (typeof job === 'number') {
+      this.showSmartScriptResult(job);
       return;
     }
     this.smartScriptJob = job;
@@ -7135,17 +7139,21 @@ struct Index {
         return;
       }
       const applied = this.controller.FinishSmartScriptJob(job, result);
-      if (applied === SmartScriptApplyResult.Unchanged) this.showSmartScriptNoChange();
+      this.showSmartScriptResult(applied);
       if (spacing) this.refreshSelectionSpacing();
     }).catch(() => {
       if (this.smartScriptJob !== job) return;
       this.controller.CancelSmartScriptWork();
-      if (currentScene()) this.showSmartScriptNoChange();
+      if (currentScene()) promptAction.showToast({ message: t('app.smartScript.workFailed'), duration: 2300 });
     });
   }
 
-  private showSmartScriptNoChange(): void {
-    promptAction.showToast({ message: t('app.smartScript.noChange'), duration: 1800 });
+  private showSmartScriptResult(result: SmartScriptApplyResult): void {
+    if (result === SmartScriptApplyResult.Refused) {
+      promptAction.showToast({ message: t('app.smartScript.workLimit'), duration: 2600 });
+    } else if (result === SmartScriptApplyResult.Unchanged) {
+      promptAction.showToast({ message: t('app.smartScript.noChange'), duration: 1800 });
+    }
   }
 
   private recolorSelection(packed: number): void {

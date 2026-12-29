@@ -90,7 +90,7 @@ function meanStrokeCenter(line: ScriptLine): number {
   return line.strokes.reduce((sum: number, stroke: ScriptStroke) => sum + stroke.bounds.centerY(), 0) / line.strokes.length;
 }
 
-export function groupScriptLines(strokes: ScriptStroke[], optimizeCjk: boolean): ScriptLine[] {
+export function groupScriptLines(strokes: ScriptStroke[], optimizeCjk: boolean, canceled?: () => boolean): ScriptLine[] {
   const body = strokes.filter((stroke: ScriptStroke) => !stroke.micro && stroke.bounds.height() > 2);
   const nonFlat = body.filter((stroke: ScriptStroke) => !(optimizeCjk && flatStroke(stroke.bounds)));
   const heights = (nonFlat.length > 0 ? nonFlat : body).map((stroke: ScriptStroke) => stroke.bounds.height());
@@ -103,7 +103,9 @@ export function groupScriptLines(strokes: ScriptStroke[], optimizeCjk: boolean):
   const lines: ScriptLine[] = [];
   const centers: number[] = [];
   const count: number[] = [];
-  for (const stroke of ordered) {
+  for (let index = 0; index < ordered.length; index++) {
+    if (index % 32 === 0 && canceled?.()) return [];
+    const stroke = ordered[index];
     const center = stroke.bounds.centerY();
     let best = -1;
     let distance = band;
@@ -269,10 +271,13 @@ function addToGlyph(glyph: ScriptGlyph, stroke: ScriptStroke): void {
   glyph.bounds = glyph.bounds.union(stroke.bounds);
 }
 
-function clusterGlyphs(strokes: ScriptStroke[], cell: number, isCjk: boolean, optimizeCjk: boolean): ScriptGlyph[] {
+function clusterGlyphs(strokes: ScriptStroke[], cell: number, isCjk: boolean, optimizeCjk: boolean,
+  canceled?: () => boolean): ScriptGlyph[] {
   const glyphs: ScriptGlyph[] = [];
   const micros: ScriptStroke[] = [];
-  for (const stroke of strokes) {
+  for (let index = 0; index < strokes.length; index++) {
+    if (index % 32 === 0 && canceled?.()) return [];
+    const stroke = strokes[index];
     if (stroke.micro) {
       micros.push(stroke);
       continue;
@@ -362,14 +367,14 @@ export function updateScriptLineBounds(line: ScriptLine): void {
   line.bounds = bounds;
 }
 
-export function prepareScriptLine(line: ScriptLine, optimizeCjk: boolean): void {
+export function prepareScriptLine(line: ScriptLine, optimizeCjk: boolean, canceled?: () => boolean): void {
   const nonMicro = line.strokes.filter((stroke: ScriptStroke) => !stroke.micro && stroke.bounds.height() > 2);
   const nonFlat = nonMicro.filter((stroke: ScriptStroke) => !flatStroke(stroke.bounds));
   const heights = (nonFlat.length > 0 ? nonFlat : nonMicro).map((stroke: ScriptStroke) => stroke.bounds.height());
   heights.sort((a: number, b: number) => a - b);
   line.cell = Math.max(12, scriptMedian(heights, 28));
   line.cjk = optimizeCjk && detectCjk(line.strokes, line.cell);
-  line.glyphs = clusterGlyphs(line.strokes, line.cell, line.cjk, optimizeCjk);
+  line.glyphs = clusterGlyphs(line.strokes, line.cell, line.cjk, optimizeCjk, canceled);
   line.body = line.glyphs.filter((glyph: ScriptGlyph) => glyph.hasBody);
   line.layout = line.glyphs.filter((glyph: ScriptGlyph) => glyph.hasBody || glyph.alphabet === ScriptAlphabet.Punctuation);
   const cjk = line.body.filter((glyph: ScriptGlyph) => glyph.cjk).length;

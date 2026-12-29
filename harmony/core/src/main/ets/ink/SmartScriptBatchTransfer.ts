@@ -4,8 +4,9 @@ import { InkPoint } from './InkPoint';
 import { InkStroke } from './InkStroke';
 import { PressureCurve } from './PressureCurve';
 import { StrokeAttributes, TaperKind } from './StrokeAttributes';
-import { SCRIPT_BATCH_PATH_LIMIT, SCRIPT_BATCH_POINT_LIMIT, SCRIPT_BATCH_STROKE_LIMIT, withinScriptBatchBudget } from './SmartScriptBatchBudget';
-import { calculateSmartScriptBatch, nearbyFixedScriptStrokes } from './SmartScriptOnline';
+import { collectNearbyScriptStrokes, SCRIPT_BATCH_PATH_LIMIT, SCRIPT_BATCH_POINT_LIMIT, SCRIPT_BATCH_STROKE_LIMIT,
+  withinScriptBatchBudget } from './SmartScriptBatchBudget';
+import { calculateSmartScriptBatch } from './SmartScriptOnline';
 import type { SmartScriptOptions } from './SmartScriptLayout';
 import { isHandwritingStroke } from './SmartScriptEngine';
 
@@ -41,9 +42,10 @@ export function shouldQueueSmartScript(strokes: InkStroke[]): boolean {
 
 // This copy belongs to the worker and has no references into the open document.
 export function makeSmartScriptRequest(strokes: InkStroke[], fixed: InkStroke[], options: SmartScriptOptions,
-  characters?: number, lines?: number): ArrayBuffer | null {
+  characters?: number, lines?: number, fixedIsLocal: boolean = false): ArrayBuffer | null {
   if (!withinScriptBatchBudget(strokes)) return null;
-  const context = nearbyFixedScriptStrokes(strokes.filter(isHandwritingStroke), fixed);
+  const context = fixedIsLocal ? fixed : collectNearbyScriptStrokes(strokes.filter(isHandwritingStroke), fixed);
+  if (context === null) return null;
   const all = strokes.concat(context);
   if (!withinScriptBatchBudget(all)) return null;
   const size = all.reduce((total: number, stroke: InkStroke) => total + STROKE_HEADER + stroke.Count * POINT_WIDTH, REQUEST_HEADER);
@@ -120,6 +122,7 @@ function decodeStrokes(input: Float64Array, count: number, canceled: () => boole
     attributes.PressureCurve = (flags & 4) !== 0 ? PressureCurve.Const : PressureCurve.Linear;
     const points: InkPoint[] = [];
     for (let j = 0; j < size; j++) {
+      if (j % 256 === 0 && canceled()) return null;
       const x = input[at++];
       const y = input[at++];
       const pressure = input[at++];
@@ -143,21 +146,28 @@ function decodeStrokes(input: Float64Array, count: number, canceled: () => boole
 }
 
 export function computeSmartScriptRequest(request: ArrayBuffer, canceled: () => boolean = () => false): ArrayBuffer | null {
+  let stopped = false;
+  const stop = (): boolean => {
+    if (!stopped && canceled()) stopped = true;
+    return stopped;
+  };
   const input = numbers(request, REQUEST_LIMIT);
   if (input === null || input.length < REQUEST_HEADER ||
     !oneOf(input[0], 1, input[1]) || !oneOf(input[1], 1, SCRIPT_BATCH_STROKE_LIMIT)) return null;
   const options = decodeOptions(input);
   if (options === null) return null;
-  const decoded = decodeStrokes(input, input[1], canceled);
-  if (decoded === null || canceled()) return null;
+  const decoded = decodeStrokes(input, input[1], stop);
+  if (decoded === null || stop()) return null;
   const original = decoded.slice(0, input[0]);
-  const outcome = calculateSmartScriptBatch(original, options, input[6] || undefined, input[7] || undefined, decoded.slice(input[0]));
-  if (outcome.refused || canceled()) return null;
+  const outcome = calculateSmartScriptBatch(original, options, input[6] || undefined, input[7] || undefined,
+    decoded.slice(input[0]), undefined, stop);
+  if (outcome.refused || stop()) return null;
   const refined = outcome.strokes;
   if (refined === null) return new ArrayBuffer(0);
   const indexes: number[] = [];
   let size = 1;
   for (let i = 0; i < original.length; i++) {
+    if (i % 32 === 0 && stop()) return null;
     if (refined[i] === original[i]) continue;
     if (refined[i].Count !== original[i].Count) return null;
     indexes.push(i);
@@ -170,6 +180,7 @@ export function computeSmartScriptRequest(request: ArrayBuffer, canceled: () => 
   data[0] = indexes.length;
   let at = 1;
   for (const index of indexes) {
+    if (stop()) return null;
     data[at++] = index;
     data[at++] = refined[index].Count;
     for (const point of refined[index].Points) {

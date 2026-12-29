@@ -51,8 +51,8 @@ import {
   isRawSmartScriptInk,
   SMART_SCRIPT_ONLINE_STROKE_POINTS,
   refineStableSmartScriptOnline,
-  refineStableSmartScriptBatch,
-  nearbyFixedScriptStrokes,
+  calculateSmartScriptBatch,
+  collectNearbyScriptStrokes,
   makeSmartScriptRequest,
   readSmartScriptResult,
   shouldQueueSmartScript,
@@ -535,7 +535,7 @@ export interface SmartScriptJob {
   versions: number[];
 }
 
-export enum SmartScriptApplyResult { Applied, Unchanged, Discarded }
+export enum SmartScriptApplyResult { Applied, Unchanged, Discarded, Refused }
 
 export enum SmartScriptMorphEvent {
   Armed = 'armed', Disabled = 'disabled', NotPen = 'input-ineligible', Held = 'held-line', Reader = 'reader-ink',
@@ -2090,8 +2090,8 @@ export class InkController {
       job.tracked.every((stroke: InkStroke, index: number): boolean => stroke.GeometryVersion === job.versions[index]);
   }
 
-  // undefined means the normal synchronous operation is small; null means there is no valid pending operation.
-  PrepareSmartScriptJob(selection: boolean, characters?: number, lines?: number): SmartScriptJob | null | undefined {
+  // undefined uses the short synchronous path. null means there is no valid pending operation.
+  PrepareSmartScriptJob(selection: boolean, characters?: number, lines?: number): SmartScriptJob | SmartScriptApplyResult | null | undefined {
     const spacing = characters !== undefined || lines !== undefined;
     const pending = this.scriptJob;
     const carriesSpacing = spacing && pending !== null && pending.spacing && this.isCurrentScriptJob(pending);
@@ -2099,7 +2099,7 @@ export class InkController {
     if (this.smartScriptBusy() || (selection && this.Selection.length === 0) || (spacing && !selection)) return null;
     const current = selection ? this.Selection.slice() : this.Document.Strokes.filter((stroke: InkStroke) =>
       stroke.InkLayerIndex === this.ActiveInkLayer);
-    if (!shouldQueueSmartScript(current)) return undefined;
+    if (!shouldQueueSmartScript(current) && (!selection || !shouldQueueSmartScript(this.Document.Strokes))) return undefined;
     const state = spacing ? this.currentSpacingSelection() : null;
     const source = state?.original ?? current;
     const lastCharacters = state?.characters ?? 1;
@@ -2112,10 +2112,12 @@ export class InkController {
       return undefined;
     }
     const mode = spacing ? SmartScriptMode.Off : this.smartScriptMode === SmartScriptMode.Off ? SmartScriptMode.Balanced : this.smartScriptMode;
-    const fixed = selection ? nearbyFixedScriptStrokes(source.filter(isHandwritingStroke), this.unselectedScriptStrokes()) : [];
+    const fixed = selection ? collectNearbyScriptStrokes(source.filter(isHandwritingStroke), this.unselectedScriptStrokes()) : [];
+    if (fixed === null) return SmartScriptApplyResult.Refused;
+    if (!shouldQueueSmartScript(current.concat(fixed))) return undefined;
     const request = makeSmartScriptRequest(source, fixed, this.scriptOptions(mode),
-      !spacing || nextCharacters === 1 ? undefined : nextCharacters, !spacing || nextLines === 1 ? undefined : nextLines);
-    if (request === null) return null;
+      !spacing || nextCharacters === 1 ? undefined : nextCharacters, !spacing || nextLines === 1 ? undefined : nextLines, true);
+    if (request === null) return SmartScriptApplyResult.Refused;
     const tracked = source === current ? current.concat(fixed) : current.concat(source, fixed);
     const job: SmartScriptJob = {
       request, document: this.Document, documentVersion: this.Document.Version, layer: this.ActiveInkLayer, tool: this.Tool,
@@ -2133,9 +2135,10 @@ export class InkController {
       return SmartScriptApplyResult.Discarded;
     }
     this.scriptJob = null;
-    if (result === null || result.byteLength === 0) return SmartScriptApplyResult.Unchanged;
+    if (result === null) return SmartScriptApplyResult.Refused;
+    if (result.byteLength === 0) return SmartScriptApplyResult.Unchanged;
     const refined = readSmartScriptResult(result, job.source);
-    if (refined === null) return SmartScriptApplyResult.Unchanged;
+    if (refined === null) return SmartScriptApplyResult.Refused;
     if (job.spacing) {
       return this.commitScriptSpacing(job.source, job.current, refined, job.characters, job.lines) ?
         SmartScriptApplyResult.Applied : SmartScriptApplyResult.Unchanged;
@@ -2226,35 +2229,49 @@ export class InkController {
   }
 
   RefineHandwriting(useSelection: boolean): boolean {
+    return this.RefineHandwritingResult(useSelection) === SmartScriptApplyResult.Applied;
+  }
+
+  RefineHandwritingResult(useSelection: boolean): SmartScriptApplyResult {
     this.CancelSmartScriptWork();
-    if (this.smartScriptBusy()) return false;
+    if (this.smartScriptBusy()) return SmartScriptApplyResult.Discarded;
     const strokes = useSelection ? this.Selection : this.Document.Strokes.filter((stroke: InkStroke) =>
       stroke.InkLayerIndex === this.ActiveInkLayer);
     const mode = this.smartScriptMode === SmartScriptMode.Off ? SmartScriptMode.Balanced : this.smartScriptMode;
     const options = this.scriptOptions(mode);
-    const refined = refineStableSmartScriptBatch(strokes, options, undefined, undefined,
+    const result = calculateSmartScriptBatch(strokes, options, undefined, undefined,
       useSelection ? this.unselectedScriptStrokes() : []);
-    if (refined !== null) this.spacingSelection = null;
-    return this.replaceSmartScriptStrokes(strokes, refined, 'smart-script');
+    if (result.refused) return SmartScriptApplyResult.Refused;
+    if (result.strokes !== null) this.spacingSelection = null;
+    return this.replaceSmartScriptStrokes(strokes, result.strokes, 'smart-script') ?
+      SmartScriptApplyResult.Applied : SmartScriptApplyResult.Unchanged;
   }
 
   AdjustSelectionSpacing(characterSpacing?: number, lineSpacing?: number): boolean {
+    return this.AdjustSelectionSpacingResult(characterSpacing, lineSpacing) === SmartScriptApplyResult.Applied;
+  }
+
+  AdjustSelectionSpacingResult(characterSpacing?: number, lineSpacing?: number): SmartScriptApplyResult {
     this.CancelSmartScriptWork();
-    if (this.smartScriptBusy() || this.Selection.length === 0) return false;
+    if (this.smartScriptBusy() || this.Selection.length === 0) return SmartScriptApplyResult.Discarded;
     const state = this.currentSpacingSelection();
     const previousCharacters = state?.characters ?? 1;
     const previousLines = state?.lines ?? 1;
     const characters = characterSpacing !== undefined && Number.isFinite(characterSpacing) ?
       Math.min(1.8, Math.max(0.6, characterSpacing)) : previousCharacters;
     const lines = lineSpacing !== undefined && Number.isFinite(lineSpacing) ? Math.min(2, Math.max(0.8, lineSpacing)) : previousLines;
-    if (characters === previousCharacters && lines === previousLines) return false;
+    if (characters === previousCharacters && lines === previousLines) return SmartScriptApplyResult.Unchanged;
     const original = state?.original ?? this.Selection.slice();
     const current = this.Selection.slice();
-    const next = characters === 1 && lines === 1 ? original : refineStableSmartScriptBatch(original,
-      this.scriptOptions(SmartScriptMode.Off), characters === 1 ? undefined : characters, lines === 1 ? undefined : lines,
-      this.unselectedScriptStrokes());
-    if (next === null) return false;
-    return this.commitScriptSpacing(original, current, next, characters, lines);
+    let next: InkStroke[] | null = original;
+    if (characters !== 1 || lines !== 1) {
+      const result = calculateSmartScriptBatch(original, this.scriptOptions(SmartScriptMode.Off),
+        characters === 1 ? undefined : characters, lines === 1 ? undefined : lines, this.unselectedScriptStrokes());
+      if (result.refused) return SmartScriptApplyResult.Refused;
+      next = result.strokes;
+    }
+    return next !== null && this.commitScriptSpacing(original, current, next, characters, lines) ?
+      SmartScriptApplyResult.Applied : SmartScriptApplyResult.Unchanged;
   }
 
   private commitScriptSpacing(original: InkStroke[], current: InkStroke[], next: InkStroke[], characters: number,

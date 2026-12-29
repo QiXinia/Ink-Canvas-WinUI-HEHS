@@ -315,9 +315,9 @@ function spaceGlyphs(line: ScriptLine, multiplier: number, opticalWeight: number
   updateScriptLineBounds(line);
 }
 
-export function harmonizeScriptLine(line: ScriptLine, options: SmartScriptOptions): void {
+export function harmonizeScriptLine(line: ScriptLine, options: SmartScriptOptions, canceled?: () => boolean): void {
   if (line.strokes.length < 2) return;
-  prepareScriptLine(line, options.optimizeCjk);
+  prepareScriptLine(line, options.optimizeCjk, canceled);
   if (line.body.length === 0) return;
   if (line.cjk) {
     const heights = line.body.filter((glyph: ScriptGlyph) => !glyph.flat && !glyph.narrowVertical && glyph.bounds.height() > 4)

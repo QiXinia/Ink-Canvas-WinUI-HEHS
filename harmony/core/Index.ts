@@ -11,10 +11,11 @@ export { StrokeAttributes, TaperKind, PenNib, strokeAttributesEffective } from '
 export { SmartScriptMode, smartScriptOptions, isHandwritingStroke, isRawSmartScriptInk, refineSmartScriptOnline,
   refineSmartScriptStrokes, adjustSmartScriptSpacing } from './src/main/ets/ink/SmartScriptEngine';
 export type { SmartScriptOptions } from './src/main/ets/ink/SmartScriptLayout';
-export { SMART_SCRIPT_ONLINE_STROKE_POINTS, refineStableSmartScriptBatch,
-  refineStableSmartScriptOnline, nearbyFixedScriptStrokes } from './src/main/ets/ink/SmartScriptOnline';
+export { SMART_SCRIPT_ONLINE_STROKE_POINTS, refineStableSmartScriptBatch, calculateSmartScriptBatch,
+  refineStableSmartScriptOnline } from './src/main/ets/ink/SmartScriptOnline';
 export { makeSmartScriptRequest, computeSmartScriptRequest, readSmartScriptResult, shouldQueueSmartScript } from
   './src/main/ets/ink/SmartScriptBatchTransfer';
+export { collectNearbyScriptStrokes } from './src/main/ets/ink/SmartScriptBatchBudget';
 export { refineReaderPen } from './src/main/ets/ink/SmartScriptReader';
 export type { ReaderInkOptions } from './src/main/ets/ink/SmartScriptReader';
 export type { RecentHandwriting } from './src/main/ets/ink/SmartScriptOnline';

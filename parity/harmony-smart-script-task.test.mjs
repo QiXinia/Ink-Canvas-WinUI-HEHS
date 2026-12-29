@@ -123,7 +123,7 @@ test('invalid sizes, invalid point values and dense contact budgets produce no c
   const job = controller.PrepareSmartScriptJob(false);
   assert.ok(job);
   assert.equal(computeSmartScriptRequest(job.request), null);
-  assert.equal(controller.FinishSmartScriptJob(job, null), SmartScriptApplyResult.Unchanged);
+  assert.equal(controller.FinishSmartScriptJob(job, null), SmartScriptApplyResult.Refused);
   assert.equal(controller.History.UndoCount, 0);
   assert.deepEqual(controller.Document.Strokes, original);
 
@@ -170,7 +170,7 @@ test('a refused, cancelled, or unchanged spacing request preserves the last appl
       assert.ok(refused);
       const result = computeSmartScriptRequest(refused.request);
       assert.equal(result, null);
-      assert.equal(controller.FinishSmartScriptJob(refused, result), SmartScriptApplyResult.Unchanged);
+      assert.equal(controller.FinishSmartScriptJob(refused, result), SmartScriptApplyResult.Refused);
     } else {
       assert.equal(controller.AdjustSelectionSpacing(0.85), false);
     }

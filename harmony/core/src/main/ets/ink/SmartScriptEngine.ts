@@ -103,19 +103,20 @@ function rebuildStroke(work: ScriptStroke, strength: number, spacingOnly: boolea
 }
 
 function refine(strokes: InkStroke[], options: SmartScriptOptions,
-  characterSpacing?: number, lineSpacing?: number): InkStroke[] | null {
+  characterSpacing?: number, lineSpacing?: number, canceled?: () => boolean): InkStroke[] | null {
   const spacingOnly = characterSpacing !== undefined || lineSpacing !== undefined;
   if (strokes.length === 0 || (!spacingOnly && options.strength <= 0)) return null;
   const works: ScriptStroke[] = [];
   const indexed: number[] = [];
   const strength = clampScript(options.strength, 0, 1);
   for (let index = 0; index < strokes.length; index++) {
+    if (index % 32 === 0 && canceled?.()) return null;
     const stroke = strokes[index];
     const kind = handwriting(stroke);
     if (kind === Handwriting.Excluded) continue;
     const raw = stroke.Points.map((point: InkPoint) => new Point2(point.X, point.Y));
     const positions = spacingOnly || kind === Handwriting.Micro ? raw :
-      refineScriptGeometry(raw, stroke.Attributes.BaseWidth, strength, options.straightenStrokes, options.optimizeCjk);
+      refineScriptGeometry(raw, stroke.Attributes.BaseWidth, strength, options.straightenStrokes, options.optimizeCjk, canceled);
     const changed = positions !== raw && raw.some((p: Point2, i: number) => scriptDistanceSquared(p, positions[i]) > 0.04);
     works.push(new ScriptStroke(stroke, positions, kind === Handwriting.Micro, changed));
     indexed.push(index);
@@ -123,10 +124,11 @@ function refine(strokes: InkStroke[], options: SmartScriptOptions,
   const needsLayout = spacingOnly || options.levelBaseline || options.harmonizeSlant || options.harmonizeHeight ||
     options.harmonizeSpacing || Math.abs(options.characterSpacing - 1) > 0.01 || Math.abs(options.lineSpacing - 1) > 0.01;
   if (works.length >= 2 && needsLayout) {
-    const lines = groupScriptLines(works, options.optimizeCjk);
+    const lines = groupScriptLines(works, options.optimizeCjk, canceled);
     if (spacingOnly) {
       for (const line of lines) {
-        prepareScriptLine(line, options.optimizeCjk);
+        if (canceled?.()) return null;
+        prepareScriptLine(line, options.optimizeCjk, canceled);
         if (characterSpacing !== undefined && Number.isFinite(characterSpacing)) {
           adjustScriptCharacterSpacing(line, clampScript(characterSpacing, 0.6, 1.8));
         }
@@ -135,7 +137,10 @@ function refine(strokes: InkStroke[], options: SmartScriptOptions,
         spaceScriptLines(lines, clampScript(lineSpacing, 0.8, 2), 0, false, true);
       }
     } else {
-      for (const line of lines) harmonizeScriptLine(line, options);
+      for (const line of lines) {
+        if (canceled?.()) return null;
+        harmonizeScriptLine(line, options, canceled);
+      }
       if (lines.length >= 2 && (options.levelBaseline || Math.abs(options.lineSpacing - 1) > 0.01)) {
         spaceScriptLines(lines, options.lineSpacing, strength, options.levelBaseline, false);
       }
@@ -143,6 +148,7 @@ function refine(strokes: InkStroke[], options: SmartScriptOptions,
   }
   let output: InkStroke[] | null = null;
   for (let i = 0; i < works.length; i++) {
+    if (i % 32 === 0 && canceled?.()) return null;
     const work = works[i];
     if (!work.changed) continue;
     output ??= strokes.slice();
@@ -151,8 +157,8 @@ function refine(strokes: InkStroke[], options: SmartScriptOptions,
   return output;
 }
 
-export function refineSmartScriptStrokes(strokes: InkStroke[], options: SmartScriptOptions): InkStroke[] | null {
-  return refine(strokes, options);
+export function refineSmartScriptStrokes(strokes: InkStroke[], options: SmartScriptOptions, canceled?: () => boolean): InkStroke[] | null {
+  return refine(strokes, options, undefined, undefined, canceled);
 }
 
 export function adjustSmartScriptSpacing(strokes: InkStroke[], characterSpacing?: number, lineSpacing?: number,
