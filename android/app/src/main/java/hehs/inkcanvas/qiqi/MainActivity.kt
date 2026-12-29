@@ -655,6 +655,7 @@ internal open class MainActivity : Activity(), FeatureHost {
         when {
             working -> Unit
             activeSheet != null -> activeSheet?.dismiss()
+            board.cancelSelectionGesture() -> Unit
             chrome.dismissStart() -> Unit
             chrome.collapsed -> chrome.toggleChrome()
             board.hasSelection -> board.deselect()

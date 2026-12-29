@@ -83,21 +83,26 @@ internal fun Element.hit(point: Vec, tolerance: Float): Boolean {
 }
 
 internal fun Element.inLasso(lasso: List<Vec>, lassoBox: Box): Boolean {
-    if (!bounds.intersects(lassoBox)) return false
-    val path = when (this) {
-        is BoardObject -> rect.corners().map { transform(it) }.let { it + it.first() }
-        is Stroke -> samples.map { it.pos }
-    }
-    if (path.any { it in lassoBox && inside(it, lasso) } || hit(lasso.first(), 0f)) return true
-    for (i in 1 until path.size) {
-        if (!Box.between(path[i - 1], path[i]).intersects(lassoBox)) continue
+    if (lasso.size < 3 || !bounds.intersects(lassoBox)) return false
+    fun crosses(a: Vec, b: Vec): Boolean {
+        if (!Box.between(a, b).intersects(lassoBox)) return false
+        if (inside(a, lasso) || inside(b, lasso)) return true
         var previous = lasso.last()
         for (p in lasso) {
-            if (segmentsCross(path[i - 1], path[i], previous, p)) return true
+            if (segmentsCross(a, b, previous, p)) return true
             previous = p
         }
+        return false
     }
-    return false
+    return when (this) {
+        is BoardObject -> {
+            val corners = rect.corners().map(transform::invoke)
+            transform.inverse()(lasso.first()) in rect || corners.indices.any { i ->
+                crosses(corners[i], corners[(i + 1) % corners.size])
+            }
+        }
+        is Stroke -> samples.isNotEmpty() && (insideFill(lasso.first()) || anySegment { a, b -> crosses(a.pos, b.pos) })
+    }
 }
 
 /** Segment against the swept disk of an eraser, including the gaps between packets. */

@@ -6,7 +6,8 @@ import kotlin.math.min
 
 /** UI-independent editor. Each user command publishes a new immutable page and one undo record. */
 internal class BoardEngine {
-    private data class State(val file: BoardFile, val token: Long, val retainedSelection: Set<String>? = null)
+    private data class State(val file: BoardFile, val token: Long, val retainedSelection: Set<String>? = null,
+                             val frame: ObjectFrame? = null, val returnFrame: ObjectFrame? = null)
     private val undo = ArrayDeque<State>()
     private val redo = ArrayDeque<State>()
     private var token = 0L
@@ -17,6 +18,7 @@ internal class BoardEngine {
         private set
     var selection: Set<String> = emptySet()
         private set
+    private var frameHint: ObjectFrame? = null
     var onChanged: (() -> Unit)? = null
     var onLimitReached: (() -> Unit)? = null
 
@@ -30,6 +32,8 @@ internal class BoardEngine {
     val selectedFormula get() = selectedObject?.takeIf { it.kind == ObjectKind.FORMULA }
     val selectionBounds get() = if (selection.isEmpty()) null else
         page.elements.filter { it.id in selection }.map { it.bounds }.reduceOrNull(Box::union)
+    val selectionFrame: ObjectFrame? get() = frameHint ?: selectedObject?.let { ObjectFrame(it.rect, it.transform) }
+        ?: selectionBounds?.let { ObjectFrame(it, Affine.IDENTITY) }
 
     fun load(document: BoardFile) {
         file = document
@@ -45,22 +49,26 @@ internal class BoardEngine {
         onChanged?.invoke()
     }
 
-    private fun notify(selected: Set<String> = selection) {
+    private fun notify(selected: Set<String> = selection, frame: ObjectFrame? = frameHint.takeIf { selected == selection }) {
         selection = selected
+        frameHint = frame
         onChanged?.invoke()
     }
 
-    private fun change(next: BoardFile, selected: Set<String> = emptySet(), retainSelectionInHistory: Boolean = false): Boolean {
+    private fun change(next: BoardFile, selected: Set<String> = emptySet(), retainSelectionInHistory: Boolean = false,
+                       frame: ObjectFrame? = null): Boolean {
         if (!next.withinLimits()) {
             onLimitReached?.invoke()
             return false
         }
-        undo.addLast(State(file, token, selected.takeIf { retainSelectionInHistory && it.isNotEmpty() }))
+        val retained = selected.takeIf { retainSelectionInHistory && it.isNotEmpty() }
+        undo.addLast(State(file, token, retained, frameHint.takeIf { retained == selection },
+            frame.takeIf { retained != null }))
         redo.clear()
         file = next
         token = ++revision
         trimHistory()
-        notify(selected)
+        notify(selected, frame)
         return true
     }
 
@@ -89,11 +97,11 @@ internal class BoardEngine {
     fun redo() = restore(redo, undo)
     private fun restore(source: ArrayDeque<State>, destination: ArrayDeque<State>) {
         val prior = source.pollLast() ?: return
-        destination.addLast(State(file, token, prior.retainedSelection))
+        destination.addLast(State(file, token, prior.retainedSelection, prior.returnFrame, prior.frame))
         file = prior.file
         token = prior.token
         revision++
-        notify(prior.retainedSelection.orEmpty())
+        notify(prior.retainedSelection.orEmpty(), prior.frame)
     }
 
     fun setViewport(viewport: Vec) {
@@ -285,28 +293,43 @@ internal class BoardEngine {
         return change(file.changing(page.copy(elements = page.elements + added)), added.map { it.id }.toSet())
     }
 
-    fun selectAll() = select(page.elements.filter(page::active))
+    fun selectAll() = select(page.elements.filter(::selectable))
     fun deselect() {
         if (selection.isNotEmpty()) notify(emptySet())
     }
 
-    fun selectPoint(point: Vec, tolerance: Float): Boolean {
-        val hit = page.ordered.lastOrNull { page.active(it) && it.hit(point, tolerance) }
-        select(listOfNotNull(hit))
+    fun selectPoint(point: Vec, tolerance: Float, clearOnMiss: Boolean = true): Boolean {
+        val hit = page.ordered.lastOrNull { selectable(it) && it.hit(point, if (it is Stroke) tolerance else 0f) }
+        if (hit != null) select(listOf(hit)) else if (clearOnMiss) deselect()
         return hit != null
     }
 
     fun selectLasso(path: List<Vec>) {
         if (path.size < 3) return
         val box = path.map(Box::at).reduce(Box::union)
-        select(page.elements.filter { page.active(it) && it.inLasso(path, box) })
+        selectRegion(full = false) { it.inLasso(path, box) }
+    }
+
+    fun selectRegion(full: Boolean, matches: (Element) -> Boolean) {
+        val matched = mutableListOf<Element>()
+        val incomplete = mutableSetOf<String>()
+        for (item in page.elements) {
+            if (!selectable(item) || item.group in incomplete) continue
+            if (matches(item)) matched.add(item) else if (full) item.group?.let(incomplete::add)
+        }
+        select(if (incomplete.isEmpty()) matched else matched.filterNot { it.group in incomplete })
+    }
+
+    private fun selectable(item: Element): Boolean = page.active(item) && when (item) {
+        is Stroke -> item.style.displayColor ushr 24 != 0
+        is BoardObject -> item.opacity > 0f
     }
 
     private fun select(items: List<Element>) {
         val ids = items.mapTo(mutableSetOf()) { it.id }
         val groups = items.mapNotNull { it.group }.toSet()
         if (groups.isNotEmpty()) {
-            for (item in page.elements) if (page.active(item) && item.group in groups) ids += item.id
+            for (item in page.elements) if (selectable(item) && item.group in groups) ids += item.id
         }
         notify(ids)
     }
@@ -327,13 +350,13 @@ internal class BoardEngine {
         change(file.changing(page.copy(elements = page.elements + copies)), copies.map { it.id }.toSet())
     }
 
-    private fun updateSelected(edit: (Element) -> Element) {
+    private fun updateSelected(frame: ObjectFrame? = null, retain: Boolean = false, edit: (Element) -> Element) {
         if (selection.isEmpty()) return
         var changed = false
         val items = page.elements.map {
             if (it.id !in selection) it else edit(it).also { updated -> if (updated !== it) changed = true }
         }
-        if (changed) change(file.changing(page.copy(elements = items)), selection)
+        if (changed) change(file.changing(page.copy(elements = items)), selection, retain, frame)
     }
 
     fun transformSelection(by: Affine) {
@@ -344,7 +367,8 @@ internal class BoardEngine {
             if (item is BoardObject && !item.transform.then(by).valid()) return
             if (item is Stroke && item.style.width * by.scale !in .01f..10_000f) return
         }
-        updateSelected { it.transformed(by) }
+        val frame = selectionFrame?.let { it.copy(transform = it.transform.then(by)) }
+        updateSelected(frame, retain = true) { it.transformed(by) }
     }
 
     fun recolorSelection(color: Int) = updateSelected {

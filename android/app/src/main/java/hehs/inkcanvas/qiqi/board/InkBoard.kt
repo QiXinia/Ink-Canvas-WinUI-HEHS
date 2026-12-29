@@ -23,6 +23,8 @@ class InkBoard @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
     private val renderer = BoardRenderer()
     internal fun useTransparentPaper() { renderer.transparentPaper = true; invalidate() }
     private val input = BoardInput(this, editor, renderer)
+    internal var requireFullRegionSelection = true
+    internal fun cancelSelectionGesture(): Boolean = input.cancelSelectionGesture()
     internal val smartPreview = SmartScriptPreview(::postInvalidateOnAnimation)
     private var handwriting: BoardSmartScript? = null
     internal var smartScriptTiming: ((SmartScriptWorkTiming) -> Unit)? = null
@@ -209,12 +211,14 @@ class InkBoard @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
         .also { handwriting = it }
 
     fun rotateSelection(degrees: Float) {
-        val pivot = editor.selectionBounds?.center ?: return
+        val frame = editor.selectionFrame ?: return
+        val pivot = frame.transform(frame.bounds.center)
         editor.transformSelection(Affine.about(pivot, Affine.rotate(Math.toRadians(degrees.toDouble()).toFloat())))
     }
 
     fun scaleSelection(factor: Float) {
-        val pivot = editor.selectionBounds?.center ?: return
+        val frame = editor.selectionFrame ?: return
+        val pivot = frame.transform(frame.bounds.center)
         if (factor > 0 && factor.isFinite()) editor.transformSelection(Affine.about(pivot, Affine.scale(factor)))
     }
 

@@ -78,6 +78,7 @@ internal class BoardMenus(internal val host: MainActivity) {
             style.width = prefs.getFloat("width-${tool.name}", style.width)
         }
         board.fingerDraw = prefs.getBoolean("finger", true)
+        board.requireFullRegionSelection = prefs.getBoolean("requireFullRegionSelection", true)
         board.eraseWholeStroke = prefs.getBoolean("whole", board.eraseWholeStroke)
         board.eraserWidth = prefs.getFloat("eraser", board.eraserWidth)
         board.highlighterAlpha = prefs.getInt("opacity", board.highlighterAlpha)
@@ -669,6 +670,10 @@ internal class BoardMenus(internal val host: MainActivity) {
                 option("controls.selectionPalette.selectAll", "SelectAll") { board.selectAll() },
                 option("modules.infinite.command.pan", "Move", board.tool == InkTool.HAND) { tool(InkTool.HAND) }
             )
+            toggle(tr("settings.canvas.fullRegion.title"), board.requireFullRegionSelection) { enabled ->
+                board.requireFullRegionSelection = enabled
+                host.preferences.edit().putBoolean("requireFullRegionSelection", enabled).apply()
+            }
             if (board.hasSelection) {
                 section(tr("board.toolbar.selected"))
                 if (board.hasHandwritingSelection) command(option("controls.selectionToolbar.smartScript", "Assistant") {

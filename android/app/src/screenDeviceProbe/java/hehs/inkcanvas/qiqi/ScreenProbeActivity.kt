@@ -37,6 +37,8 @@ internal class ScreenProbeActivity : MainActivity() {
             if (!isFinishing && !isDestroyed) proveEditablePdfLayers()
         } else if (intent.getBooleanExtra("pdf-identity-probe", false)) window.decorView.post {
             if (!isFinishing && !isDestroyed) provePdfStrokeIdentities()
+        } else if (intent.getBooleanExtra("selection-device-probe", false)) window.decorView.post {
+            if (!isFinishing && !isDestroyed) proveBoardSelection(intent.getIntExtra("selection-phase", 0))
         }
     }
 
