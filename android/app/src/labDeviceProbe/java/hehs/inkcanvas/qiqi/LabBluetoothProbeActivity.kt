@@ -1,5 +1,8 @@
 package hehs.inkcanvas.qiqi
 
+import android.content.Context
+import android.content.res.Configuration
+import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -17,7 +20,7 @@ import org.json.JSONObject
 import java.io.File
 
 /** Uses the production lab and chooser with a local synthetic device. This variant has no Bluetooth permission. */
-internal class LabBluetoothProbeActivity : MainActivity() {
+internal open class LabBluetoothProbeActivity : MainActivity() {
     private var workspace: LabWorkspace? = null
 
     override fun onCreate(state: Bundle?) {
@@ -52,6 +55,27 @@ internal class LabBluetoothProbeActivity : MainActivity() {
     override fun onDestroy() {
         workspace?.close()
         super.onDestroy()
+    }
+
+    override fun pick(mimes: List<String>, result: (Uri?) -> Unit) {
+        if (!intent.getBooleanExtra("rates-file", false)) return super.pick(mimes, result)
+        result(File(filesDir, "rates-input.phyphox").takeIf(File::isFile)?.let(Uri::fromFile))
+    }
+
+    override fun saveAs(name: String, mime: String, result: (Uri?) -> Unit) {
+        if (!intent.getBooleanExtra("rates-file", false)) return super.saveAs(name, mime, result)
+        val extension = name.substringAfterLast('.').takeIf { it in setOf("csv", "json", "phyphox") }
+        result(extension?.let { Uri.fromFile(File(filesDir, "rates-output.$it")) })
+    }
+}
+
+/** Keeps the test theme local to this activity and leaves the device theme unchanged. */
+internal class LabDarkThemeProbeActivity : LabBluetoothProbeActivity() {
+    override fun attachBaseContext(newBase: Context) {
+        val configuration = Configuration(newBase.resources.configuration)
+        configuration.uiMode = (configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or
+            Configuration.UI_MODE_NIGHT_YES
+        super.attachBaseContext(newBase.createConfigurationContext(configuration))
     }
 }
 

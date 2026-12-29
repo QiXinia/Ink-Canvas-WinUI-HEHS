@@ -14,6 +14,9 @@
         <activity android:name=".LabBluetoothProbeActivity" android:label="Bluetooth lab probe"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|uiMode|density|fontScale|layoutDirection|locale"
             android:excludeFromRecents="true" android:exported="true" android:launchMode="singleTop" android:resizeableActivity="true" />
+        <activity android:name=".LabDarkThemeProbeActivity" android:label="Dark lab probe"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|density|fontScale|layoutDirection|locale"
+            android:excludeFromRecents="true" android:exported="true" android:launchMode="singleTop" android:resizeableActivity="true" />
         <activity android:name=".MainActivity"
             android:label="Physics Lab probe"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|uiMode|density|fontScale|layoutDirection|locale"

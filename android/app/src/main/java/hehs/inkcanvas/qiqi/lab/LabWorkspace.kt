@@ -10,20 +10,39 @@ import android.provider.OpenableColumns
 import android.util.Base64
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.Window
+import android.view.WindowInsets
+import android.view.WindowManager
+import android.widget.FrameLayout
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import hehs.inkcanvas.qiqi.FeatureHost
 import hehs.inkcanvas.qiqi.InkChoice
 import hehs.inkcanvas.qiqi.InkSheet
+import hehs.inkcanvas.qiqi.SafeEdges
 import hehs.inkcanvas.qiqi.board.BoardCodec
 import hehs.inkcanvas.qiqi.board.BoardImages
 import hehs.inkcanvas.qiqi.board.BoardObject
+import hehs.inkcanvas.qiqi.drawBehindSystemBars
 import hehs.inkcanvas.qiqi.plugins.livescan.LabCameraContract as Camera
+import hehs.inkcanvas.qiqi.workspaceEdges
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.util.concurrent.Executors
 import org.json.JSONArray
 import org.json.JSONObject
+
+internal fun WindowInsets.labContentEdges(): SafeEdges {
+    val edges = workspaceEdges()
+    val keyboard = if (Build.VERSION.SDK_INT >= 30) getInsets(WindowInsets.Type.ime()).bottom else 0
+    return edges.copy(bottom = maxOf(edges.bottom, keyboard))
+}
+
+@Suppress("DEPRECATION")
+private fun WindowInsets.consumedByLab(): WindowInsets {
+    if (Build.VERSION.SDK_INT >= 30) return WindowInsets.CONSUMED
+    val bars = consumeSystemWindowInsets().consumeStableInsets()
+    return if (Build.VERSION.SDK_INT >= 28) bars.consumeDisplayCutout() else bars
+}
 
 internal interface LabSharing {
     fun available(): Boolean
@@ -58,15 +77,28 @@ internal class LabWorkspace(
     private var activeSharing: LabSharing? = null
     private var chart: LabChart? = null
     private val web = LabWebView(host.activity, ::request, ::failed)
+    private val appearance = host.ui
+    private val content = FrameLayout(host.activity).apply {
+        // Continue the lab page's background under the transparent system bars.
+        setBackgroundColor(if (appearance.dark) 0xff16191e.toInt() else 0xfff4f6fa.toInt())
+        addView(web.view, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        setOnApplyWindowInsetsListener { view, insets ->
+            val safe = insets.labContentEdges()
+            view.setPadding(safe.left, safe.top, safe.right, safe.bottom)
+            insets.consumedByLab()
+        }
+    }
     private val capture = LabCapture(host.activity, web::send) { error("app.presentation.labSourceUnavailable", it) }
     private val bluetooth = LabBluetoothCapture(
         { foreground && !closed && bluetoothEnvironment.permissionGranted }, web::send, ::bluetoothFinished,
     )
-    private val dialog = object : Dialog(host.activity, if (host.ui.dark) android.R.style.Theme_Material_NoActionBar
+    private val dialog = object : Dialog(host.activity, if (appearance.dark) android.R.style.Theme_Material_NoActionBar
         else android.R.style.Theme_Material_Light_NoActionBar) {
         private var unregister: (() -> Unit)? = null
         override fun onStart() {
             super.onStart()
+            window?.let(appearance::styleSystemBars)
+            content.requestApplyInsets()
             if (Build.VERSION.SDK_INT >= 33) {
                 val dispatcher = onBackInvokedDispatcher
                 val callback = OnBackInvokedCallback { web.back(::close) }
@@ -79,13 +111,22 @@ internal class LabWorkspace(
             unregister = null
             super.onStop()
         }
+        override fun onWindowFocusChanged(hasFocus: Boolean) {
+            super.onWindowFocusChanged(hasFocus)
+            if (hasFocus) window?.let(appearance::styleSystemBars)
+        }
         @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
         override fun onBackPressed() = web.back(::close)
     }.apply {
         requestWindowFeature(Window.FEATURE_NO_TITLE)
         setCanceledOnTouchOutside(false)
         setOnDismissListener { close() }
-        setContentView(web.view)
+        @Suppress("DEPRECATION")
+        window?.apply {
+            drawBehindSystemBars()
+            setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        }
+        setContentView(content)
     }
 
     fun open() {
@@ -116,7 +157,7 @@ internal class LabWorkspace(
         }
         if (bluetoothEnvironment.supported) sources += LAB_BLUETOOTH_SOURCE
         val settings = JSONObject().put("type", "configure").put("locale", host.ui.strings.tag)
-            .put("dark", host.ui.dark).put("sources", JSONArray(sources))
+            .put("dark", appearance.dark).put("sources", JSONArray(sources))
             .put("features", JSONArray(features))
             .put("frame", chart?.frame?.json ?: JSONObject.NULL)
         chart?.dataset?.let { settings.put("dataset", it.json) }
