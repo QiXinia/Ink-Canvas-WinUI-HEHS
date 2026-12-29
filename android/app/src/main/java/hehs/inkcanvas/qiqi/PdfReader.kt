@@ -94,7 +94,7 @@ internal class PdfReader(
     private val searchBar = ui.row()
     private val pager = ui.row()
     private var phoneOverflow = emptyList<InkChoice>()
-    private val phoneMore = ui.action(tr("board.more.title"), "More", caption = false) { showMore(phoneOverflow) }
+    private val phoneMore = ui.action(tr("board.more.title"), "Tools", caption = false) { showMore(phoneOverflow) }
     private val phoneControls get() = !host.layout.tablet && !host.layout.side &&
         host.layout.readerWidth >= 310 && !host.layout.shortReader
     private val topCommands get() = host.layout.readerTopCommands
@@ -302,19 +302,20 @@ internal class PdfReader(
             val direct = (pageTools + optional).take((capacity - 1).coerceAtLeast(0))
             val extra = navigation.filterNot { it in direct }
             pinned += navigation.filter { it in direct }
-            pinned += InkChoice(tr("board.more.title"), "More") { showMore(extra) }
+            pinned += InkChoice(tr("board.more.title"), "Tools") { showMore(extra) }
         }
         fun group(item: InkChoice) = when (item.glyph) {
             "ViewAll", "Pages", "GuideWpf" -> 0
             "FitPage", "FitWidth", "ZoomOut", "ZoomIn" -> 1
-            "Search", "Document", "More" -> 2
+            "Search", "Document", "Tools" -> 2
             else -> 3
         }
         val actions = (pinned + tail).let { if (topCommands) it.sortedBy(::group) else it }
-        val wide = !layout.shortReader && host.resources.configuration.fontScale < 1.5f &&
+        val labels = host.toolbarLabelsEnabled
+        val wide = labels && !layout.shortReader && host.resources.configuration.fontScale < 1.5f &&
             (width >= 860 || layout.tablet && layout.readerWidth >= actions.size * 60)
-        val expand = !wide && !layout.shortReader && layout.readerWidth >= (actions.size + 1) * MobileSizing.TOOL
-        val phoneCaptions = phoneControls && host.resources.configuration.fontScale < 1.35f
+        val expand = labels && !wide && !layout.shortReader && layout.readerWidth >= (actions.size + 1) * MobileSizing.TOOL
+        val phoneCaptions = labels && phoneControls && host.resources.configuration.fontScale < 1.35f
         val groupSpacing = topCommands && layout.readerWidth >= actions.size * MobileSizing.TOOL + 52
         fun divider(inset: Int) {
             footer.addView(View(host).apply { setBackgroundColor(ui.border) }, LinearLayout.LayoutParams(dp(1), dp(24)).apply {

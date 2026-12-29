@@ -25,7 +25,7 @@ import kotlin.math.roundToInt
 
 internal enum class Action(val label: String, val suffix: String = "") {
     CLOSE(Contract.CLOSE), FOCUS(Contract.FOCUS), SWITCH(Contract.SWITCH),
-    DARKEN(Contract.EV, " −"), LIGHTEN(Contract.EV, " +"),
+    DARKEN(Contract.EV, " -"), LIGHTEN(Contract.EV, " +"),
     SMALLER(Contract.ZOOM_OUT), LARGER(Contract.ZOOM_IN), SHUTTER(Contract.CAPTURE)
 }
 

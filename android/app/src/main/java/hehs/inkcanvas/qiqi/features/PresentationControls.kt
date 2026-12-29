@@ -15,6 +15,7 @@ import hehs.inkcanvas.qiqi.FeatureHost
 import hehs.inkcanvas.qiqi.InkChoice
 import hehs.inkcanvas.qiqi.dp
 import hehs.inkcanvas.qiqi.paperInset
+import hehs.inkcanvas.qiqi.toolbarLabelsEnabled
 import java.text.NumberFormat
 import java.util.Locale
 
@@ -88,7 +89,8 @@ internal class PresentationControls(
             return row
         }
         fun control(item: InkChoice, parent: LinearLayout = bar, available: Int = 48, label: String = item.title) {
-            val caption = available >= 96 && activity.resources.configuration.fontScale <= 1.45f
+            val caption = activity.toolbarLabelsEnabled && available >= 96 &&
+                activity.resources.configuration.fontScale <= 1.45f
             val button = ui.action(label, item.glyph, caption = caption, selected = item.selected,
                 enabled = item.enabled, action = item.click)
             button.contentDescription = item.title

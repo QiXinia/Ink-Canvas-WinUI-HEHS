@@ -320,6 +320,12 @@ internal class BoardEngine {
     }
 
     fun selectAll() = select(page.elements.filter(::selectable))
+
+    fun invertSelection() {
+        val selectedGroups = page.elements.asSequence().filter { it.id in selection }.mapNotNull { it.group }.toSet()
+        select(page.elements.filter { selectable(it) && it.id !in selection && it.group !in selectedGroups })
+    }
+
     fun deselect() {
         if (selection.isNotEmpty()) notify(emptySet())
     }

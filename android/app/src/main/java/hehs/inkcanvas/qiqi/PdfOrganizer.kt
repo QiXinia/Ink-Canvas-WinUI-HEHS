@@ -265,7 +265,7 @@ internal class PdfOrganizer(
             key: String, glyph: String, enabled: Boolean = true, caption: String = key,
             selected: Boolean = false, click: () -> Unit
         ) {
-            val action = ui.action(tr(caption), glyph, stacked = true, caption = !short, enabled = enabled,
+            val action = ui.action(tr(caption), glyph, stacked = true, caption = host.toolbarLabelsEnabled && !short, enabled = enabled,
                 selected = selected, color = if (glyph == "Delete") ui.danger else null, action = click)
             action.contentDescription = tr(key)
             action.tooltipText = action.contentDescription

@@ -370,12 +370,12 @@ internal class AssistantPanel(
         val title = tr("modules.infinite.assistant.insertFormula")
         fun preview(source: String) = FormulaPreview(ui, 86).apply { show(source) }
         if (candidates.size == 1) addView(preview(candidates.first()), MATCH_PARENT, WRAP_CONTENT)
-        addView(ui.action(title, "∑", enabled = !busy, tinted = true) {
+        addView(ui.action(title, "Formula", enabled = !busy, tinted = true) {
             if (candidates.size == 1) pasteFormula(candidates.first())
             else sheet(title) {
                 candidates.forEachIndexed { index, source ->
                     add(preview(source))
-                    choices(InkChoice("$title ${index + 1}", "∑") { pasteFormula(source) }, columns = 1)
+                    choices(InkChoice("$title ${index + 1}", "Formula") { pasteFormula(source) }, columns = 1)
                 }
             }
         }, MATCH_PARENT, WRAP_CONTENT)

@@ -194,10 +194,16 @@ internal class PageInkSession(
         surface.invalidate()
         if (active && page >= 0) {
             controls.removeAllViews()
-            val side = host.activity.dp(48)
-            fun add(button: View) = controls.addView(button, side, side)
+            val captions = host.activity.toolbarLabelsEnabled && !host.layout.shortReader &&
+                host.activity.resources.configuration.fontScale < 1.35f
+            val side = host.activity.dp(if (captions) 56 else 48)
+            val height = host.activity.dp(if (captions) 58 else 48)
+            fun add(button: View) = controls.addView(button, side, height)
+            fun control(key: String, glyph: String, selected: Boolean = false, enabled: Boolean = true,
+                        action: () -> Unit) = ui.action(host.str(key), glyph, stacked = captions, caption = captions,
+                selected = selected, enabled = enabled, action = action)
             fun select(value: InkTool, label: String, icon: String) {
-                val action = ui.action(host.str(label), icon, caption = false, selected = tool == value) {
+                val action = control(label, icon, selected = tool == value) {
                     if (tool == value) options() else { cancel(); tool = value; sync() }
                 }
                 if (value == InkTool.ERASER) {
@@ -207,9 +213,9 @@ internal class PageInkSession(
                 }
                 add(action)
             }
-            select(InkTool.PEN, "board.dock.pen", "PenPalette")
+            select(InkTool.PEN, "board.dock.pen", "Pen")
             select(InkTool.HIGHLIGHTER, "controls.boardPenPalette.highlighter", "Highlight")
-            select(InkTool.ERASER, "board.toolbar.eraser", "EraseTool")
+            select(InkTool.ERASER, "board.toolbar.eraser", "Eraser")
             val capacity = host.layout.readerCapacity
             val quickMenus = menus
             val wide = host.layout.tablet && capacity >= 12 && host.layout.readerHeight >= 352 && quickMenus != null
@@ -226,7 +232,8 @@ internal class PageInkSession(
                 // should stay under the same finger when changing tools.
                 if (wide) {
                     fun mode(whole: Boolean, key: String) {
-                        val choice = ui.action(host.str(key), "", selected = tools.wholeStroke == whole) {
+                        val glyph = if (whole) "EraserOverlayStroke" else "EraserOverlayCircle"
+                        val choice = control(key, glyph, selected = tools.wholeStroke == whole) {
                             if (tools.wholeStroke != whole) {
                                 cancel()
                                 tools.wholeStroke = whole
@@ -234,12 +241,12 @@ internal class PageInkSession(
                                 sync()
                             }
                         }
-                        controls.addView(choice, side * 2, side)
+                        controls.addView(choice, side * 2, height)
                     }
                     mode(true, "controls.eraserPalette.wholeStroke")
                     mode(false, "controls.eraserPalette.area")
                 }
-                add(ui.action(host.str("controls.eraserPalette.diameter"), "Settings", caption = false, action = ::options))
+                add(control("controls.eraserPalette.diameter", "Settings", action = ::options))
             } else if (wide) {
                 val colors = if (marker) quickMenus.highlighters else quickMenus.palette
                 val quick = colors.take(4)
@@ -253,8 +260,7 @@ internal class PageInkSession(
                         }
                     })
                 }
-                add(ui.action(host.str("controls.boardPenPalette.inkOptionsTitle"), "Settings",
-                    caption = false, action = ::options))
+                add(control("controls.boardPenPalette.inkOptionsTitle", "Settings", action = ::options))
             } else {
                 add(ui.swatch(color, false, 24, marker = marker, click = ::options).apply {
                     contentDescription = host.str("controls.boardPenPalette.inkOptionsTitle")
@@ -263,12 +269,12 @@ internal class PageInkSession(
             val canUndo = journal.canUndo(historyPage)
             val canRedo = journal.canRedo(historyPage)
             if (capacity >= 5 || canUndo || !canRedo)
-                add(ui.action(host.str("board.toolbar.undo"), "Undo", caption = false, enabled = canUndo, action = ::undo))
+                add(control("board.toolbar.undo", "Undo", enabled = canUndo, action = ::undo))
             if (capacity >= 5 || !canUndo && canRedo)
-                add(ui.action(host.str("board.toolbar.redo"), "Redo", caption = false, enabled = canRedo, action = ::redo))
+                add(control("board.toolbar.redo", "Redo", enabled = canRedo, action = ::redo))
             // Low landscape windows move the six core controls into the navigation row.
             if (capacity >= 7 && host.layout.readerHeight >= 352)
-                add(ui.action(host.str("board.more.oneFingerPan"), "Move", caption = false, selected = !fingerDraw) {
+                add(control("board.more.oneFingerPan", "Hand", selected = !fingerDraw) {
                     setFingerDraw(!fingerDraw)
                 })
         }

@@ -40,10 +40,9 @@ internal fun GeometrySession.help(kind: GeoTool): String {
 
 internal fun GeometrySession.summary(item: GeoItem): String {
     val point = editor.model.scene.points[item.label]
-    val prefix = if (item.visible) "" else "○  "
     val coords = if (point == null) "" else " (" + number(point.x) + ", " + number(point.y) + ")"
     val inputs = if (item.inputs.isEmpty()) "" else "  ←  " + item.inputs.joinToString(", ")
-    return prefix + item.label + coords + inputs
+    return item.label + coords + inputs
 }
 
 internal fun GeometrySession.choose(tool: GeoTool) {
@@ -80,7 +79,7 @@ internal fun GeometrySession.geometryOptions() = sheet(str("app.construction.tit
         InkChoice(str("dialogs.common.export") + " GGB", "Save",
             enabled = editor.picked.isEmpty() && editor.model.nodes.isNotEmpty()) { dismiss(); saveGgb() },
         InkChoice(str("modules.geometry.workbench.newConstruction"), "Add") { dismiss(); newConstruction(Construction()) },
-        InkChoice(str("modules.geometry.graphics.geometry"), "△") { dismiss(); toolsSheet() },
+        InkChoice(str("modules.geometry.graphics.geometry"), "ConstructionPolygon") { dismiss(); toolsSheet() },
         InkChoice(str("modules.geometry.graphics.algebra"), "BulletedList") { dismiss(); objectList() }
     )
     section(str("controls.selectionToolbar.properties"))
@@ -91,10 +90,12 @@ internal fun GeometrySession.geometryOptions() = sheet(str("app.construction.tit
             dismiss()
         }
     choices(
-        toggle("showAxes", "⊕", surface.showAxes) { surface.showAxes = it },
-        toggle("showGrid", "▦", surface.showGrid) { surface.showGrid = it },
-        toggle("showLabel", "A", surface.showLabel) { surface.showLabel = it },
-        InkChoice("△ ABC", "Refresh") { dismiss(); newConstruction(Construction.triangle()) }
+        toggle("showAxes", "CoordinateAxes", surface.showAxes) { surface.showAxes = it },
+        toggle("showGrid", "CoordinateGrid", surface.showGrid) { surface.showGrid = it },
+        toggle("showLabel", "ConstructionLabel", surface.showLabel) { surface.showLabel = it },
+        InkChoice(str("controls.shape.triangle") + " ABC", "ConstructionPolygon") {
+            dismiss(); newConstruction(Construction.triangle())
+        }
     )
     val count = editor.model.scene.unresolved + editor.model.skipped
     if (count > 0) text(str("app.construction.skipped", count))
@@ -113,7 +114,7 @@ internal fun GeometrySession.geometryInspector(column: LinearLayout) {
     if (count > 0) column.addView(ui.label(str("app.construction.skipped", count), 12f, ui.danger))
     for (node in editor.model.nodes) {
         val resolved = node.label in editor.model.scene.points || node.label in editor.model.scene.paths
-        val glyph = if (!resolved) "!" else if (node.point) "●" else "△"
+        val glyph = if (resolved) geometryItemGlyph(node) else "ConstructionUnresolved"
         column.addView(ui.action(summary(node), glyph, selected = node.label in editor.picked || node == item,
             color = if (node.visible) ui.text else ui.secondary) { selectItem(node) })
     }
@@ -127,11 +128,17 @@ internal fun GeometrySession.objectList() = sheet(str("modules.geometry.graphics
     val count = editor.model.skipped + editor.model.scene.unresolved
     if (count > 0) text(str("app.construction.skipped", count))
     choices(editor.model.nodes.map { node ->
-        InkChoice(summary(node), if (node.point) "●" else "△", selected = node.label == editor.selected) {
+        InkChoice(summary(node), geometryItemGlyph(node), selected = node.label == editor.selected) {
             dismiss()
             selectItem(node)
         }
     }, columns = 1)
+}
+
+private fun geometryItemGlyph(item: GeoItem) = when {
+    !item.visible -> "HideControl"
+    item.point -> "ConstructionPoint"
+    else -> "ConstructionPolygon"
 }
 
 private fun GeometrySession.selectItem(item: GeoItem) {

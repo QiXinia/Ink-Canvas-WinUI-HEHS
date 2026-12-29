@@ -20,11 +20,11 @@ private fun GeometrySession.tableString(key: String) = str("modules.geometry.fun
 internal fun GeometrySession.plotOptions() = sheet(str("app.menu.formulaPlot")) {
     val def = plot.value
     choices(InkChoice(plotString("formula"), "Edit") { dismiss(); editFormula(def) },
-        InkChoice(plotString("newShape"), "△") { dismiss(); examples() },
+        InkChoice(plotString("newShape"), "ConstructionPolygon") { dismiss(); examples() },
         InkChoice(plotString("coordinateRange"), "ZoomIn") { dismiss(); editRanges() },
-        InkChoice(plotString("parametersABC"), "a b c") { dismiss(); editParameters() },
-        InkChoice(plotString("insertAxes"), "⊕", def.axes) { dismiss(); changePlot(def.copy(axes = !def.axes)) },
-        InkChoice(str("modules.geometry.contextMenu.showGrid"), "▦", surface.showGrid) {
+        InkChoice(plotString("parametersABC"), "ParameterSliders") { dismiss(); editParameters() },
+        InkChoice(plotString("insertAxes"), "CoordinateAxes", def.axes) { dismiss(); changePlot(def.copy(axes = !def.axes)) },
+        InkChoice(str("modules.geometry.contextMenu.showGrid"), "CoordinateGrid", surface.showGrid) {
             surface.showGrid = !surface.showGrid
             surface.invalidate()
             dismiss()
@@ -79,7 +79,7 @@ internal fun GeometrySession.editFormula(def: PlotDefinition) {
             if (runCatching { next.compile() }.isFailure) {
                 first.error = str("modules.geometry.plotDefinition.invalidFormula")
             } else { dismiss(); changePlot(next) }
-        }, InkChoice(plotString("newShape"), "△") { dismiss(); examples() })
+        }, InkChoice(plotString("newShape"), "ConstructionPolygon") { dismiss(); examples() })
         section(plotString("formulaKeyboard"))
         choices(listOf("x", "y", "t", "π", "a", "b", "c", "=", "+", "-", "*", "/", "(", ")", "^", "²",
             "sin(", "cos(", "tan(", "sqrt(", "abs(", "ln(", "exp(", "log(").map { token ->

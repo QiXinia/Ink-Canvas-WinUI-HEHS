@@ -26,6 +26,9 @@ internal class ScreenProbeActivity : MainActivity() {
     private var shapeHold: ScreenShapeHoldProbe? = null
 
     override fun onCreate(state: Bundle?) {
+        if (intent.getBooleanExtra("toolbar-labels-reset", false)) {
+            getSharedPreferences("workspace", MODE_PRIVATE).edit().remove("toolLabels").apply()
+        }
         super.onCreate(state)
         if (intent.getBooleanExtra("synthetic-reader", false)) window.decorView.post {
             if (!isFinishing && !isDestroyed) showSyntheticReader()
@@ -112,7 +115,8 @@ internal class ScreenProbeActivity : MainActivity() {
                 document.close()
             }
             val book = DevicePdfBook(this, PdfInput.inspect(file), Uri.EMPTY)
-            reader = PdfReader(this, "Ink Canvas Reader QA", book) { reader = null }.also { it.show() }
+            val title = if (intent.getBooleanExtra("toolbar-second-doc", false)) "Second Ink Canvas Reader QA" else "Ink Canvas Reader QA"
+            reader = PdfReader(this, title, book) { reader = null }.also { it.show() }
         } catch (failure: Exception) {
             file.delete()
             throw failure

@@ -19,6 +19,7 @@ import android.widget.TextView
 import hehs.inkcanvas.qiqi.BoardLayout
 import hehs.inkcanvas.qiqi.FeatureHost
 import hehs.inkcanvas.qiqi.MainActivity
+import hehs.inkcanvas.qiqi.toolbarLabelsEnabled
 import org.json.JSONArray
 import org.junit.Assert.*
 import org.junit.Test
@@ -333,7 +334,18 @@ class PresentationUiTest {
         host.layout = BoardLayout.forSize(960, 600)
         reader.layoutChanged()
         capture(root, 960, 600, "slides-tablet-ink")
-        assertTrue(root.action(end)!!.walk().filterIsInstance<TextView>().any { it.text == end })
+        fun showsExitCaption() = root.action(end)!!.walk().filterIsInstance<TextView>().any { it.text == end }
+        assertFalse(showsExitCaption())
+        host.activity.toolbarLabelsEnabled = true
+        try {
+            reader.layoutChanged()
+            capture(root, 960, 600, "slides-tablet-ink-labels")
+            assertTrue(showsExitCaption())
+        } finally {
+            host.activity.getSharedPreferences("workspace", 0).edit().remove("toolLabels").apply()
+            reader.layoutChanged()
+            capture(root, 960, 600, "slides-tablet-ink")
+        }
         val advanceX = root.action(animation)!!.left
         assertTrue(advanceX > 480)
         shell.press(KeyEvent.KEYCODE_DPAD_RIGHT)

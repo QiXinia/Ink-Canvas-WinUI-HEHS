@@ -82,6 +82,27 @@ class BoardSelectionActionsTest {
         assertEquals(setOf(selected.id), editor.selection)
     }
 
+    @Test fun invertSelectionUsesWholeGroupsAndTheActiveEditableLayer() {
+        val editor = BoardEngine()
+        val group = ShapeSource("joint-shape", "inkcanvas.shape", "")
+        val first = stroke("shape-a", 30f, 50f).copy(source = group, shape = true)
+        val second = stroke("shape-b", 120f, 110f).copy(source = group, shape = true)
+        val regular = stroke("regular", 40f, 80f)
+        val image = BoardObject(ObjectKind.IMAGE, Box(65f, 46f, 93f, 110f), id = "image")
+        val locked = image.copy(locked = true, id = "locked")
+        val otherLayer = stroke("other-layer", 90f, 70f).copy(layer = 1)
+        val initial = listOf(first, second, regular, image, locked, otherLayer)
+        editor.load(BoardFile(Deck(listOf(BoardPage(initial, layers = 2)))))
+        editor.selectRegion(full = false) { it.id == first.id }
+        assertEquals(setOf(first.id, second.id), editor.selection)
+        editor.invertSelection()
+        assertEquals(setOf(regular.id, image.id), editor.selection)
+        editor.invertSelection()
+        assertEquals(setOf(first.id, second.id), editor.selection)
+        assertEquals(initial, editor.page.elements)
+        assertFalse(editor.canUndo)
+    }
+
     private fun stroke(id: String, x: Float, y: Float) = Stroke(
         listOf(Sample(Vec(x, y), pressure = .28f, width = 5f, time = 0, hasPressure = true),
             Sample(Vec(x + 25f, y + 8f), pressure = .66f, width = 8f, time = 24, hasPressure = true)),

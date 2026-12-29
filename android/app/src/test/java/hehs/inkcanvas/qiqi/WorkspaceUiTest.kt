@@ -278,7 +278,7 @@ class WorkspaceUiTest {
             val formula = root().walk().first {
                 it.isShown && it.contentDescription == host.str("modules.infinite.objects.insertFormula")
             }
-            assertTrue(formula.walk().filterIsInstance<TextView>().any { it.text.toString() == "\u2211" })
+            assertTrue(formula.walk().filterIsInstance<TextView>().any { it.text.toString() == "\uE7F1" })
             @Suppress("DEPRECATION")
             dialog().onBackPressed()
             settle()
@@ -394,7 +394,7 @@ class WorkspaceUiTest {
             settle()
             assertTrue(captions())
             layout(host, 720, 320)
-            assertFalse(labels.isEnabled)
+            assertTrue(labels.isEnabled && labels.isChecked)
             assertFalse(captions())
             layout(host, 960, 640)
             assertTrue(labels.isEnabled && labels.isChecked)
@@ -763,7 +763,7 @@ class WorkspaceUiTest {
                 assertTrue(tile.height >= host.dp(48) && tile.width >= host.dp(48))
             }
             val formula = quick.walk().first { it.isShown && it.contentDescription == host.str("modules.infinite.objects.insertFormula") }
-            assertTrue(formula.walk().filterIsInstance<TextView>().any { it.text.toString() == "\u2211" })
+            assertTrue(formula.walk().filterIsInstance<TextView>().any { it.text.toString() == "\uE7F1" })
             screenshot(quick, "phone-more-360")
             root.tap(host.str("board.more.subjectsAndExtensions"))
             screenshot(measuredSheet(), "phone-more-extensions")
@@ -1144,7 +1144,7 @@ class WorkspaceUiTest {
             layout(host, 390, 840)
             host.chrome.tap(host.str("board.toolbar.shape"))
             val roundedName = host.str("controls.shape.roundedRectangle")
-            val library = host.str("controls.shapeMenu.library")
+            val library = host.str("controls.shapeMenu.chooseLibrary")
             val quick = measuredSheet()
             assertFalse(quick.walk().filterIsInstance<TextView>().any { it.isShown && it.text.toString() == roundedName })
             assertFalse(quick.walk().any { it is android.widget.SeekBar })
@@ -1653,12 +1653,46 @@ class WorkspaceUiTest {
         }
     }
 
-    @Test fun portraitTabletRetainsCaptionsForPdfActions() = reader(667 to 936, false) { host, window, _ ->
-        val panel = window.panel
-        for (key in listOf("board.pageNavigator.overview", "modules.pdf.toolbar.readingMode", "modules.pdf.toolbar.fitPage")) {
-            val label = host.str(key)
-            assertTrue(label, panel.walk().filterIsInstance<android.widget.TextView>().any { it.isShown && it.text == label })
-        }
+    @Test fun toolbarLabelsFollowThePreferenceAcrossPdfDocumentsAndTheBoard() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val host = controller.get()
+        try {
+            host.preferences.edit().putString("locale", "zh-Hans").remove("toolLabels").commit()
+            host.reloadAppearance()
+            layout(host, 960, 640)
+            val pen = host.str("board.dock.pen")
+            fun View.captions(label: String) = walk().filterIsInstance<TextView>().any { it.isShown && it.text == label }
+            assertFalse(host.chrome.captions(pen))
+            assertFalse(host.preferences.contains("toolLabels"))
+            for ((index, labels) in listOf(false, true, true).withIndex()) {
+                if (index == 1) host.chrome.showToolLabels = true
+                val book = LessonPdf(false)
+                val reader = PdfReader(host, "Toolbar fixture ${index + 1}.pdf", book) {}
+                try {
+                    reader.show()
+                    val window = dialog() as FeatureWindow
+                    val panel = window.panel
+                    await { panel.walk().filterIsInstance<PagePreview>().any { it.isEnabled } }
+                    window.measurePanel()
+                    val fit = host.str("modules.pdf.toolbar.fitPage")
+                    val target = panel.walk().first { it.isShown && it.isClickable && it.contentDescription == fit }
+                    assertTrue(target.width >= host.dp(48) && target.height >= host.dp(48))
+                    assertEquals(fit, target.tooltipText)
+                    assertEquals(labels, target.captions(fit))
+                    panel.tap(host.ui.annotationLabel(false))
+                    window.measurePanel()
+                    val tool = panel.walk().first { it.isShown && it.isClickable && it.contentDescription == pen }
+                    assertTrue(tool.height >= host.dp(48) && tool.width >= host.dp(48))
+                    assertEquals(labels, tool.captions(pen))
+                    panel.tap(host.ui.annotationLabel(true))
+                } finally {
+                    reader.close()
+                    await { book.released }
+                }
+                assertEquals(labels, host.chrome.captions(pen))
+            }
+            assertTrue(host.preferences.getBoolean("toolLabels", false))
+        } finally { controller.pause().stop().destroy() }
     }
 
     @Test fun readOnlyPdfOffersPageNavigationAndBlocksAnnotationAndOutput() =
@@ -2709,9 +2743,17 @@ class WorkspaceUiTest {
         for (filled in listOf(true, false)) {
             val ui = InkUi(context, base, filled)
             for (symbol in listOf("FitPage", "FitWidth", "Pen", "Eraser", "Laser", "Share", "Search", "ZoomOut")) {
-                val text = ui.icon(symbol, 21f, ui.text).text.toString()
+                val text = (ui.icon(symbol, 21f, ui.text) as TextView).text.toString()
                 assertEquals("Missing $symbol for filled=$filled", 1, text.codePointCount(0, text.length))
             }
+            for ((name, code) in mapOf("Pen" to 0xF3DD, "Select" to 0xF6A1, "SelectWpf" to 0xF6A1,
+                "SelectAll" to 0xF6A1, "LRSwitch" to 0xF18E, "Tools" to 0xF467, "Formula" to 0xE7F1,
+                "Emoji" to 0xF3E0, "EmojiDrag" to 0xF3C1)) {
+                val glyph = ui.icon(name, 21f, ui.text) as TextView
+                assertEquals("Wrong $name for filled=$filled", String(Character.toChars(code)), glyph.text.toString())
+                assertTrue(name, glyph.paint.hasGlyph(glyph.text.toString()))
+            }
+            assertEquals("", (ui.icon("unknown-tool-name", 21f, ui.text) as TextView).text.toString())
         }
         context.assets.open("x2t.wasm.gzip").use {
             assertEquals(0x1f, it.read())

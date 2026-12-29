@@ -200,6 +200,7 @@ class InkBoard @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
     fun selectLayer(index: Int) { input.cancel(); editor.selectLayer(index) }
     fun deleteLayer() { input.cancel(); editor.deleteLayer() }
     fun selectAll() { tool = InkTool.SELECT; editor.selectAll() }
+    fun invertSelection() { tool = InkTool.SELECT; editor.invertSelection() }
     fun deselect() = editor.deselect()
     fun deleteSelection() = editor.deleteSelection()
     fun duplicateSelection() = editor.duplicateSelection()

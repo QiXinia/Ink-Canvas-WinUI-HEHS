@@ -31,6 +31,7 @@ import hehs.inkcanvas.qiqi.readerHeight
 import hehs.inkcanvas.qiqi.readerTopCommands
 import hehs.inkcanvas.qiqi.shortReader
 import hehs.inkcanvas.qiqi.stageFile
+import hehs.inkcanvas.qiqi.toolbarLabelsEnabled
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.Executors
@@ -102,7 +103,8 @@ internal class OfficeReader(
     private val cancelTask = ui.action(str("dialogs.common.cancel"), "Cancel") { cancelled = true }
     private val actions = ui.row()
     private val compact get() = host.layout.width < 600 || host.layout.side || activity.resources.configuration.fontScale >= 1.5f
-    private val iconsOnly get() = host.layout.shortReader || host.layout.width < 300 || activity.resources.configuration.fontScale >= 1.65f
+    private val captions get() = activity.toolbarLabelsEnabled && !host.layout.shortReader && host.layout.width >= 300 &&
+        activity.resources.configuration.fontScale < 1.65f
     private val annotate = ui.action(str("modules.pdf.toolbar.importToBoard"), "Import",
         selected = true) { chooseImport() }
     private val compactAnnotate = ui.action(str("modules.pdf.toolbar.importToBoard"), "Import",
@@ -234,11 +236,13 @@ internal class OfficeReader(
         ink.layoutChanged()
         mediaWindow?.layoutChanged()
         val short = compact
-        compactAnnotate.getChildAt(1).visibility = if (iconsOnly) View.GONE else View.VISIBLE
+        annotate.getChildAt(1).visibility = if (captions) View.VISIBLE else View.GONE
+        annotate.minimumWidth = activity.dp(48)
+        compactAnnotate.getChildAt(1).visibility = if (captions) View.VISIBLE else View.GONE
         compactAnnotate.visibility = if (short) View.VISIBLE else View.GONE
         annotate.visibility = if (short) View.GONE else View.VISIBLE
         compactAnnotate.layoutParams = compactAnnotate.layoutParams.apply {
-            width = activity.dp((layout.width / 4).coerceIn(58, 100))
+            width = activity.dp(if (captions) (layout.width / 4).coerceIn(58, 100) else 48)
         }
         val remaining = layout.readerWidth - 144
         title.visibility = if (remaining >= 112) View.VISIBLE else View.GONE
@@ -345,7 +349,7 @@ internal class OfficeReader(
         if (choices.size > maximum) {
             val extra = choices.drop(maximum - 1)
             choices.subList(maximum - 1, choices.size).clear()
-            action("board.more.title", "More") { more(extra) }
+            action("board.more.title", "Tools") { more(extra) }
         }
         for (item in choices) {
             val label = when {
@@ -353,7 +357,7 @@ internal class OfficeReader(
                 short && item.glyph == "SaveCopy" -> str("modules.infinite.command.saveAs")
                 else -> item.title
             }
-            val button = ui.action(label, item.glyph, stacked = short, caption = !iconsOnly,
+            val button = ui.action(label, item.glyph, stacked = short && captions, caption = captions,
                 selected = item.selected, enabled = ready, action = item.click)
             button.contentDescription = item.title
             button.tooltipText = item.title

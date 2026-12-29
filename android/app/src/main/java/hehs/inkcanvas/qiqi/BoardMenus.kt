@@ -341,7 +341,7 @@ internal class BoardMenus(internal val host: MainActivity) {
             }
             mediaColumns({
                 choices(
-                    option("app.toolHint.pen", "PenPalette", kind == InkTool.PEN) { configurePen(InkTool.PEN, back, pinned) },
+                    option("app.toolHint.pen", "Pen", kind == InkTool.PEN) { configurePen(InkTool.PEN, back, pinned) },
                     option("mobile.pencil", "Pen", kind == InkTool.PENCIL) { configurePen(InkTool.PENCIL, back, pinned) },
                     option("settings.writing.section.inkWash", "InkWashStroke", kind == InkTool.INK_WASH) {
                         configurePen(InkTool.INK_WASH, back, pinned)
@@ -434,11 +434,11 @@ internal class BoardMenus(internal val host: MainActivity) {
                 }
             val modes = listOf(WritingSetting.STROKE_ERASE, WritingSetting.AREA_ERASE, WritingSetting.LASSO_ERASE)
             toolTiles(listOf(
-                mode(WritingSetting.STROKE_ERASE.key, "StrokeErase2", lasso = false, whole = true),
-                mode(WritingSetting.AREA_ERASE.key, "EraseTool", lasso = false, whole = false),
+                mode(WritingSetting.STROKE_ERASE.key, "EraserOverlayStroke", lasso = false, whole = true),
+                mode(WritingSetting.AREA_ERASE.key, "EraserOverlayCircle", lasso = false, whole = false),
                 mode(WritingSetting.LASSO_ERASE.key, "LassoErase", lasso = true)
             ), columns = 3, highlight = target?.let { modes.indexOf(it) to it.key }, icon = { glyph, tint ->
-                if (glyph == "LassoErase") SelectionOutline(ui.context, lasso = true).apply { color = tint } else null
+                if (glyph == "LassoErase") SelectionOutline(ui.context).apply { color = tint } else null
             })
             if (!board.eraseLasso) eraserDiameterControls(ui, board.eraserWidth, 4..240) { board.eraserWidth = it }
             if (!board.eraseLasso && !board.eraseWholeStroke) {
@@ -538,7 +538,7 @@ internal class BoardMenus(internal val host: MainActivity) {
                 }
                 mark()
             })
-            navigation.addView(ui.action(tr("controls.shapeMenu.library"), "Library", caption = false) {
+            navigation.addView(ui.action(tr("controls.shapeMenu.chooseLibrary"), "Library", caption = false) {
                 if (quickCategory >= 0) saveShapeCategory(quickCategory)
                 dismiss()
                 shapeLibrary()
@@ -553,7 +553,7 @@ internal class BoardMenus(internal val host: MainActivity) {
 
     private fun shapeLibrary() {
         val categories = ShapeCategory.entries
-        host.sheet(tr("controls.shapeMenu.library").removeSuffix("▾").trimEnd()) {
+        host.sheet(tr("controls.shapeMenu.chooseLibrary")) {
             parent(::showQuickShapes)
             if (host.layout.tablet) preferredWidth = 620
             pickerTabs(categories.map { tr(it.label) }, savedShapeCategory().coerceAtLeast(0),
@@ -722,7 +722,8 @@ internal class BoardMenus(internal val host: MainActivity) {
             val selected = board.editor.selection
             val elements = board.editor.page.elements
             add(selectionActionStrip(ui, buildList {
-                add(option("controls.selectionPalette.selectAll", "SelectAll") { board.selectAll() })
+                add(option("controls.selectionPalette.selectAll", "Select") { board.selectAll() })
+                add(option("controls.selectionPalette.invert", "LRSwitch") { board.invertSelection() })
                 add(option("modules.infinite.command.pan", "Move") { tool(InkTool.HAND) })
                 if (selected.isNotEmpty()) {
                     add(option("controls.selectionToolbar.clone", "Copy") { board.duplicateSelection() })

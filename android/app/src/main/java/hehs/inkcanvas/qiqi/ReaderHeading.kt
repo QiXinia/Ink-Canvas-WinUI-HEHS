@@ -64,7 +64,8 @@ internal class ReaderHeading(private val host: FeatureHost) {
         val visible = (wide || showCompact) && (action != null || readOnly)
         annotation.visibility = if (visible) View.VISIBLE else View.GONE
         if (!visible) return
-        val width = dp(if (wide) 102 else 48)
+        val caption = wide && host.activity.toolbarLabelsEnabled
+        val width = dp(if (caption || wide && readOnly) 102 else 48)
         if (annotation.layoutParams.width != width)
             annotation.layoutParams = annotation.layoutParams.apply { this.width = width }
         if (readOnly) {
@@ -78,7 +79,7 @@ internal class ReaderHeading(private val host: FeatureHost) {
             annotation.addView(view, FrameLayout.LayoutParams(MATCH_PARENT, dp(36), Gravity.CENTER))
         } else if (action != null) {
             val title = if (action.selected) host.str("modules.geometry.workbench.done") else action.title
-            val button = ui.action(title, action.glyph, caption = wide, selected = action.selected,
+            val button = ui.action(title, action.glyph, caption = caption, selected = action.selected,
                 tinted = wide, enabled = action.enabled, action = action.click)
             button.contentDescription = action.title
             button.tooltipText = action.title

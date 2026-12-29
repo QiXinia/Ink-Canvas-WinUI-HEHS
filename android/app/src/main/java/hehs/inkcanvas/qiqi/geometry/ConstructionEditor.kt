@@ -1,14 +1,16 @@
 package hehs.inkcanvas.qiqi.geometry
 
 internal enum class GeoTool(val key: String, val icon: String, val count: Int = 2) {
-    MOVE("moveSelect", "Move", 0), POINT("point", "●", 0), SEGMENT("segment", "╲"),
-    LINE("line", "↔"), RAY("ray", "↗"), VECTOR("vector", "→"), POLYGON("polygon", "△", 128),
-    POLYLINE("polyline", "⌁", 128), MIDPOINT("midpoint", "•∘•"), CIRCLE("circle", "○"),
-    CIRCUMCIRCLE("threePointCircle", "◯", 3), INTERSECTION("intersect", "×"),
-    BISECTOR("perpendicularBisector", "⊥"), PARALLEL("parallel", "∥"), PERPENDICULAR("perpendicular", "⊤"),
-    ANGLE_BISECTOR("angleBisector", "∠", 3), CLOSEST("closestPoint", "⊙"),
-    REFLECT_LINE("reflectLine", "⇄"), REFLECT_POINT("reflectPoint", "↔"),
-    TRANSLATE("translateByVector", "⇢"), ROTATE("rotateAngle", "↻"), DILATE("dilate", "↗");
+    MOVE("moveSelect", "Cursor", 0), POINT("point", "ConstructionPoint", 0), SEGMENT("segment", "ConstructionSegment"),
+    LINE("line", "ConstructionLine"), RAY("ray", "ConstructionRay"), VECTOR("vector", "ConstructionVector"),
+    POLYGON("polygon", "ConstructionPolygon", 128), POLYLINE("polyline", "ConstructionPolyline", 128),
+    MIDPOINT("midpoint", "ConstructionMidpoint"), CIRCLE("circle", "ConstructionCircle"),
+    CIRCUMCIRCLE("threePointCircle", "ConstructionThreePointCircle", 3), INTERSECTION("intersect", "ConstructionIntersection"),
+    BISECTOR("perpendicularBisector", "ConstructionPerpendicularBisector"), PARALLEL("parallel", "ConstructionParallel"),
+    PERPENDICULAR("perpendicular", "ConstructionPerpendicular"), ANGLE_BISECTOR("angleBisector", "ConstructionAngleBisector", 3),
+    CLOSEST("closestPoint", "ConstructionClosestPoint"), REFLECT_LINE("reflectLine", "ConstructionReflectLine"),
+    REFLECT_POINT("reflectPoint", "ConstructionReflectPoint"), TRANSLATE("translateByVector", "ConstructionTranslate"),
+    ROTATE("rotateAngle", "ConstructionRotate"), DILATE("dilate", "ConstructionDilate");
 
     val multi get() = this == POLYGON || this == POLYLINE
     val parameter get() = this == ROTATE || this == DILATE

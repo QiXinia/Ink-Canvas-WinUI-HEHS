@@ -110,9 +110,7 @@ internal fun BoardMenus.settingsMenu(back: (() -> Unit)?, state: SettingsState =
         }
         fun syncLabels() {
             state.toolbarLabels?.apply {
-                isEnabled = host.chrome.captionsAvailable
-                isChecked = isEnabled && host.chrome.showToolLabels
-                alpha = if (isEnabled) 1f else .5f
+                isChecked = host.chrome.showToolLabels
             }
         }
         fun showDetails(page: SettingsPage) {

@@ -75,9 +75,9 @@ internal class CanvasChrome(context: Context) : FrameLayout(context) {
         private set
     val captionsAvailable get() = !host.layout.side && resources.configuration.fontScale < 1.35f
     var showToolLabels: Boolean
-        get() = host.preferences.getBoolean("toolLabels", host.layout.tablet)
+        get() = host.toolbarLabelsEnabled
         set(value) {
-            host.preferences.edit().putBoolean("toolLabels", value).apply()
+            host.toolbarLabelsEnabled = value
             refresh(force = true)
         }
     var tabletWritingLayout: TabletWritingLayout
@@ -206,30 +206,30 @@ internal class CanvasChrome(context: Context) : FrameLayout(context) {
         }
         val cap = layout.barCapacity
         if (state.selection && layout.compactSelection) {
-            item("board.toolbar.selectionOptions", "Click", active = true) { menus.selection() }
+            item("board.toolbar.selectionOptions", "Select", active = true) { menus.selection() }
             if (cap >= 5 && state.formula) item("modules.infinite.objects.editFormula", "Edit") { editFormula() }
-            else if (cap >= 5) item("board.dock.pen", "PenPalette") { menus.pickPen() }
+            else if (cap >= 5) item("board.dock.pen", "Pen") { menus.pickPen() }
             if (cap >= 4) item("controls.selectionToolbar.clone", "Copy") { board.duplicateSelection() }
             item("controls.selectionToolbar.deselect", "Cancel") { board.deselect() }
-            item("board.toolbar.more", "More") { menus.more() }
+            item("board.toolbar.more", "Tools") { menus.more() }
             return choices
         }
         if (layout.tablet) {
-            item("board.toolbar.select", "Click", menus.selecting || state.selection) { menus.pickSelection() }
+            item("board.toolbar.select", "Select", menus.selecting || state.selection) { menus.pickSelection() }
             item("modules.infinite.command.pan", "Move", state.tool == InkTool.HAND) { menus.tool(InkTool.HAND) }
         }
-        item("board.dock.pen", "PenPalette", menus.writing) { menus.pickPen() }
+        item("board.dock.pen", "Pen", menus.writing) { menus.pickPen() }
         if (layout.tablet || cap >= 6) {
             item("controls.boardPenPalette.highlighter", "Highlight", state.tool == InkTool.HIGHLIGHTER) {
                 menus.pickHighlighter()
             }
         }
-        item("board.toolbar.eraser", "EraseTool", state.tool == InkTool.ERASER) { menus.pickEraser() }
+        item("board.toolbar.eraser", "Eraser", state.tool == InkTool.ERASER) { menus.pickEraser() }
         if (!layout.tablet && cap >= 5) {
-            item("board.toolbar.select", "Click", menus.selecting || state.selection) { menus.pickSelection() }
+            item("board.toolbar.select", "Select", menus.selecting || state.selection) { menus.pickSelection() }
         }
         if (layout.tablet || cap >= 6 || menus.drawingShape) {
-            item("board.toolbar.shape", "DialShape3", menus.drawingShape) { menus.shapes() }
+            item("board.toolbar.shape", "ShapesWpf", menus.drawingShape) { menus.shapes() }
         }
         if (layout.tablet) {
             item("board.more.laser", "Laser", state.tool == InkTool.LASER) { menus.tool(InkTool.LASER) }
@@ -239,7 +239,7 @@ internal class CanvasChrome(context: Context) : FrameLayout(context) {
             if (cap >= 17) item("app.module.library", "Library") { host.files.library.open() }
             if (cap >= 13) item("app.board.insertImage", "ImageExport") { host.files.chooseImage() }
             if (cap >= 14) item("app.courseware.text", "KeyboardClassic") { menus.textEditor() }
-            if (cap >= 18) item("modules.infinite.objects.insertFormula", "∑") { menus.formulaEditor() }
+            if (cap >= 18) item("modules.infinite.objects.insertFormula", "Formula") { menus.formulaEditor() }
             if (cap >= 15) item("board.toolbar.canvas", "TVMonitor") { menus.canvas() }
             if (cap >= 16) item("board.more.sideBoard", "BackgroundToggle", state.sideBoard) {
                 board.toggleSideBoard()
@@ -248,7 +248,7 @@ internal class CanvasChrome(context: Context) : FrameLayout(context) {
             item("modules.other.visualizer.toolbar.capture", "Camera") { host.capture() }
             if (cap >= 7) item("board.more.insertImage", "ImageExport") { host.files.chooseImage() }
         }
-        item("board.toolbar.more", "More") { menus.more() }
+        item("board.toolbar.more", "Tools") { menus.more() }
         return choices
     }
 
@@ -259,20 +259,20 @@ internal class CanvasChrome(context: Context) : FrameLayout(context) {
         val visible = if (actions.size <= layout.barCapacity) actions else
             actions.take((layout.barCapacity - 1).coerceAtLeast(0)) + actions.last()
         for (item in visible) {
-            val button = if (item.glyph == "DialShape3") shapeButton(state, captions) else
+            val button = if (item.glyph == "ShapesWpf") shapeButton(state, captions) else
                 ui.action(item.title, item.glyph, stacked = true, caption = captions,
                     selected = item.selected, enabled = item.enabled, action = item.click)
-            if (item.selected && item.glyph in setOf("PenPalette", "Highlight", "DialShape3")) {
+            if (item.selected && item.glyph in setOf("Pen", "Highlight", "ShapesWpf")) {
                 button.badge(state.color, 10)
             }
             val hold: (() -> Unit)? = when (item.glyph) {
-                "PenPalette" -> menus::pen
+                "Pen" -> menus::pen
                 "Highlight" -> menus::highlighter
-                "EraseTool" -> menus::eraser
-                "DialShape3" -> menus::shapes
-                "Click" -> menus::selection
+                "Eraser" -> menus::eraser
+                "ShapesWpf" -> menus::shapes
+                "Select" -> menus::selection
                 "Camera" -> host.files::chooseImage
-                "More" -> ::toggleChrome
+                "Tools" -> ::toggleChrome
                 else -> null
             }
             if (hold != null) button.setOnLongClickListener { hold(); true }
@@ -285,7 +285,7 @@ internal class CanvasChrome(context: Context) : FrameLayout(context) {
     private fun shapeButton(state: Display, caption: Boolean): LinearLayout {
         val selected = menus.drawingShape
         val title = tr("board.toolbar.shape")
-        val button = ui.action(title, if (selected) "" else "DialShape3", stacked = true, caption = caption,
+        val button = ui.action(title, if (selected) "" else "ShapesWpf", stacked = true, caption = caption,
             selected = selected, action = menus::shapes)
         if (selected) {
             val name = menus.shapeTitle(state.tool)
@@ -346,15 +346,15 @@ internal class CanvasChrome(context: Context) : FrameLayout(context) {
             if (state.dirty) badge(ui.accent, 8)
         })
         separator()
-        add(barButton(tr("board.dock.pen"), "PenPalette", menus.writing, click = menus::pickPen).apply {
+        add(barButton(tr("board.dock.pen"), "Pen", menus.writing, click = menus::pickPen).apply {
             setOnLongClickListener { menus.pen(); true }
         })
         add(barButton(tr("controls.boardPenPalette.highlighter"), "Highlight", state.tool == InkTool.HIGHLIGHTER,
             click = menus::pickHighlighter).apply { setOnLongClickListener { menus.highlighter(); true } })
-        add(barButton(tr("board.toolbar.eraser"), "EraseTool", state.tool == InkTool.ERASER,
+        add(barButton(tr("board.toolbar.eraser"), "Eraser", state.tool == InkTool.ERASER,
             click = menus::pickEraser).apply { setOnLongClickListener { menus.eraser(); true } })
         if (showShape) add(shapeButton(state, caption = false))
-        if (roomy) add(barButton(tr("board.toolbar.select"), "Click", menus.selecting || state.selection,
+        if (roomy) add(barButton(tr("board.toolbar.select"), "Select", menus.selecting || state.selection,
             click = menus::pickSelection))
         separator()
         val marker = state.tool == InkTool.HIGHLIGHTER
@@ -379,7 +379,7 @@ internal class CanvasChrome(context: Context) : FrameLayout(context) {
             add(compactButton("board.toolbar.clear", "Delete", click = menus::clear))
             add(barButton(tr("app.shell.fingerMode"), "Move", selected = !board.fingerDraw) { menus.fingerMode() })
         }
-        add(compactButton("board.toolbar.more", "More") { menus.more(false) }.apply {
+        add(compactButton("board.toolbar.more", "Tools") { menus.more(false) }.apply {
             setOnLongClickListener { toggleChrome(); true }
         })
         place(header, Gravity.TOP or Gravity.START)
@@ -420,7 +420,7 @@ internal class CanvasChrome(context: Context) : FrameLayout(context) {
         place(header, Gravity.TOP or Gravity.START)
         if (state.selection && !layout.compactSelection) {
             val selection = ui.commandBar()
-            selection.addView(barButton(tr("board.toolbar.selectionOptions"), "Click", selected = true, click = menus::selection))
+            selection.addView(barButton(tr("board.toolbar.selectionOptions"), "Select", selected = true, click = menus::selection))
             if (state.formula) selection.addView(compactButton("modules.infinite.objects.editFormula", "Edit", click = ::editFormula))
             selection.addView(compactButton("controls.selectionToolbar.clone", "Copy") { board.duplicateSelection() })
             selection.addView(compactButton("controls.selectionToolbar.deselect", "Cancel") { board.deselect() })
@@ -478,7 +478,7 @@ internal class CanvasChrome(context: Context) : FrameLayout(context) {
 
     private fun selectionBar(state: Display, atTop: Boolean = false) {
         val selection = ui.commandBar()
-        selection.addView(compactButton("board.toolbar.selectionOptions", "Click", click = menus::selection))
+        selection.addView(compactButton("board.toolbar.selectionOptions", "Select", click = menus::selection))
         if (state.formula) selection.addView(compactButton("modules.infinite.objects.editFormula", "Edit", click = ::editFormula))
         selection.addView(compactButton("controls.selectionToolbar.clone", "Copy") { board.duplicateSelection() })
         if (state.formula) {

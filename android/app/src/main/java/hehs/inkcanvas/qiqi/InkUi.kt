@@ -90,18 +90,19 @@ internal class InkUi(val context: Context, val strings: InkStrings, useFilled: B
                 if (cp.startsWith("U+")) put(entry.getString("name"),
                     String(Character.toChars(cp.substring(2).toInt(16))))
             }
-            // Glyphs.cs includes aliases and app-specific symbols not present in the Segoe mapping.
-            // Prefer an existing Regular/Filled pair if the Windows constant carries the same name.
+            // A named Windows glyph takes precedence over the legacy Segoe alias.
             for (i in 0 until glyphs.length()) {
                 val entry = glyphs.optJSONObject(i) ?: continue
                 val name = entry.optString("name")
                 val code = entry.optString("codepoint")
-                if (name.isBlank() || name in this || !code.startsWith("U+")) continue
+                if (name.isBlank() || !code.startsWith("U+")) continue
                 val value = code.substring(2).toIntOrNull(16) ?: continue
                 if (!Character.isValidCodePoint(value) || Character.getType(value) != Character.PRIVATE_USE.toInt()) continue
                 val glyph = String(Character.toChars(value))
                 if (font.hasGlyph(glyph)) put(name, glyph)
             }
+            val formula = "\uE7F1"
+            if (font.hasGlyph(formula)) put("Formula", formula)
         }
     }
 
@@ -158,17 +159,18 @@ internal class InkUi(val context: Context, val strings: InkStrings, useFilled: B
         return Icon.createWithAdaptiveBitmap(image)
     }
 
-    fun icon(name: String, size: Float, color: Int) = label(icons[name] ?: name, size, color).apply {
-        if (icons.containsKey(name)) typeface = iconFace
-        setTextSize(TypedValue.COMPLEX_UNIT_DIP, size)
-        includeFontPadding = false
-        layoutDirection = View.LAYOUT_DIRECTION_LTR
-        if (strings.direction == View.LAYOUT_DIRECTION_RTL && (name == "ChevronLeft" || name == "ChevronRight")) {
-            scaleX = -1f
+    fun icon(name: String, size: Float, color: Int): View = toolVectorGlyph(context, name, size, color)
+        ?: label(icons[name].orEmpty(), size, color).apply {
+            typeface = iconFace
+            setTextSize(TypedValue.COMPLEX_UNIT_DIP, size)
+            includeFontPadding = false
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            if (strings.direction == View.LAYOUT_DIRECTION_RTL && (name == "ChevronLeft" || name == "ChevronRight")) {
+                scaleX = -1f
+            }
+            gravity = Gravity.CENTER
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
-        gravity = Gravity.CENTER
-        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-    }
 
     fun row(vertical: Boolean = false) = LinearLayout(context).apply {
         orientation = if (vertical) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
@@ -211,7 +213,7 @@ internal class InkUi(val context: Context, val strings: InkStrings, useFilled: B
     }
 
     fun annotationAction(active: Boolean, enabled: Boolean = true, toggle: () -> Unit) =
-        InkChoice(annotationLabel(active), if (active) "CheckMark" else "PenPalette", selected = active,
+        InkChoice(annotationLabel(active), if (active) "CheckMark" else "Pen", selected = active,
             enabled = enabled, click = toggle)
 
     fun action(

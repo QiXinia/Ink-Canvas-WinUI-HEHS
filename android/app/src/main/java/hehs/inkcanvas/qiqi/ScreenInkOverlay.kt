@@ -154,28 +154,30 @@ internal class ScreenInkOverlay(private val ui: InkUi, prefs: SharedPreferences,
         val wide = area.width() >= context.dp(9 * 48 + 10)
         val columns = if (wide) 9 else 6
         val cell = minOf(context.dp(48), (area.width() - context.dp(10)) / columns).coerceAtLeast(1)
-        val height = context.dp(48)
+        val captions = drawing && context.toolbarLabelsEnabled && cell >= context.dp(48) &&
+            context.resources.configuration.fontScale < 1.35f
+        val height = context.dp(if (captions) 58 else 48)
         fun LinearLayout.add(key: String, glyph: String, active: Boolean = false, action: () -> Unit): View {
-            val button = ui.action(ui.tr(key), glyph, caption = false, selected = active, action = action)
+            val button = ui.action(ui.tr(key), glyph, stacked = captions, caption = captions, selected = active, action = action)
             button.tooltipText = null
             addView(button, cell, height)
             return button
         }
         val handle = if (!drawing) {
-            row.add("app.desktopToolbar.screenPen", "PenPalette", true, ::toggleDrawing)
+            row.add("app.desktopToolbar.screenPen", "PenWpf", true, ::toggleDrawing)
         } else {
             val grip = row.add("app.desktopToolbar.dragTooltip", "Move") { cyclePosition() }
-            row.add("app.screenInk.touch", "PointerHand", action = ::toggleDrawing)
-            row.add("app.desktopToolbar.pen", "PenPalette", board.tool == InkTool.PEN) { tool(InkTool.PEN) }
+            row.add("app.screenInk.touch", "Hand", action = ::toggleDrawing)
+            row.add("app.desktopToolbar.pen", "PenWpf", board.tool == InkTool.PEN) { tool(InkTool.PEN) }
             val detail = if (wide) row else extra
             detail.add("floatingBar.highlighter.label", "Highlight", board.tool == InkTool.HIGHLIGHTER) {
                 tool(InkTool.HIGHLIGHTER)
             }
-            row.add("board.toolbar.eraser", "EraseTool", board.tool == InkTool.ERASER) { tool(InkTool.ERASER) }
+            row.add("board.toolbar.eraser", "EraserOverlayCircle", board.tool == InkTool.ERASER) { tool(InkTool.ERASER) }
             undo = detail.add("board.toolbar.undo", "Undo", action = board::undo)
             redo = detail.add("board.toolbar.redo", "Redo", action = board::redo)
             clear = detail.add("floatingBar.clear.label", "Delete", action = board::clearPage)
-            if (!wide) row.add("app.desktopToolbar.moreTools", "More", more) {
+            if (!wide) row.add("app.desktopToolbar.moreTools", "Tools", more) {
                 more = !more
                 palette = false
                 rebuild()

@@ -45,7 +45,7 @@ private fun BoardMenus.insertMenu(back: () -> Unit) {
         command(option("board.file.insertVideo", "Play") { files.chooseVideo() })
         divider()
         command(option("app.courseware.text", "KeyboardClassic") { textEditor() })
-        command(option("modules.infinite.objects.insertFormula", "∑") { formulaEditor() })
+        command(option("modules.infinite.objects.insertFormula", "Formula") { formulaEditor() })
     }
 }
 
@@ -135,7 +135,7 @@ private fun BoardMenus.quickTools(sheet: InkSheet, back: () -> Unit): Unit = wit
         option("board.more.insertImage", "ImageExport") { files.chooseImage() },
         option("board.file.insertPdf", "PDF") { files.choosePdf() },
         option("board.file.insertVideo", "Play") { files.chooseVideo() },
-        option("modules.infinite.objects.insertFormula", "∑") { formulaEditor() },
+        option("modules.infinite.objects.insertFormula", "Formula") { formulaEditor() },
         option("app.courseware.text", "KeyboardClassic") { textEditor() },
         if (host.layout.tablet) option("board.more.pageManagement", "Pages") { pageMenu(back) }
         else option("mobile.quickNote", "Edit") { files.newBoard() }
@@ -154,14 +154,14 @@ private fun BoardMenus.quickTools(sheet: InkSheet, back: () -> Unit): Unit = wit
         divider()
         toolTiles(buildList {
             if (compact || capacity < 6) {
-                add(option("board.dock.pen", "PenPalette", writing) { pickPen() })
+                add(option("board.dock.pen", "Pen", writing) { pickPen() })
                 add(option("controls.boardPenPalette.highlighter", "Highlight",
                     board.tool == InkTool.HIGHLIGHTER) { pickHighlighter() })
-                add(option("board.toolbar.eraser", "EraseTool", board.tool == InkTool.ERASER) { pickEraser() })
+                add(option("board.toolbar.eraser", "Eraser", board.tool == InkTool.ERASER) { pickEraser() })
             }
             if (compact || capacity < 6 || host.chrome.usesTopWriting) {
-                add(option("board.toolbar.shape", "DialShape3", drawingShape) { shapes() })
-                add(option("board.toolbar.select", "Click", selecting) { pickSelection() })
+                add(option("board.toolbar.shape", "ShapesWpf", drawingShape) { shapes() })
+                add(option("board.toolbar.select", "Select", selecting) { pickSelection() })
             }
             add(option("board.more.laser", "Laser", board.tool == InkTool.LASER) { tool(InkTool.LASER) })
             add(option("modules.infinite.command.pan", "Move", board.tool == InkTool.HAND) { tool(InkTool.HAND) })

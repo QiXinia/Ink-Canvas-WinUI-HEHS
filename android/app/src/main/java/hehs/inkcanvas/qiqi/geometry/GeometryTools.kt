@@ -205,7 +205,7 @@ internal class GeometrySession(val host: FeatureHost, private val onClose: () ->
         header.apply {
             removeAllViews()
             icon(str("dialogs.common.close"), "Cancel", click = ::requestClose)
-            tab(str("app.construction.title"), "△", !plotting) { mode(false) }
+            tab(str("app.construction.title"), "ConstructionPolygon", !plotting) { mode(false) }
             tab(str("app.menu.formulaPlot"), "Calculator", plotting) { mode(true) }
             icon(title, "CheckMark", enabled = canInsert, active = true) { insert() }
         }
@@ -245,10 +245,10 @@ internal class GeometrySession(val host: FeatureHost, private val onClose: () ->
             status.text = plotError ?: if (job != null) str("modules.geometry.plotWindow.calculating") else def.display()
             status.setTextColor(if (plotError != null) ui.danger else ui.text)
             tool(str("modules.geometry.plotWindow.formula"), "Edit") { editFormula(def) }
-            tool(str("controls.formulaPlot." + def.kind.key), "△") { examples() }
-            tool(str("modules.geometry.plotWindow.parametersABC"), "a b c") { editParameters() }
+            tool(str("controls.formulaPlot." + def.kind.key), "ConstructionPolygon") { examples() }
+            tool(str("modules.geometry.plotWindow.parametersABC"), "ParameterSliders") { editParameters() }
             tool(str("modules.geometry.plotWindow.coordinateRange"), "ZoomIn") { editRanges() }
-            tool(str("modules.geometry.plotWindow.insertAxes"), "⊕", def.axes) { changePlot(def.copy(axes = !def.axes)) }
+            tool(str("modules.geometry.plotWindow.insertAxes"), "CoordinateAxes", def.axes) { changePlot(def.copy(axes = !def.axes)) }
             tool(str("modules.geometry.functionTable.valueTable"), "BulletedList") { valueTable() }
             inspector?.let { plotInspector(it, portrait = false) }
             phoneInspector?.let { plotInspector(it, portrait = true) }
@@ -259,7 +259,7 @@ internal class GeometrySession(val host: FeatureHost, private val onClose: () ->
             status.setTextColor(ui.secondary)
             status.text = if (pendingSteps) editor.picked.joinToString(", ") + "  ·  " + help(editor.tool)
                 else if (item != null) summary(item) else help(editor.tool)
-            tool(str("modules.geometry.graphics.geometry"), "△") { toolsSheet() }
+            tool(str("modules.geometry.graphics.geometry"), "ConstructionPolygon") { toolsSheet() }
             for (kind in GeoTool.entries) tool(name(kind), kind.icon, editor.tool == kind) { choose(kind) }
             inspector?.let { geometryInspector(it) }
         }

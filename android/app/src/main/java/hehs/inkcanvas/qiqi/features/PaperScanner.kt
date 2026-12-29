@@ -22,6 +22,7 @@ import hehs.inkcanvas.qiqi.dp
 import hehs.inkcanvas.qiqi.plugins.livescan.LiveScanContract
 import hehs.inkcanvas.qiqi.readPhoto
 import hehs.inkcanvas.qiqi.stageFile
+import hehs.inkcanvas.qiqi.toolbarLabelsEnabled
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.Executors
@@ -541,7 +542,8 @@ internal class PaperScanner(
         }
         fun primary(text: String, icon: String, enabled: Boolean = true, main: Boolean = false, action: () -> Unit) {
             val button = ui.action(text, icon, stacked = !layout.tablet && !layout.side,
-                caption = !layout.side || layout.width >= 680, selected = main, enabled = enabled && !busy, action = action)
+                caption = host.activity.toolbarLabelsEnabled && (!layout.side || layout.width >= 680),
+                selected = main, enabled = enabled && !busy, action = action)
             toolbar.addView(button, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         }
         val edit = pendingEdit
