@@ -134,6 +134,25 @@ internal object BoardCodec {
             val items = ArrayList<Element>()
             val ids = HashSet<String>()
             val background = BoardBackground.parse(data.text("Background"), paper)
+            val viewportData = data.optJSONArray("Viewport")
+            val viewport = viewportData?.let { Vec(it.number(0), it.number(1)) }
+                ?.takeIf(Vec::validSlideSize) ?: Vec(0f, 0f)
+            val legacyId = (data.opt("AndroidEnbId") as? String)?.let(::enbSlideId)
+            val size = when (val value = data.opt("SlideSize")) {
+                is JSONArray -> if (value.length() == 2) {
+                    Vec(value.number(0), value.number(1)).takeIf(Vec::validSlideSize)
+                } else null
+                null, JSONObject.NULL -> viewport.takeIf {
+                    legacyId != null && viewportData?.length() == 2 && it.validSlideSize()
+                }
+                else -> null
+            }
+            val slide = size?.let {
+                val id = (data.opt("SlideId") as? String)?.let(::enbSlideId) ?: legacyId ?: newId()
+                BoardSlide(id, it)
+            }
+            val hasSlideFields = data.has("SlideSize") || data.has("SlideId") || data.has("AndroidEnbId")
+            var foundBackground = false
             var layers = data.optInt("InkLayerCount", 1).coerceIn(1, MAX_LAYERS)
             for (kind in listOf("Strokes", "Images", "Media", "TextObjects", "FormulaObjects")) {
                 val values = data.optJSONArray(kind) ?: continue
@@ -148,7 +167,17 @@ internal object BoardCodec {
                         layers = maxOf(layers, stroke.layer + 1)
                         stroke
                     } else {
-                        readObject(obj, kind, side, index, slot, background)
+                        val item = readObject(obj, kind, side, index, slot, background)
+                        if (kind != "Images" || !hasSlideFields && !obj.has("IsPageBackground")) {
+                            item
+                        } else {
+                            val marked = if (obj.has("IsPageBackground")) obj.opt("IsPageBackground") == true
+                            else legacyId != null && obj.opt("AndroidBackground") == true
+                            val accepted = marked && !foundBackground && slide != null &&
+                                item.coversSlide(slide.size) && obj.hasExplicitBackgroundGeometry()
+                            if (accepted) foundBackground = true
+                            item.copy(locked = accepted, isPageBackground = accepted)
+                        }
                     }
                     // Older side-board copies can share IDs. Preserve every item, and keep each
                     // independently selectable when the file is reopened on a different platform.
@@ -156,16 +185,26 @@ internal object BoardCodec {
                         is Stroke -> value.copy(id = newId())
                         is BoardObject -> value.copy(id = newId())
                     }.also { ids.add(it.id) }
-                    items.add(unique)
+                    if (unique is BoardObject && unique.isPageBackground) items.add(0, unique)
+                    else items.add(unique)
                 }
             }
-            val viewport = data.optJSONArray("Viewport")?.let { Vec(it.number(0), it.number(1)) }
-                ?.takeIf { it.x in 1f..100_000f && it.y in 1f..100_000f } ?: Vec(0f, 0f)
             return BoardPage(items, layers, data.optInt("AndroidLayer").coerceIn(0, layers - 1),
                 if (background == BoardBackground.GRID && data.optBoolean("AndroidDotted")) BoardBackground.DOTS
                 else background, data.numeric("GridSpacing", spacing).coerceIn(12f, 160f),
-                data.text("Name"), viewport, data.optJSONArray("ViewTransform")?.affine() ?: Affine.IDENTITY,
-                enbSlideId(data.text("AndroidEnbId")))
+                data.text("Name"), viewport, data.optJSONArray("ViewTransform")?.affine() ?: Affine.IDENTITY, slide)
+        }
+
+        private fun JSONObject.hasExplicitBackgroundGeometry(): Boolean {
+            if ((opt("Left") as? Number)?.toDouble() != 0.0 || (opt("Top") as? Number)?.toDouble() != 0.0 ||
+                (opt("LayerOrder") as? Number)?.toDouble() != 0.0) return false
+            if (has("Opacity") && (opt("Opacity") as? Number)?.toDouble() != 1.0) return false
+            if (has("ContentType") && opt("ContentType") !is String) return false
+            if (isNull("Transform")) return true
+            val matrix = optJSONArray("Transform") ?: return false
+            return matrix.length() == 6 && (0..5).all { index ->
+                (matrix.opt(index) as? Number)?.toDouble() == if (index == 0 || index == 3) 1.0 else 0.0
+            }
         }
 
         private fun readObject(obj: JSONObject, type: String, side: Boolean, page: Int, slot: Int,
@@ -243,7 +282,9 @@ internal object BoardCodec {
                 val data = JSONObject().put("Name", page.name).put("InkLayerCount", page.layers)
                     .put("Background", page.paper.wireName).put("GridSpacing", page.spacing)
                     .put("ViewTransform", page.view.array()).put("AndroidLayer", page.layer)
-                page.enbId?.let { data.put("AndroidEnbId", it) }
+                page.slide?.let {
+                    data.put("SlideId", it.id).put("SlideSize", JSONArray().put(it.size.x).put(it.size.y))
+                }
                 if (page.paper == BoardBackground.DOTS) data.put("AndroidDotted", true)
                 if (page.viewport.x > 0 && page.viewport.y > 0) {
                     data.put("Viewport", JSONArray().put(page.viewport.x).put(page.viewport.y))
@@ -253,6 +294,7 @@ internal object BoardCodec {
                 val media = JSONArray()
                 val texts = JSONArray()
                 val formulas = JSONArray()
+                val pageBackground = page.pageBackground
                 for (item in page.elements) when (item) {
                     is Stroke -> {
                         points += item.samples.size
@@ -266,7 +308,7 @@ internal object BoardCodec {
                             ObjectKind.TEXT -> texts
                             ObjectKind.FORMULA -> formulas
                         }
-                        list.put(writeObject(item, side, index, list.length()))
+                        list.put(writeObject(item, side, index, list.length(), item === pageBackground))
                     }
                 }
                 data.put("Strokes", strokes).put("Images", images).put("Media", media)
@@ -277,7 +319,7 @@ internal object BoardCodec {
             return result
         }
 
-        private fun writeObject(obj: BoardObject, side: Boolean, page: Int, slot: Int): JSONObject {
+        private fun writeObject(obj: BoardObject, side: Boolean, page: Int, slot: Int, pageBackground: Boolean): JSONObject {
             val json = obj.attributes?.let { JSONObject(it) } ?: JSONObject()
             val rect = obj.rect
             json.put("Id", obj.id).put("Left", rect.left).put("Top", rect.top)
@@ -294,7 +336,8 @@ internal object BoardCodec {
                 }
                 json.put("ContentType", obj.contentType).put("Name", obj.name)
                 if (!video) json.put("Opacity", obj.opacity)
-                if (obj.locked) json.put("AndroidBackground", true)
+                if (pageBackground) json.put("IsPageBackground", true)
+                else if (obj.locked && !obj.isPageBackground) json.put("AndroidBackground", true)
                 obj.metadata?.let { json.put("Metadata", it) }
             } else {
                 json.put(if (obj.kind == ObjectKind.FORMULA) "Latex" else "Content", obj.text)

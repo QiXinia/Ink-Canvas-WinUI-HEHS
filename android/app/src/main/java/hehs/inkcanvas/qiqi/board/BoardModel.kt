@@ -65,6 +65,11 @@ internal fun enbSlideId(raw: String): String? = raw.trim().takeIf {
     enbSlideIdPattern.matches(it) && it != "00000000-0000-0000-0000-000000000000"
 }?.lowercase(Locale.ROOT)
 
+/** Source paper geometry is independent of the local viewport and its magnification. */
+internal data class BoardSlide(val id: String, val size: Vec)
+
+internal fun Vec.validSlideSize() = x in 1f..100_000f && y in 1f..100_000f
+
 internal data class Vec(val x: Float, val y: Float) {
     operator fun plus(other: Vec) = Vec(x + other.x, y + other.y)
     operator fun minus(other: Vec) = Vec(x - other.x, y - other.y)
@@ -237,7 +242,7 @@ internal data class BoardObject(
     val text: String = "", val textSize: Float = 24f, val color: Int = 0xff101828.toInt(),
     val metadata: String? = null, val attributes: String? = null,
     override val order: Long? = null, override val id: String = newId(),
-    override val group: String? = null
+    override val group: String? = null, val isPageBackground: Boolean = false,
 ) : Element {
     override val bounds by lazy { rect.transformed(transform) }
     override fun reordered(order: Long) = copy(order = order)
@@ -246,11 +251,19 @@ internal data class BoardObject(
     override fun transformed(by: Affine) = copy(transform = transform.then(by))
 }
 
+private val pageBitmapTypes = setOf("image/png", "image/jpeg", "image/bmp", "image/gif", "image/webp")
+
+internal fun BoardObject.coversSlide(size: Vec): Boolean =
+    kind == ObjectKind.IMAGE && data?.isNotEmpty() == true && contentType.lowercase(Locale.ROOT) in pageBitmapTypes &&
+        order == 0L && rect.left == 0f && rect.top == 0f && rect.right == size.x && rect.bottom == size.y &&
+        transform.a == 1f && transform.b == 0f && transform.c == 0f && transform.d == 1f &&
+        transform.x == 0f && transform.y == 0f && opacity == 1f
+
 internal data class BoardPage(
     val elements: List<Element> = emptyList(), val layers: Int = 1, val layer: Int = 0,
     val paper: BoardBackground = BoardBackground.WHITE, val spacing: Float = 40f,
     val name: String = "", val viewport: Vec = Vec(0f, 0f), val view: Affine = Affine.IDENTITY,
-    val enbId: String? = null,
+    val slide: BoardSlide? = null,
 ) {
     val nextOrder get() = (elements.maxOfOrNull { it.order ?: 0L } ?: 0L).coerceAtMost(Long.MAX_VALUE - MAX_ELEMENTS) + 1L
     val pointCount by lazy { elements.sumOf { (it as? Stroke)?.samples?.size ?: 0 } }
@@ -259,32 +272,39 @@ internal data class BoardPage(
     } else 0L } }
     val ordered by lazy {
         elements.sortedWith(compareBy<Element> {
-            if (it is Stroke) it.layer else 0
+            when (it) {
+                is Stroke -> it.layer
+                is BoardObject -> if (it.isPageBackground) -1 else 0
+            }
         }.thenBy { it.order ?: 0L })
     }
     fun active(element: Element) = if (element is Stroke) element.layer == layer
         else element is BoardObject && !element.locked && layer == 0
     fun withViewport(fallback: Vec) = if (viewport.x > 0f && viewport.y > 0f) viewport else fallback
-    fun frame(fallback: Vec): Box = Box.at(Vec(0f, 0f)).union(Box.at(withViewport(fallback)))
+    fun frame(fallback: Vec): Box = Box.at(Vec(0f, 0f)).union(Box.at(slide?.size ?: withViewport(fallback)))
+    val outputView get() = if (slide == null) view else Affine.IDENTITY
+    val pageBackground by lazy {
+        slide?.size?.let { size -> elements.filterIsInstance<BoardObject>().firstOrNull { it.isPageBackground && it.coversSlide(size) } }
+    }
 
     // The canvas remains writable in the margins when a portrait board is opened on a tablet.
     // Keep that ink in previews, image exports and the PDF overlay without changing the live view
     // or the original document's page coordinates. Imported locked pages have a fixed paper size.
     private val outputBounds: Box? by lazy {
-        if (elements.any { it is BoardObject && it.locked }) null
-        else elements.asSequence().map { it.bounds.transformed(view) }.reduceOrNull(Box::union)
+        if (slide == null && elements.any { it is BoardObject && it.locked }) null
+        else elements.asSequence().map { it.bounds.transformed(outputView) }.reduceOrNull(Box::union)
     }
 
     fun outputFrame(fallback: Vec): Box {
         val paper = frame(fallback)
         val bounds = outputBounds ?: return paper
-        val extent = paper.union(bounds)
-        if (extent == paper) return paper
-        val bleed = min(paper.width, paper.height) * .025f
+        if (bounds.left >= paper.left && bounds.top >= paper.top &&
+            bounds.right <= paper.right && bounds.bottom <= paper.bottom) return paper
+        val bleed = if (slide == null) min(paper.width, paper.height) * .025f else 16f
         return paper.union(bounds.inflated(bleed))
     }
 
-    fun duplicate() = copy(enbId = null, elements = mutableMapOf<String, String>().let { groups ->
+    fun duplicate() = copy(slide = slide?.copy(id = newId()), elements = mutableMapOf<String, String>().let { groups ->
         elements.map { it.duplicated(groups) }
     })
 }

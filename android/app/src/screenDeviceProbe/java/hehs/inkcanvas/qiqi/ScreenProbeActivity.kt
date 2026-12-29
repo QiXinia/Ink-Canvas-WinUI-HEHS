@@ -31,6 +31,8 @@ internal class ScreenProbeActivity : MainActivity() {
             if (!isFinishing && !isDestroyed) morph = ScreenMorphProbe(this).also { it.show() }
         } else if (intent.getBooleanExtra("synthetic-enb", false)) window.decorView.post {
             if (!isFinishing && !isDestroyed) enb = ScreenEnbProbe(this).also { it.start() }
+        } else if (intent.getBooleanExtra("slide-interop", false)) window.decorView.post {
+            if (!isFinishing && !isDestroyed) proveSlideInterop()
         }
     }
 

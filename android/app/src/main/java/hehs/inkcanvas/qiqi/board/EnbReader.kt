@@ -55,7 +55,7 @@ private class EnbPages(private val archive: EnbArchive) {
             id = candidate?.takeIf(usedIds::add) ?: newId().also { usedIds.add(it) }
             size = Vec(enbDimension(fields["Width"], 1920f), enbDimension(fields["Height"], 1080f))
             if (fields["BackgroundType"].equals("ImageBrush", true)) {
-                picture(fields["Res_BackgroundImage"], size, Affine.IDENTITY, order, locked = true)?.let(::add)
+                picture(fields["Res_BackgroundImage"], size, Affine.IDENTITY, order, pageBackground = true)?.let(::add)
             } else paper = enbPaper(enbColor(fields["BackgroundValue"]))
         }, element = { type, fields ->
             if (Thread.currentThread().isInterrupted) throw InterruptedException()
@@ -83,10 +83,14 @@ private class EnbPages(private val archive: EnbArchive) {
                 }
             }
         })
-        return BoardPage(elements, paper = paper, viewport = size, enbId = id)
+        val page = BoardPage(elements, paper = paper, slide = BoardSlide(checkNotNull(id), size))
+        val paperFrame = page.frame(size)
+        val extent = page.outputFrame(size)
+        val view = if (extent == paperFrame) Affine.IDENTITY else Affine.fit(extent, paperFrame)
+        return page.copy(view = view.takeIf(Affine::valid) ?: Affine.IDENTITY)
     }
 
-    private fun picture(rawPath: String?, size: Vec, transform: Affine, order: Long, locked: Boolean = false): BoardObject? {
+    private fun picture(rawPath: String?, size: Vec, transform: Affine, order: Long, pageBackground: Boolean = false): BoardObject? {
         if (rawPath.isNullOrBlank() || size.x <= 0f || size.y <= 0f) return null
         val path = enbPath(rawPath.trim()) ?: error("Invalid ENB image path")
         val resource = if (path.startsWith("resources/")) path else "resources/$path"
@@ -104,7 +108,7 @@ private class EnbPages(private val archive: EnbArchive) {
         val rect = Box(0f, 0f, size.x, size.y)
         require(rect.corners().all { transform(it).valid() }) { "Invalid ENB image placement" }
         return BoardObject(ObjectKind.IMAGE, rect, transform, data = image.bytes, contentType = image.mime,
-            name = image.name, locked = locked, order = order)
+            name = image.name, locked = pageBackground, order = order, isPageBackground = pageBackground)
     }
 }
 

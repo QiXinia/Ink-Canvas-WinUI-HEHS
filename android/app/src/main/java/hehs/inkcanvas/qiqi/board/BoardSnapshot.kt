@@ -28,7 +28,7 @@ class BoardSnapshot internal constructor(
     internal fun transformedStrokes(index: Int, width: Float, height: Float): List<Stroke> {
         require(width.isFinite() && height.isFinite() && width > 0 && height > 0)
         val page = document.deck.pages[index]
-        val transform = page.view.then(Affine.fit(page.outputFrame(fallback), Box(0f, 0f, width, height)))
+        val transform = page.outputView.then(Affine.fit(page.outputFrame(fallback), Box(0f, 0f, width, height)))
         return page.ordered.mapNotNull { (it as? Stroke)?.transformed(transform) }
     }
 
@@ -76,7 +76,8 @@ class BackgroundPages private constructor(internal val pages: List<BoardPage>) {
                 val viewport = info.size * scale
                 val background = BoardObject(
                     ObjectKind.IMAGE, Box(0f, 0f, viewport.x, viewport.y), data = bytes.copyOf(),
-                    contentType = info.mime, name = "Page " + (index + 1), locked = true, order = 0
+                    contentType = info.mime, name = "Page " + (index + 1), locked = true, order = 0,
+                    isPageBackground = true,
                 )
                 val elements = mutableListOf<Element>(background)
                 var layers = 1
@@ -89,7 +90,7 @@ class BackgroundPages private constructor(internal val pages: List<BoardPage>) {
                     val id = if (identifiers.add(stroke.id)) stroke.id else newId()
                     elements += stroke.copy(order = i + 1L, id = id)
                 }
-                BoardPage(elements, layers = layers, viewport = viewport)
+                BoardPage(elements, layers = layers, viewport = viewport, slide = BoardSlide(newId(), viewport))
             }
             return BackgroundPages(pages)
         }

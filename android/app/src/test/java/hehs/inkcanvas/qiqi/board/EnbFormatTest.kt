@@ -35,7 +35,8 @@ class EnbFormatTest {
             }, stored)
             val result = readEnb(target)
             checkExpectedPages(result)
-            assertEquals(listOf(Vec(1920f, 1080f), Vec(1920f, 1080f)), result.document.main.pages.map { it.viewport })
+            assertEquals(listOf(Vec(1920f, 1080f), Vec(1920f, 1080f)), result.document.main.pages.map { it.slide?.size })
+            assertTrue(result.document.main.pages.all { it.viewport == Vec(0f, 0f) })
         }
     }
 
@@ -60,9 +61,10 @@ class EnbFormatTest {
                     data = Base64.getDecoder().decode(value.getString("data")), contentType = value.getString("contentType"),
                     name = value.getString("name"), order = value.getLong("layerOrder"))
             }
-            BoardPage(strokes + images, viewport = if (index == 0) Vec(384f, 624f) else Vec(1920f, 1080f),
+            val size = if (index == 0) Vec(384f, 624f) else Vec(1920f, 1080f)
+            BoardPage(strokes + images, viewport = Vec(820f, 1180f),
                 paper = BoardBackground.parse(page.getString("background"), BoardBackground.WHITE),
-                enbId = page.getString("id"))
+                slide = BoardSlide(page.getString("id"), size))
         })), 0L, Vec(1280f, 720f))
         assertTrue(original.enbHasUnsupportedContent())
         for (stored in listOf(true, false)) {
@@ -75,7 +77,7 @@ class EnbFormatTest {
             }
             val initial = readEnb(target)
             checkExpectedPages(initial)
-            assertEquals(Vec(384f, 624f), initial.document.page.viewport)
+            assertEquals(Vec(384f, 624f), initial.document.page.slide?.size)
             assertFalse(initial.enbHasUnsupportedContent())
             val engine = BoardEngine()
             engine.load(initial.document)
@@ -92,15 +94,14 @@ class EnbFormatTest {
             val output = files.newFile()
             output.outputStream().use { updated.saveEnb(it, stored) }
             val reopened = readEnb(output)
-            assertEquals(initial.document.main.pages.map { it.enbId }, reopened.document.main.pages.map { it.enbId })
-            assertEquals(initial.document.main.pages.map { it.viewport }, reopened.document.main.pages.map { it.viewport })
+            assertEquals(initial.document.main.pages.map { it.slide }, reopened.document.main.pages.map { it.slide })
             val written = reopened.document.page.elements.filterIsInstance<Stroke>().last()
             assertEquals(added.samples, written.samples)
             assertEquals(added.style.displayColor, written.style.displayColor)
             assertEquals(8f, written.style.width, 0f)
             assertEquals(2, reopened.document.page.elements.count { it is BoardObject })
-            assertEquals(reopened.document.page.enbId, reopened.document.encode().board().page.enbId)
-            assertNull(reopened.document.page.duplicate().enbId)
+            assertEquals(reopened.document.page.slide, reopened.document.encode().board().page.slide)
+            assertNotEquals(reopened.document.page.slide?.id, reopened.document.page.duplicate().slide?.id)
         }
     }
 
@@ -108,8 +109,8 @@ class EnbFormatTest {
         val target = archive(linkedMapOf("Slides/Slide_12.xml" to slide("620", "940"),
             "Slides/Slide_2.xml" to slide("1580", "840"), "Slides/Slide_0.xml" to slide("600", "550")), false)
         val result = readEnb(target)
-        assertEquals(listOf(Vec(600f, 550f), Vec(1580f, 840f), Vec(620f, 940f)), result.document.main.pages.map { it.viewport })
-        assertEquals(3, result.document.main.pages.map { it.enbId }.distinct().size)
+        assertEquals(listOf(Vec(600f, 550f), Vec(1580f, 840f), Vec(620f, 940f)), result.document.main.pages.map { it.slide?.size })
+        assertEquals(3, result.document.main.pages.map { it.slide?.id }.distinct().size)
     }
 
     @Test fun supportsNativeCompoundGeometryAndEditableImageBackground() {
@@ -175,7 +176,7 @@ class EnbFormatTest {
         val expected = fixture.getJSONArray("expected").objects()
         assertEquals(expected.size, snapshot.pageCount)
         for ((page, target) in snapshot.document.main.pages.zip(expected)) {
-            assertEquals(target.getString("id"), page.enbId)
+            assertEquals(target.getString("id"), page.slide?.id)
             assertEquals(target.getString("background"), page.paper.wireName)
             assertEquals(target.getInt("layerCount"), page.layers)
             val strokes = page.elements.filterIsInstance<Stroke>()

@@ -14,7 +14,7 @@ private val ENB_TIMESTAMP = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss",
 internal fun BoardSnapshot.enbHasUnsupportedContent(): Boolean =
     document.side?.pages?.any { it.elements.isNotEmpty() || it.layers > 1 } == true ||
         document.main.pages.any { page ->
-            val background = page.enbBackground(page.withViewport(Vec(1920f, 1080f)))
+            val background = page.pageBackground?.takeIf { it.enbImageExtension() != null }
             page.layers > 1 || page.paper !in setOf(BoardBackground.WHITE, BoardBackground.BLACK,
                 BoardBackground.GREEN, BoardBackground.CREAM) ||
                 page.elements.any { element ->
@@ -32,7 +32,7 @@ internal fun writeEnb(document: BoardFile, fallback: Vec, output: OutputStream, 
     require(pages.size in 1..MAX_PAGES && document.withinLimits()) { "ENB board exceeds its size limit" }
     val ids = HashSet<String>()
     val slideIds = pages.map { page ->
-        page.enbId?.let(::enbSlideId)?.takeIf(ids::add) ?: newId().also { ids.add(it) }
+        page.slide?.id?.takeIf(ids::add) ?: newId().also { ids.add(it) }
     }
     val types = sortedSetOf("xml")
     val resources = HashSet<String>()
@@ -53,9 +53,9 @@ internal fun writeEnb(document: BoardFile, fallback: Vec, output: OutputStream, 
 
         for ((index, page) in pages.withIndex()) {
             if (Thread.currentThread().isInterrupted) throw InterruptedException()
-            val size = page.withViewport(fallback)
-            require(size.x in 1f..100_000f && size.y in 1f..100_000f) { "ENB page dimensions out of range" }
-            val background = page.enbBackground(size)
+            val size = page.slide?.size ?: page.withViewport(fallback)
+            require(size.validSlideSize()) { "ENB page dimensions out of range" }
+            val background = page.pageBackground?.takeIf { it.enbImageExtension() != null }
             val backgroundName = background?.let { resource(it, checkNotNull(it.enbImageExtension())) }
             val strokes = page.ordered.filterIsInstance<Stroke>().filter { it.samples.isNotEmpty() }
             val names = page.ordered.filterIsInstance<BoardObject>().mapNotNull { item ->
@@ -130,9 +130,10 @@ internal fun writeEnb(document: BoardFile, fallback: Vec, output: OutputStream, 
 
 private fun BoardObject.enbImageExtension(): String? {
     val bytes = data ?: return null
+    val mime = contentType.lowercase(Locale.ROOT)
     if (kind != ObjectKind.IMAGE || bytes.size !in 1..ENB_MAX_IMAGE ||
-        rect.width !in 1f..100_000f || rect.height !in 1f..100_000f || !enbImageSignature(bytes, contentType)) return null
-    return when (contentType) {
+        rect.width !in 1f..100_000f || rect.height !in 1f..100_000f || !enbImageSignature(bytes, mime)) return null
+    return when (mime) {
         "image/png" -> "png"
         "image/jpeg" -> "jpg"
         "image/gif" -> "gif"
@@ -140,11 +141,6 @@ private fun BoardObject.enbImageExtension(): String? {
         "image/webp" -> "webp"
         else -> null
     }
-}
-
-private fun BoardPage.enbBackground(size: Vec): BoardObject? = (ordered.firstOrNull() as? BoardObject)?.takeIf {
-    it.locked && it.transform == Affine.IDENTITY && it.rect == Box(0f, 0f, size.x, size.y) &&
-        it.opacity == 1f && it.enbImageExtension() != null
 }
 
 private fun BoardBackground.enbColor(): String = when (this) {

@@ -42,16 +42,17 @@ internal class BoardRenderer {
         val canvas = Canvas(bitmap)
         canvas.drawColor(color(page.paper))
         canvas.clipRect(frame.transformed(fit).rectF())
-        draw(canvas, page, page.view.then(fit), includeInk)
+        draw(canvas, page, page.outputView.then(fit), includeInk,
+            boardClip = frame.transformed(page.outputView.inverse()))
         return bitmap
     }
 
     fun draw(canvas: Canvas, page: BoardPage, matrix: Affine, includeInk: Boolean = true,
              selected: Set<String> = emptySet(), delta: Affine = Affine.IDENTITY,
-             preview: SmartScriptPreview.Frame? = null) {
+             preview: SmartScriptPreview.Frame? = null, boardClip: Box? = null) {
         val saved = canvas.save()
         canvas.drawColor(color(page.paper))
-        val viewport = Box(0f, 0f, canvas.width.toFloat(), canvas.height.toFloat()).transformed(matrix.inverse())
+        val viewport = boardClip ?: Box(0f, 0f, canvas.width.toFloat(), canvas.height.toFloat()).transformed(matrix.inverse())
         canvas.concat(matrix.androidMatrix())
         pattern(canvas, page, viewport, matrix.scale)
         var formulaPaper: Int? = color(page.paper)
@@ -198,7 +199,7 @@ internal class BoardRenderer {
             canvas.drawLine(viewport.left, y, viewport.right, y, paint)
         }
         if (paper == BoardBackground.COORDINATE) {
-            val center = page.viewport * .5f
+            val center = (page.slide?.size ?: page.viewport) * .5f
             paint.strokeWidth = 2f / scale
             paint.color = 0xff52677e.toInt()
             canvas.drawLine(center.x, viewport.top, center.x, viewport.bottom, paint)

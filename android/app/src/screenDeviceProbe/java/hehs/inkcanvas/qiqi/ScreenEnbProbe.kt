@@ -82,9 +82,11 @@ internal class ScreenEnbProbe(private val host: ScreenProbeActivity) {
                 val file = board.snapshot().document
                 val results = file.main.pages.map { page ->
                     val strokes = page.elements.filterIsInstance<Stroke>()
+                    val slide = page.slide
                     JSONObject().put("viewport", JSONArray(listOf(page.viewport.x, page.viewport.y)))
+                        .put("slideSize", slide?.let { JSONArray(listOf(it.size.x, it.size.y)) })
                         .put("strokes", strokes.size).put("points", strokes.sumOf { it.samples.size })
-                        .put("images", page.elements.size - strokes.size).put("id", page.enbId)
+                        .put("images", page.elements.size - strokes.size).put("id", slide?.id)
                 }
                 val state = JSONObject().put("pages", JSONArray(results)).put("dirty", host.hasUnsavedBoard)
                     .put("revision", revision).put("canUndo", board.canUndo)
