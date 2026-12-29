@@ -4757,6 +4757,9 @@ public static class LocKeys
     public const string Settings_Storage_LastCleanup = "settings.storage.lastCleanup";
     public const string Settings_Storage_LastSaved = "settings.storage.lastSaved";
     public const string Settings_Storage_Library_Title = "settings.storage.library.title";
+    public const string Settings_Storage_MobileRecovery_Title = "settings.storage.mobileRecovery.title";
+    public const string Settings_Storage_MobileShareCleanup_Confirm = "settings.storage.mobileShareCleanup.confirm";
+    public const string Settings_Storage_MobileShareCopies_Title = "settings.storage.mobileShareCopies.title";
     public const string Settings_Storage_NeverSaved = "settings.storage.neverSaved";
     public const string Settings_Storage_OpenCache_Action = "settings.storage.openCache.action";
     public const string Settings_Storage_OpenCache_Title = "settings.storage.openCache.title";
