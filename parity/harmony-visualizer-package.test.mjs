@@ -71,6 +71,7 @@ test('native installation reads only approved assets and a cancelled or invalid 
   const destinations = [];
   let pickerFiles = ['chosen.icplugin'];
   let networkBytes = fixture;
+  let networkResponse = (url => ({ responseCode: 200, result: new Uint8Array(networkBytes).buffer }));
   let requestClosed = 0;
   let finishDownload;
   let blockDownload = false;
@@ -111,8 +112,9 @@ test('native installation reads only approved assets and a cancelled or invalid 
         async request(url, options) {
           destinations.push(url);
           assert.equal(options.maxLimit, VISUALIZER_PACKAGE_MAX_BYTES);
+          assert.equal(options.maxRedirects, 0);
           if (blockDownload) await new Promise((_, reject) => { finishDownload = reject; });
-          return { responseCode: 200, result: new Uint8Array(networkBytes).buffer };
+          return networkResponse(url);
         },
         destroy() { requestClosed++; }
       })
@@ -153,13 +155,26 @@ test('native installation reads only approved assets and a cancelled or invalid 
     assert.deepEqual(await store.install(context, VisualizerPackageSource.Local), { installed: null, cancelled: false });
     networkBytes = Buffer.from(source.replace('#E5484D', '#E5484C'));
     assert.deepEqual(await store.install(context, VisualizerPackageSource.Repository), { installed: null, cancelled: false });
+    assert.deepEqual(destinations.slice(-2), [VisualizerRelease.url, VisualizerRelease.mirrorUrl]);
     networkBytes = fixture;
+    networkResponse = url => ({ responseCode: 200,
+      result: new Uint8Array(url === VisualizerRelease.url ? Buffer.from('<html>proxy error</html>') : fixture).buffer });
+    const fromMirror = await store.install(context, VisualizerPackageSource.Repository);
+    assert.equal(fromMirror.installed?.raw, decode(fixture));
+    assert.deepEqual(destinations.slice(-2), [VisualizerRelease.url, VisualizerRelease.mirrorUrl]);
+    networkResponse = url => url === VisualizerRelease.url ?
+      { responseCode: 302, header: { Location: 'https://example.invalid/foreign' }, result: new ArrayBuffer(0) } :
+      { responseCode: 200, result: new Uint8Array(fixture).buffer };
+    assert.equal((await store.install(context, VisualizerPackageSource.Repository)).installed?.raw, decode(fixture));
+    assert.deepEqual(destinations.slice(-2), [VisualizerRelease.url, VisualizerRelease.mirrorUrl]);
     blockDownload = true;
+    const requestsBeforeCancel = destinations.length;
     const pending = store.install(context, VisualizerPackageSource.Repository);
     store.cancelDownload();
     finishDownload(new Error('request destroyed'));
     assert.deepEqual(await pending, { installed: null, cancelled: true });
-    assert.equal(requestClosed, 3);
+    assert.equal(destinations.length, requestsBeforeCancel + 1);
+    assert.equal(requestClosed, destinations.length);
     assert.equal((await store.load(storage)).raw, decode(fixture));
     assert.equal(store.remove(storage), true);
     assert.equal(await store.load(storage), null);

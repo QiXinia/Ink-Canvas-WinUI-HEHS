@@ -43,6 +43,8 @@ async function verifyPackage(bytes: Uint8Array, source: VisualizerPackageSource)
 
 export class VisualizerPackageStore {
   private request: http.HttpRequest | null = null;
+  private downloadGeneration: number = 0;
+  private downloading: boolean = false;
 
   async load(storage: StorageService): Promise<InstalledVisualizerPackage | null> {
     const path = storage.fullPathPublic(STORED_PACKAGE);
@@ -93,30 +95,51 @@ export class VisualizerPackageStore {
           bytes = new Uint8Array(await readDocumentBuffer(file.fd, size, 'Incomplete visualizer package'));
         } finally { await fileIo.close(file); }
       } else {
-        if (this.request !== null || !VisualizerRelease.url.startsWith('https://')) return { installed: null, cancelled: false };
-        const request = http.createHttp();
-        this.request = request;
-        try {
-          const response = await request.request(VisualizerRelease.url, { method: http.RequestMethod.GET,
-            expectDataType: http.HttpDataType.ARRAY_BUFFER, usingCache: false, maxLimit: VISUALIZER_PACKAGE_MAX_BYTES,
-            connectTimeout: 8000, readTimeout: 12000 });
-          if (this.request !== request) return { installed: null, cancelled: true };
-          if (response.responseCode !== 200 || !(response.result instanceof ArrayBuffer)) return { installed: null, cancelled: false };
-          bytes = new Uint8Array(response.result);
-        } catch {
-          return { installed: null, cancelled: this.request !== request };
-        } finally {
-          if (this.request === request) {
-            this.request = null;
-            request.destroy();
-          }
-        }
+        return await this.installRepository();
       }
       return { installed: await verifyPackage(bytes, source), cancelled: false };
     } catch { return { installed: null, cancelled: false }; }
   }
 
+  private async installRepository(): Promise<VisualizerPackageInstall> {
+    if (this.downloading) return { installed: null, cancelled: false };
+    const generation = ++this.downloadGeneration;
+    this.downloading = true;
+    try {
+      for (const url of [VisualizerRelease.url, VisualizerRelease.mirrorUrl]) {
+        if (generation !== this.downloadGeneration) return { installed: null, cancelled: true };
+        const installed = await this.readApprovedRelease(url);
+        if (generation !== this.downloadGeneration) return { installed: null, cancelled: true };
+        if (installed !== null) return { installed, cancelled: false };
+      }
+      return { installed: null, cancelled: false };
+    } finally {
+      if (generation === this.downloadGeneration) this.downloading = false;
+    }
+  }
+
+  private async readApprovedRelease(url: string): Promise<InstalledVisualizerPackage | null> {
+    if (!url.startsWith('https://')) return null;
+    const request = http.createHttp();
+    this.request = request;
+    try {
+      const response = await request.request(url, { method: http.RequestMethod.GET,
+        expectDataType: http.HttpDataType.ARRAY_BUFFER, usingCache: false, maxRedirects: 0,
+        maxLimit: VISUALIZER_PACKAGE_MAX_BYTES, connectTimeout: 8000, readTimeout: 12000 });
+      if (this.request !== request || response.responseCode !== 200 || !(response.result instanceof ArrayBuffer)) return null;
+      return await verifyPackage(new Uint8Array(response.result), VisualizerPackageSource.Repository);
+    } catch { return null; }
+    finally {
+      if (this.request === request) {
+        this.request = null;
+        try { request.destroy(); } catch {}
+      }
+    }
+  }
+
   cancelDownload(): void {
+    this.downloadGeneration++;
+    this.downloading = false;
     const request = this.request;
     this.request = null;
     if (request !== null) {
