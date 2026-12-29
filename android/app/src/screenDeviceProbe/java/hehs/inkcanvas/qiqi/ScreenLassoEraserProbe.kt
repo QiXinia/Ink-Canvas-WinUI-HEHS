@@ -39,8 +39,14 @@ internal fun ScreenProbeActivity.proveLassoEraser(phase: Int) {
     val names = elements.map(Element::id).zip(listOf("paper", "crossing", "groupLeft", "groupRight",
         "otherLayer", "outside", "text")).toMap()
     fun visible() = board.editor.page.elements.map { names.getValue(it.id) }
-    val proof = JSONObject().put("phase", phase).put("armed", board.eraseLasso)
-    if (phase != 0) {
+    fun writeProof(proof: JSONObject) {
+        proof.put("phase", phase).put("armed", board.eraseLasso)
+            .put("visible", JSONArray(visible()))
+            .put("lockedBackgroundPreserved", board.editor.page.pageBackground?.id == paper.id)
+        File(filesDir, "lasso-eraser-proof.json").writeText(proof.toString())
+    }
+    fun trace() {
+        val proof = JSONObject()
         check(board.eraseLasso)
         val loop = Box(30f, 75f, 171f, 224f).corners()
         val start = SystemClock.uptimeMillis()
@@ -64,7 +70,27 @@ internal fun ScreenProbeActivity.proveLassoEraser(phase: Int) {
             check(board.editor.page.elements == listOf(paper, otherLayer, outside))
             proof.put("oneUndoRestoredOrder", true)
         }
+        writeProof(proof)
     }
-    proof.put("visible", JSONArray(visible())).put("lockedBackgroundPreserved", board.editor.page.pageBackground?.id == paper.id)
-    File(filesDir, "lasso-eraser-proof.json").writeText(proof.toString())
+
+    if (phase == 0) {
+        writeProof(JSONObject())
+        return
+    }
+    // A late inset pass can resize the content on Android 10 and cancel an in-flight gesture.
+    // Wait through actual frames instead of racing the first layout in this cold-start probe.
+    val deadline = SystemClock.uptimeMillis() + 2500
+    var previousFrame: Triple<Int, Int, Affine>? = null
+    var stableFrames = 0
+    fun afterLayoutFrame() {
+        if (isFinishing || isDestroyed || !board.isAttachedToWindow) return
+        val frame = Triple(board.width, board.height, board.worldToScreen)
+        stableFrames = if (board.hasWindowFocus() && !board.isLayoutRequested && frame == previousFrame) stableFrames + 1 else 0
+        previousFrame = frame
+        if (stableFrames >= 4) trace() else {
+            check(SystemClock.uptimeMillis() < deadline) { "The lasso probe viewport did not settle" }
+            board.postOnAnimation(::afterLayoutFrame)
+        }
+    }
+    board.postOnAnimation(::afterLayoutFrame)
 }
