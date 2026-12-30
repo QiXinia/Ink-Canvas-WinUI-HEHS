@@ -47,6 +47,7 @@ interface HeldBoardInk {
   preview: InkStroke[];
 }
 import type { InkWashOptions } from '@inkcanvas/core';
+import { AdvancedSelectionMode, AdvancedSelectionSession, AdvancedSelectionState } from './AdvancedSelection';
 import { attachGeometry, Construction, detachCutGeometry, expandGroups, fallbackGroupId,
   oneLogicalStroke, rekeyClones, transformGeometry } from './ShapeGroups';
 import {
@@ -1080,6 +1081,7 @@ export class InkController {
 
   /** 切换目标文档（画板页/课件页/批注）：清空历史与活动状态，避免跨文档撤销污染。 */
   BindDocument(doc: InkDocument, sharedHistory: UndoStack | null = null): void {
+    this.CancelAdvancedSelection(false);
     this.ClearLaser();
     this.ResetBoardViewportPinch();
     this.ResetCalibratedPalm();
@@ -1136,11 +1138,80 @@ export class InkController {
   }
 
   private multiSelect = false;
+  private advancedEnabled = false;
+  private advancedSession: AdvancedSelectionSession | null = null;
+  private advancedDocument: InkDocument | null = null;
+  private advancedVersion = -1;
 
   get MultiSelect(): boolean { return this.multiSelect; }
 
   get SelectionTransformActive(): boolean {
     return this._dragMoved && (this._selectionGesture || this._activeHandle !== SelectionHandle.None);
+  }
+
+  get AdvancedSelectionEnabled(): boolean { return this.advancedEnabled; }
+
+  set AdvancedSelectionEnabled(enabled: boolean) {
+    this.advancedEnabled = enabled;
+    if (!enabled) this.CancelAdvancedSelection();
+  }
+
+  private currentAdvancedSelection(): AdvancedSelectionSession | null {
+    if (!this.advancedEnabled || !this.HasSelection || this.advancedDocument !== this.Document ||
+      this.advancedVersion !== this.Document.Version || this._tool !== InkTool.Select) return null;
+    return this.advancedSession;
+  }
+
+  get AdvancedSelection(): AdvancedSelectionState | null { return this.currentAdvancedSelection()?.State ?? null; }
+  get AdvancedSelectionBounds(): Rect | null { return this.currentAdvancedSelection()?.SourceBounds ?? null; }
+  get CanApplyAdvancedSelection(): boolean { return this.currentAdvancedSelection()?.CanApply ?? false; }
+  get AdvancedRotationHandle(): Point2 | null { return this.currentAdvancedSelection()?.rotationHandle(this.ViewTransform) ?? null; }
+
+  BeginAdvancedSelection(mode: AdvancedSelectionMode): boolean {
+    if (!this.advancedEnabled || this._tool !== InkTool.Select || !this.HasSelection || this.Playback !== null ||
+      this._isMarqueeSelecting || this._selectionGesture || this._activeHandle !== SelectionHandle.None || this._touches.size !== 0 ||
+      mode !== AdvancedSelectionMode.Rotate && mode !== AdvancedSelectionMode.PointReflection && mode !== AdvancedSelectionMode.AxisReflection) return false;
+    if (this.currentAdvancedSelection()?.IsDragging) return false;
+    const bounds = this.SelectionBounds;
+    if (bounds.isEmpty()) return false;
+    this.SetMultiSelect(false);
+    this.SmartScriptMorphs.clear();
+    this.advancedDocument = this.Document;
+    this.advancedVersion = this.Document.Version;
+    this.advancedSession = new AdvancedSelectionSession(mode, bounds);
+    this.invalidate();
+    return true;
+  }
+
+  SetAdvancedRotationCenterToSelection(): boolean {
+    if (!this.currentAdvancedSelection()?.useSelectionCenter()) return false;
+    this.invalidate();
+    return true;
+  }
+
+  SetAdvancedRotationAngle(angle: number): boolean {
+    if (!this.currentAdvancedSelection()?.setAngle(angle)) return false;
+    this.invalidate();
+    return true;
+  }
+
+  CommitAdvancedSelection(): boolean {
+    const session = this.currentAdvancedSelection();
+    if (session === null || !session.CanApply) return false;
+    const state = session.State;
+    this.CancelAdvancedSelection(false);
+    this.TransformSelectionUndoable(state.Matrix, state.Mode === AdvancedSelectionMode.Rotate ? 'rotate selection about point' :
+      state.Mode === AdvancedSelectionMode.PointReflection ? 'reflect selection about point' : 'reflect selection across axis', false);
+    return true;
+  }
+
+  CancelAdvancedSelection(redraw: boolean = true): boolean {
+    if (this.advancedSession === null) return false;
+    this.advancedSession = null;
+    this.advancedDocument = null;
+    this.advancedVersion = -1;
+    if (redraw) this.invalidate();
+    return true;
   }
 
   SetMultiSelect(enabled: boolean): boolean {
@@ -1329,6 +1400,11 @@ export class InkController {
     if (this.Playback !== null) {
       return;
     }
+    const advanced = this.currentAdvancedSelection();
+    if (advanced !== null) {
+      if (advanced.begin(p.Id, this.toWorld(p.X, p.Y), this.ViewTransform)) this.invalidate();
+      return;
+    }
     if (this.mobilePalmContact !== null && this.mobilePalmContact.Id !== p.Id) this.CancelCalibratedPalm();
     if (this.beginCalibratedPalm(p)) return;
     if (this.continueTouch(p)) return;
@@ -1499,6 +1575,11 @@ export class InkController {
 
   onPointerMove(p: PointerSample): void {
     if (this.pendingTouchLift?.Id === p.Id) return;
+    const advanced = this.currentAdvancedSelection();
+    if (advanced !== null) {
+      if (advanced.move(p.Id, this.toWorld(p.X, p.Y), this.ViewTransform, p.Shift)) this.invalidate();
+      return;
+    }
     if (this.moveCalibratedPalm(p)) return;
     if (this._tool === InkTool.Laser) {
       this.appendLaser(p, false);
@@ -1654,6 +1735,11 @@ export class InkController {
 
   /** 抬笔；canceled=true 时输入被取消（不做落点收拢，但已写墨迹仍提交，与 C# 一致）。 */
   onPointerUp(p: PointerSample, canceled: boolean = false): void {
+    const advanced = this.currentAdvancedSelection();
+    if (advanced !== null) {
+      if (advanced.finish(p.Id, this.toWorld(p.X, p.Y), this.ViewTransform, p.Shift, canceled)) this.invalidate();
+      return;
+    }
     if (!canceled && this.deferTouchLift(p)) return;
     this.finishPointer(p, canceled);
   }
@@ -3822,22 +3908,29 @@ export class InkController {
       return;
     }
     this.SmartScriptMorphs.clear();
-    const removed = this.Selection.slice();
-    const elements = this.SelectedElements.slice();
-    this.Document.removeAll(removed);
-    for (let i = 0; i < elements.length; i++) {
-      elements[i].setPresent(false);
+    const document = this.Document;
+    const selected = new Set<InkStroke>(this.Selection);
+    const removed: IndexedStroke[] = [];
+    const strokes: InkStroke[] = [];
+    if (selected.size > 0) {
+      for (let i = 0; i < document.Strokes.length; i++) {
+        const stroke = document.Strokes[i];
+        if (!selected.has(stroke)) continue;
+        removed.push({ Index: i, Stroke: stroke });
+        strokes.push(stroke);
+      }
     }
+    const elements = this.SelectedElements.slice();
+    const apply = (): void => {
+      document.removeAll(strokes);
+      for (const element of elements) element.setPresent(false);
+    };
+    apply();
     this.recordAction(new ControllerAction(
       'delete',
+      apply,
       (): void => {
-        this.Document.removeAll(removed);
-        for (let i = 0; i < elements.length; i++) {
-          elements[i].setPresent(false);
-        }
-      },
-      (): void => {
-        this.Document.addRange(removed);
+        document.insertRange(removed);
         // 逆序在场恢复原 z 序（C# DeleteSelection 恢复序）；失效由 Undo/Redo 外层统一一次。
         for (let i = elements.length - 1; i >= 0; i--) {
           elements[i].setPresent(true);
@@ -4029,6 +4122,7 @@ export class InkController {
   }
 
   Undo(): void {
+    if (this.CancelAdvancedSelection()) return;
     this.CancelSmartScriptWork();
     if (this.HasPendingShape) { this.CancelShapePreview(); return; }
     this.FlushTouchLift();
@@ -4045,6 +4139,7 @@ export class InkController {
   }
 
   Redo(): void {
+    if (this.CancelAdvancedSelection()) return;
     this.CancelSmartScriptWork();
     if (this.HasPendingShape) return;
     this.FlushTouchLift();
@@ -4638,6 +4733,7 @@ export class InkController {
   }
 
   private notifySelectionChanged(): void {
+    this.CancelAdvancedSelection(false);
     this.CancelSmartScriptWork();
     this.SelectionChangedCount += 1;
     if (this.SelectionChanged !== null) {

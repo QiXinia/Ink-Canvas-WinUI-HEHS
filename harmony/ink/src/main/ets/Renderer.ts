@@ -75,6 +75,13 @@ export interface SelectionOverlay {
   ScreenSpace?: boolean;
 }
 
+export interface AdvancedSelectionOverlay {
+  Bounds: number[];
+  Guides: HandlePoint[];
+  GhostInk: DrawCommand[];
+  GhostFrames: HandlePoint[][];
+}
+
 export class InkScene {
   Committed: DrawCommand[] = [];
   Active: DrawCommand | null = null;
@@ -82,6 +89,7 @@ export class InkScene {
   Laser: LaserPoint[] = [];
   Clip: number[] | null = null;
   Selection: SelectionOverlay | null = null;
+  AdvancedSelection: AdvancedSelectionOverlay | null = null;
   SelectedInkOutline: number[][] = [];
   SelectedElementFrames: HandlePoint[][] = [];
   // F3：形状拖动预览（世界坐标，与 Active 同款描边，叠在 Live 之后）；默认空数组，存量调用方不受影响。

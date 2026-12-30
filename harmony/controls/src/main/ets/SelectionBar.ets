@@ -22,6 +22,7 @@ export struct SelectionBar {
   @Prop hasHandwriting: boolean = false;
   @Prop canExport: boolean = false;
   @Prop arrangeAvailable: boolean[] = [false, false, false, false];
+  @Prop advancedTransforms: boolean = false;
   @Prop @Watch('resetMenu') historyRevision: number = 0;
   @Link characterSpacing: number;
   @Link lineSpacing: number;
@@ -215,6 +216,10 @@ export struct SelectionBar {
   private TransformActions() {
     Scroll() {
       Row() {
+        if (this.advancedTransforms) {
+          this.Item('advancedRotate', t('controls.selectionToolbar.advancedRotate'), WindowsGlyph.GestureRotate)
+          this.Item('advancedSymmetry', t('controls.selectionToolbar.symmetry'), WindowsGlyph.LRSwitch)
+        }
         this.TransformButton('selectionRotate:-90', '\u221290°', this.rotationLabel(-90))
         this.TransformButton('selectionRotate:90', '+90°', this.rotationLabel(90))
         this.TransformButton('selectionShrink', '80%', t('controls.selectionToolbar.shrink') + ' 80%')

@@ -11,6 +11,16 @@ public enum SmartScriptMode
     Strong = 3,
 }
 
+/// <summary>Font-inspired calligraphic beautification styles for Smart Script handwriting.</summary>
+public enum SmartScriptStyle
+{
+    Natural = 0,
+    Print = 1,
+    Running = 2,
+    SoftBrush = 3,
+    Rounded = 4,
+}
+
 public readonly record struct SmartScriptOptions(
     float Strength,
     bool LevelBaseline,
@@ -20,7 +30,8 @@ public readonly record struct SmartScriptOptions(
     float CharacterSpacing = 1f,
     float LineSpacing = 1f,
     bool StraightenStrokes = true,
-    bool OptimizeCjk = true)
+    bool OptimizeCjk = true,
+    SmartScriptStyle Style = SmartScriptStyle.Natural)
 {
     public static SmartScriptOptions FromMode(SmartScriptMode mode) => mode switch
     {
@@ -36,7 +47,8 @@ public readonly record struct SmartScriptOptions(
         float lineSpacing,
         bool straightenStrokes,
         bool alignLines,
-        bool optimizeCjk = true)
+        bool optimizeCjk = true,
+        SmartScriptStyle style = SmartScriptStyle.Natural)
     {
         var baseOptions = FromMode(mode);
         float cs = float.IsFinite(characterSpacing) ? Math.Clamp(characterSpacing, 0.6f, 1.8f) : 1f;
@@ -48,6 +60,7 @@ public readonly record struct SmartScriptOptions(
             LineSpacing = ls,
             StraightenStrokes = straightenStrokes,
             OptimizeCjk = optimizeCjk,
+            Style = Enum.IsDefined(style) ? style : SmartScriptStyle.Natural,
         };
     }
 }
@@ -71,8 +84,150 @@ public static class SmartScriptEngine
     private const float MaxSlantAngleRad = 32f * MathF.PI / 180f;
     private const float MaxSlantCorrectionRad = 12f * MathF.PI / 180f;
     private const float AxisStraightenAngleRad = 12f * MathF.PI / 180f;
+    private const float DegToRad = MathF.PI / 180f;
     private const float ChangeThresholdSq = 0.04f; // 0.2 DIP squared
     private const float NeighborChangeThresholdSq = 0.36f; // 0.6 DIP squared
+
+    private enum CalligraphyStrokeKind
+    {
+        Horizontal,
+        Vertical,
+        PieSweep,
+        NaPress,
+        Fold,
+        Curved,
+    }
+
+    private readonly record struct StyleProfile(
+        float HorizontalLiftRad,
+        float? TargetLatinSlantRad,
+        bool RoundCorners,
+        float SquareAspectPull,
+        float TightenCenter,
+        float ParallelStrokeAlign,
+        float RadicalBalancePull,
+        float SpacingMultiplier,
+        float BaselineGain,
+        float HeightHarmonizeGain,
+        bool UseCustomWidth,
+        float EntryWeight,
+        float CornerWeight,
+        float MidWeight,
+        float ExitTaper,
+        float VerticalBoost,
+        float HorizontalSlim,
+        float UniformPull,
+        float MinScale,
+        float MaxScale);
+
+    private static StyleProfile GetStyleProfile(SmartScriptStyle style) => style switch
+    {
+        SmartScriptStyle.Print => new(
+            HorizontalLiftRad: -2.8f * DegToRad,
+            TargetLatinSlantRad: 0f,
+            RoundCorners: false,
+            SquareAspectPull: 0.38f,
+            TightenCenter: 0f,
+            ParallelStrokeAlign: 0.72f,
+            RadicalBalancePull: 0.45f,
+            SpacingMultiplier: 1.02f,
+            BaselineGain: 0.82f,
+            HeightHarmonizeGain: 0.72f,
+            UseCustomWidth: true,
+            EntryWeight: 0.14f,
+            CornerWeight: 0.22f,
+            MidWeight: -0.05f,
+            ExitTaper: -0.28f,
+            VerticalBoost: 0.10f,
+            HorizontalSlim: -0.07f,
+            UniformPull: 0f,
+            MinScale: 0.72f,
+            MaxScale: 1.24f),
+        SmartScriptStyle.Running => new(
+            HorizontalLiftRad: -4.5f * DegToRad,
+            TargetLatinSlantRad: 5.5f * DegToRad,
+            RoundCorners: false,
+            SquareAspectPull: 0.18f,
+            TightenCenter: 0f,
+            ParallelStrokeAlign: 0.45f,
+            RadicalBalancePull: 0.28f,
+            SpacingMultiplier: 0.94f,
+            BaselineGain: 0.58f,
+            HeightHarmonizeGain: 0.55f,
+            UseCustomWidth: true,
+            EntryWeight: 0.10f,
+            CornerWeight: 0.20f,
+            MidWeight: -0.08f,
+            ExitTaper: -0.38f,
+            VerticalBoost: 0.12f,
+            HorizontalSlim: -0.09f,
+            UniformPull: 0f,
+            MinScale: 0.62f,
+            MaxScale: 1.28f),
+        SmartScriptStyle.SoftBrush => new(
+            HorizontalLiftRad: -3.5f * DegToRad,
+            TargetLatinSlantRad: null,
+            RoundCorners: false,
+            SquareAspectPull: 0.22f,
+            TightenCenter: 0.10f,
+            ParallelStrokeAlign: 0.55f,
+            RadicalBalancePull: 0.38f,
+            SpacingMultiplier: 1.04f,
+            BaselineGain: 0.62f,
+            HeightHarmonizeGain: 0.58f,
+            UseCustomWidth: true,
+            EntryWeight: 0.24f,
+            CornerWeight: 0.32f,
+            MidWeight: -0.10f,
+            ExitTaper: -0.46f,
+            VerticalBoost: 0.22f,
+            HorizontalSlim: -0.12f,
+            UniformPull: 0f,
+            MinScale: 0.54f,
+            MaxScale: 1.38f),
+        SmartScriptStyle.Rounded => new(
+            HorizontalLiftRad: 0f,
+            TargetLatinSlantRad: 0f,
+            RoundCorners: true,
+            SquareAspectPull: 0.32f,
+            TightenCenter: 0f,
+            ParallelStrokeAlign: 0.35f,
+            RadicalBalancePull: 0.35f,
+            SpacingMultiplier: 1.07f,
+            BaselineGain: 0.78f,
+            HeightHarmonizeGain: 0.68f,
+            UseCustomWidth: true,
+            EntryWeight: 0.03f,
+            CornerWeight: 0.02f,
+            MidWeight: 0f,
+            ExitTaper: -0.06f,
+            VerticalBoost: 0f,
+            HorizontalSlim: 0f,
+            UniformPull: 0.72f,
+            MinScale: 0.88f,
+            MaxScale: 1.08f),
+        _ => new(
+            HorizontalLiftRad: 0f,
+            TargetLatinSlantRad: null,
+            RoundCorners: false,
+            SquareAspectPull: 0f,
+            TightenCenter: 0f,
+            ParallelStrokeAlign: 0f,
+            RadicalBalancePull: 0f,
+            SpacingMultiplier: 1f,
+            BaselineGain: 0.65f,
+            HeightHarmonizeGain: 0.50f,
+            UseCustomWidth: false,
+            EntryWeight: 0f,
+            CornerWeight: 0f,
+            MidWeight: 0f,
+            ExitTaper: 0f,
+            VerticalBoost: 0f,
+            HorizontalSlim: 0f,
+            UniformPull: 0f,
+            MinScale: 0.74f,
+            MaxScale: 1.18f),
+    };
 
     private sealed class StrokeWork
     {
@@ -281,6 +436,7 @@ public static class SmartScriptEngine
     {
         anyChanged = false;
         float strength = Math.Clamp(options.Strength, 0f, 1f);
+        var profile = GetStyleProfile(options.Style);
         var works = new List<StrokeWork>(strokes.Count);
         var output = new List<InkStroke>(strokes.Count);
         var workIndexByOutput = new int[strokes.Count];
@@ -296,8 +452,9 @@ public static class SmartScriptEngine
             float arc = stroke.ArcLength();
             var refinedPos = isMicro
                 ? raw
-                : RefineStrokeGeometry(raw, stroke.Attributes.BaseWidth, strength, options.StraightenStrokes, options.OptimizeCjk);
-            bool changed = !isMicro && HasMeaningfulDelta(raw, refinedPos);
+                : RefineStrokeGeometry(raw, stroke.Attributes.BaseWidth, strength, options.StraightenStrokes, options.OptimizeCjk, options.Style);
+            bool widthBeautify = profile.UseCustomWidth && !isMicro && stroke.Attributes.PressureCurve != PressureCurve.Const;
+            bool changed = !isMicro && (widthBeautify || HasMeaningfulDelta(raw, refinedPos));
             workIndexByOutput[i] = works.Count;
             works.Add(new StrokeWork
             {
@@ -311,7 +468,8 @@ public static class SmartScriptEngine
         }
 
         bool needLinePass = options.LevelBaseline || options.HarmonizeSlant || options.HarmonizeHeight
-            || options.HarmonizeSpacing || MathF.Abs(options.CharacterSpacing - 1f) > 0.01f
+            || options.HarmonizeSpacing || options.Style != SmartScriptStyle.Natural
+            || MathF.Abs(options.CharacterSpacing - 1f) > 0.01f
             || MathF.Abs(options.LineSpacing - 1f) > 0.01f;
 
         if (works.Count >= 2 && needLinePass)
@@ -329,7 +487,7 @@ public static class SmartScriptEngine
             if (wi < 0) continue;
             var work = works[wi];
             if (!work.Changed) continue;
-            output[i] = RebuildStroke(work.Source, work.Positions, strength, preserveOriginalWidths: false);
+            output[i] = RebuildStroke(work.Source, work.Positions, strength, preserveOriginalWidths: false, profile);
             anyChanged = true;
         }
         return output;
@@ -372,7 +530,16 @@ public static class SmartScriptEngine
         float baseWidth,
         float strength,
         bool straightenStrokes,
-        bool optimizeCjk)
+        bool optimizeCjk) =>
+        RefineStrokeGeometry(raw, baseWidth, strength, straightenStrokes, optimizeCjk, SmartScriptStyle.Natural);
+
+    public static Vector2[] RefineStrokeGeometry(
+        IReadOnlyList<Vector2> raw,
+        float baseWidth,
+        float strength,
+        bool straightenStrokes,
+        bool optimizeCjk,
+        SmartScriptStyle style)
     {
         int n = raw.Count;
         if (n < 4 || strength <= 0f)
@@ -382,8 +549,13 @@ public static class SmartScriptEngine
             return copy;
         }
 
-        // 1. Corner-preserving Savitzky-Golay denoising (does not blur sharp turns or CJK 90° folds).
-        var sg = ApplySavGol(raw, baseWidth, optimizeCjk);
+        var profile = GetStyleProfile(style);
+        bool roundCorners = profile.RoundCorners;
+        bool useFoldProtection = optimizeCjk && !roundCorners;
+        int chaikinRounds = roundCorners ? 4 : 3;
+
+        // 1. Corner-preserving Savitzky-Golay denoising (Rounded skips 90° fold pinning to soften turns).
+        var sg = ApplySavGol(raw, baseWidth, useFoldProtection, roundCorners);
 
         // 2. Deduplicate adjacent coinciding points.
         var unique = new List<Vector2>(n) { sg[0] };
@@ -404,8 +576,9 @@ public static class SmartScriptEngine
         {
             // A clean pen stroke often reduces to just its endpoints. Test the
             // full trace so a backtrack cannot masquerade as a straight line.
-            if (corners.Count == 2 && straightenStrokes &&
-                TryStraightenPiece(sg, baseWidth, strength, pinEndpoints: false, out var line, endpointsOnly: true))
+            if (corners.Count == 2 && straightenStrokes && !roundCorners &&
+                TryStraightenPiece(sg, baseWidth, strength, pinEndpoints: false, out var line, endpointsOnly: true,
+                    targetHorizontalAngleRad: profile.HorizontalLiftRad))
             {
                 var aligned = BlendByArcLength(raw, line, strength);
                 // Blend the free ends as well to avoid kinks at the pen tips.
@@ -423,8 +596,8 @@ public static class SmartScriptEngine
         {
             var incoming = corners[i] - corners[i - 1];
             var outgoing = corners[i + 1] - corners[i];
-            if (IsSharp(incoming, outgoing)
-                || (optimizeCjk && IsCjkFoldCorner(incoming, outgoing, minFoldLeg)))
+            if (IsSharpTurn(incoming, outgoing, roundCorners)
+                || (useFoldProtection && IsCjkFoldCorner(incoming, outgoing, minFoldLeg)))
             {
                 cuts.Add(i);
             }
@@ -434,7 +607,7 @@ public static class SmartScriptEngine
 
         bool closed = corners.Count > 4 && cuts.Count == 2
             && Vector2.Distance(corners[lastIdx], corners[0]) < tolerance * 2.5f
-            && !IsSharp(corners[0] - corners[lastIdx - 1], corners[1] - corners[0]);
+            && !IsSharpTurn(corners[0] - corners[lastIdx - 1], corners[1] - corners[0], roundCorners);
 
         var pieces = new List<Vector2[]>(cuts.Count);
         var pieceStraight = new List<bool>(cuts.Count);
@@ -442,7 +615,7 @@ public static class SmartScriptEngine
         {
             var ring = new Vector2[corners.Count - 1];
             for (int i = 0; i < ring.Length; i++) ring[i] = corners[i];
-            pieces.Add(Chaikin(ring, closed: true, rounds: 3));
+            pieces.Add(Chaikin(ring, closed: true, rounds: chaikinRounds));
             pieceStraight.Add(false);
         }
         else
@@ -456,14 +629,16 @@ public static class SmartScriptEngine
                 var piece = new Vector2[len];
                 for (int i = 0; i < len; i++) piece[i] = corners[start + i];
 
-                if (straightenStrokes && TryStraightenPiece(piece, baseWidth, strength, pinEndpoints: pieceCount > 1, out var straightened))
+                if (straightenStrokes && !roundCorners && TryStraightenPiece(
+                        piece, baseWidth, strength, pinEndpoints: pieceCount > 1, out var straightened,
+                        targetHorizontalAngleRad: profile.HorizontalLiftRad))
                 {
                     pieces.Add(straightened);
                     pieceStraight.Add(true);
                 }
                 else
                 {
-                    pieces.Add(Chaikin(piece, closed: false, rounds: 3));
+                    pieces.Add(Chaikin(piece, closed: false, rounds: chaikinRounds));
                     pieceStraight.Add(false);
                 }
             }
@@ -483,7 +658,7 @@ public static class SmartScriptEngine
     }
 
     private static bool TryStraightenPiece(Vector2[] piece, float baseWidth, float strength,
-        bool pinEndpoints, out Vector2[] result, bool endpointsOnly = false)
+        bool pinEndpoints, out Vector2[] result, bool endpointsOnly = false, float targetHorizontalAngleRad = 0f)
     {
         result = null;
         if (piece.Length < 2) return false;
@@ -512,9 +687,14 @@ public static class SmartScriptEngine
             float alignWeight = 0.65f * strength;
             if (nearHorizontal)
             {
-                float targetY = mid.Y;
-                startOut = new Vector2(p0.X, p0.Y + (targetY - p0.Y) * alignWeight);
-                endOut = new Vector2(p1.X, p1.Y + (targetY - p1.Y) * alignWeight);
+                float halfSpan = MathF.Abs(p1.X - p0.X) * 0.5f;
+                float lift = delta.X >= 0f && targetHorizontalAngleRad != 0f
+                    ? halfSpan * MathF.Tan(targetHorizontalAngleRad)
+                    : 0f;
+                float targetY0 = delta.X >= 0f ? mid.Y - lift : mid.Y + lift;
+                float targetY1 = delta.X >= 0f ? mid.Y + lift : mid.Y - lift;
+                startOut = new Vector2(p0.X, p0.Y + (targetY0 - p0.Y) * alignWeight);
+                endOut = new Vector2(p1.X, p1.Y + (targetY1 - p1.Y) * alignWeight);
             }
             else
             {
@@ -548,11 +728,12 @@ public static class SmartScriptEngine
         return true;
     }
 
-    private static bool IsSharp(Vector2 a, Vector2 b)
+    private static bool IsSharpTurn(Vector2 a, Vector2 b, bool roundCorners)
     {
         float denom = a.Length() * b.Length();
         if (denom < 1e-6f) return false;
-        return Vector2.Dot(a, b) <= -0.35f * denom; // >= ~110 deg turn
+        // Rounded style keeps only extreme reversals (>= ~135°) sharp so 90° folds curve smoothly.
+        return Vector2.Dot(a, b) <= (roundCorners ? -0.71f : -0.35f) * denom;
     }
 
     private static bool IsCjkFoldCorner(Vector2 a, Vector2 b, float minLegLength)
@@ -563,7 +744,7 @@ public static class SmartScriptEngine
         return Vector2.Dot(a, b) <= 0.25f * la * lb; // >= ~75 deg turn (protects 90° 横折/竖折)
     }
 
-    private static Vector2[] ApplySavGol(IReadOnlyList<Vector2> raw, float baseWidth, bool optimizeCjk)
+    private static Vector2[] ApplySavGol(IReadOnlyList<Vector2> raw, float baseWidth, bool optimizeCjk, bool roundCorners = false)
     {
         int n = raw.Count;
         var outPts = new Vector2[n];
@@ -583,7 +764,7 @@ public static class SmartScriptEngine
         {
             var incoming = raw[i] - raw[i - span];
             var outgoing = raw[i + span] - raw[i];
-            if (IsSharp(incoming, outgoing) || (optimizeCjk && IsCjkFoldCorner(incoming, outgoing, minLeg)))
+            if (IsSharpTurn(incoming, outgoing, roundCorners) || (optimizeCjk && IsCjkFoldCorner(incoming, outgoing, minLeg)))
             {
                 // Pick the sharpest vertex in the local neighborhood [i-1..i+1].
                 float dotHere = Vector2.Dot(incoming, outgoing) / MathF.Max(1e-6f, incoming.Length() * outgoing.Length());
@@ -1020,7 +1201,18 @@ public static class SmartScriptEngine
 
         UpdateLineBounds(line);
         AnalyzeLatinZones(line);
+        var profile = GetStyleProfile(options.Style);
         var linePivot = line.Bounds.Center;
+
+        // 0. Intra-character structural beautification (parallel H/V, radical balance, tight core, square proportion).
+        if (options.Style != SmartScriptStyle.Natural)
+        {
+            foreach (var cluster in line.BodyClusters)
+                BeautifyClusterStructure(cluster, line, profile, strength, options.StraightenStrokes);
+            UpdateLineBounds(line);
+            AnalyzeLatinZones(line);
+            linePivot = line.Bounds.Center;
+        }
 
         // 1. Robust trimmed least-squares leveling (CJK uses optical center, Latin protects descenders).
         if (options.LevelBaseline && (line.BodyClusters.Count >= 3 || line.Bounds.Width > line.CellSize * 2.2f))
@@ -1092,9 +1284,18 @@ public static class SmartScriptEngine
                         if (slantByCluster.TryGetValue(line.BodyClusters[k], out var s))
                             wordWeighted.Add(s);
                     }
-                    float targetSlant = wordWeighted.Count >= 2
-                        ? WeightedMedian(wordWeighted) * 0.65f + globalLatinSlant * 0.35f
-                        : globalLatinSlant;
+                    float targetSlant;
+                    if (profile.TargetLatinSlantRad is float styleSlant)
+                    {
+                        float wordSlant = wordWeighted.Count >= 2 ? WeightedMedian(wordWeighted) : globalLatinSlant;
+                        targetSlant = styleSlant * 0.62f + wordSlant * 0.38f;
+                    }
+                    else
+                    {
+                        targetSlant = wordWeighted.Count >= 2
+                            ? WeightedMedian(wordWeighted) * 0.65f + globalLatinSlant * 0.35f
+                            : globalLatinSlant;
+                    }
 
                     for (int k = idx; k < end; k++)
                     {
@@ -1182,7 +1383,7 @@ public static class SmartScriptEngine
                 {
                     float offset = targetCjkCenterY - GetCjkVisualCenterY(cluster);
                     if (MathF.Abs(offset) > 0.5f && MathF.Abs(offset) <= line.CellSize * 0.65f)
-                        dy = offset * 0.65f * strength;
+                        dy = offset * profile.BaselineGain * strength;
                 }
 
                 bool protectScale = cluster.IsFlatHorizontal || cluster.IsNarrowVertical;
@@ -1191,7 +1392,7 @@ public static class SmartScriptEngine
                     float ratio = cluster.Bounds.Height / line.CellSize;
                     if (ratio < 0.75f || ratio > 1.25f)
                     {
-                        float desired = Math.Clamp(MathF.Pow(1f / ratio, 0.5f * strength), 0.82f, 1.22f);
+                        float desired = Math.Clamp(MathF.Pow(1f / ratio, profile.HeightHarmonizeGain * strength), 0.82f, 1.22f);
                         if (MathF.Abs(desired - 1f) > 0.03f) scale = desired;
                     }
                 }
@@ -1204,7 +1405,7 @@ public static class SmartScriptEngine
                         ? (targetLatinBaselineY - line.XHeight) - cluster.Bounds.Top
                         : targetLatinBaselineY - cluster.BaselineY;
                     if (MathF.Abs(offset) > 0.5f && MathF.Abs(offset) <= line.CellSize * 0.65f)
-                        dy = offset * 0.65f * strength;
+                        dy = offset * profile.BaselineGain * strength;
                 }
 
                 bool protectScale = cluster.IsAscender || cluster.IsDescender || cluster.IsNarrowStem;
@@ -1213,7 +1414,7 @@ public static class SmartScriptEngine
                     float ratio = cluster.Bounds.Height / line.XHeight;
                     if (ratio < 0.72f || ratio > 1.30f)
                     {
-                        float desired = Math.Clamp(MathF.Pow(1f / ratio, 0.5f * strength), 0.82f, 1.22f);
+                        float desired = Math.Clamp(MathF.Pow(1f / ratio, profile.HeightHarmonizeGain * strength), 0.82f, 1.22f);
                         if (MathF.Abs(desired - 1f) > 0.03f) scale = desired;
                     }
                 }
@@ -1235,13 +1436,152 @@ public static class SmartScriptEngine
         }
 
         // 4. Contour-aware optical spacing & script-pair / punctuation kerning.
-        bool explicitSpacing = MathF.Abs(options.CharacterSpacing - 1f) > 0.01f;
+        float effectiveSpacing = Math.Clamp(options.CharacterSpacing * profile.SpacingMultiplier, 0.6f, 1.8f);
+        bool explicitSpacing = MathF.Abs(effectiveSpacing - 1f) > 0.01f;
         if ((options.HarmonizeSpacing || explicitSpacing) && line.LayoutClusters.Count >= 2)
         {
-            ApplyCharacterSpacing(line, options.CharacterSpacing, options.HarmonizeSpacing ? 0.60f * strength : 0f, MathF.Max(0.82f, strength));
+            ApplyCharacterSpacing(line, effectiveSpacing, options.HarmonizeSpacing ? 0.60f * strength : 0f, MathF.Max(0.82f, strength));
         }
 
         UpdateLineBounds(line);
+    }
+
+    private static void BeautifyClusterStructure(
+        GlyphCluster cluster,
+        LineLayout line,
+        StyleProfile profile,
+        float strength,
+        bool straightenStrokes)
+    {
+        if (cluster.Script != ClusterScript.Cjk) return;
+        float cellSize = line.CellSize;
+        if (cellSize < 8f) return;
+
+        // 1. Parallel horizontal/vertical alignment with calligraphic shoulder lift (抗肩).
+        if (profile.ParallelStrokeAlign > 0f && straightenStrokes && !profile.RoundCorners)
+        {
+            float maxTiltRad = 14f * DegToRad;
+            float maxRotateRad = 10f * DegToRad;
+            foreach (var work in cluster.Strokes)
+            {
+                if (work.IsMicro || work.Positions.Length < 2) continue;
+                var pts = work.Positions;
+                var p0 = pts[0];
+                var p1 = pts[^1];
+                float chord = Vector2.Distance(p0, p1);
+                float arc = 0f;
+                for (int i = 1; i < pts.Length; i++) arc += Vector2.Distance(pts[i - 1], pts[i]);
+                if (chord < cellSize * 0.22f || arc < 1e-4f || chord / arc < 0.90f) continue;
+
+                var d = p1 - p0;
+                float angle = MathF.Atan2(d.Y, d.X);
+                float delta = 0f;
+                if (d.X > 0f && MathF.Abs(angle) <= maxTiltRad)
+                    delta = profile.HorizontalLiftRad - angle;
+                else if (MathF.Abs(MathF.Abs(angle) - MathF.PI * 0.5f) <= maxTiltRad)
+                {
+                    float target = angle >= 0f ? MathF.PI * 0.5f : -MathF.PI * 0.5f;
+                    delta = target - angle;
+                }
+                else continue;
+
+                delta = Math.Clamp(delta * profile.ParallelStrokeAlign * strength, -maxRotateRad, maxRotateRad);
+                if (MathF.Abs(delta) < 0.008f) continue;
+                var pivot = (p0 + p1) * 0.5f;
+                ApplyStrokeTransform(work, Matrix3x2.CreateRotation(delta, pivot));
+            }
+            UpdateClusterMetrics(cluster);
+        }
+
+        // 2. Left-right radical vertical balancing (左右偏旁重心对齐).
+        if (profile.RadicalBalancePull > 0f && cluster.Strokes.Count >= 2)
+        {
+            float midX = cluster.Bounds.Center.X;
+            var left = new List<StrokeWork>();
+            var right = new List<StrokeWork>();
+            foreach (var work in cluster.Strokes)
+            {
+                if (work.Bounds.Center.X < midX) left.Add(work);
+                else right.Add(work);
+            }
+            if (left.Count > 0 && right.Count > 0)
+            {
+                float leftMaxRight = left.Max(w => w.Bounds.Right);
+                float rightMinLeft = right.Min(w => w.Bounds.Left);
+                if (leftMaxRight <= rightMinLeft + cellSize * 0.08f)
+                {
+                    float leftY = (left.Min(w => w.Bounds.Top) + left.Max(w => w.Bounds.Bottom)) * 0.5f;
+                    float rightY = (right.Min(w => w.Bounds.Top) + right.Max(w => w.Bounds.Bottom)) * 0.5f;
+                    float meanY = (leftY + rightY) * 0.5f;
+                    float maxShift = cellSize * 0.14f;
+                    float dl = Math.Clamp((meanY - leftY) * profile.RadicalBalancePull * strength, -maxShift, maxShift);
+                    float dr = Math.Clamp((meanY - rightY) * profile.RadicalBalancePull * strength, -maxShift, maxShift);
+                    if (MathF.Abs(dl) >= 0.4f)
+                    {
+                        var tl = Matrix3x2.CreateTranslation(0f, dl);
+                        foreach (var w in left) ApplyStrokeTransform(w, tl);
+                    }
+                    if (MathF.Abs(dr) >= 0.4f)
+                    {
+                        var tr = Matrix3x2.CreateTranslation(0f, dr);
+                        foreach (var w in right) ApplyStrokeTransform(w, tr);
+                    }
+                    if (MathF.Abs(dl) >= 0.4f || MathF.Abs(dr) >= 0.4f)
+                        UpdateClusterMetrics(cluster);
+                }
+            }
+        }
+
+        // 3. 中宫收紧: gently draw short interior strokes toward visual center.
+        if (profile.TightenCenter > 0f && cluster.Strokes.Count >= 3)
+        {
+            var center = new Vector2(cluster.Bounds.Center.X, GetCjkVisualCenterY(cluster));
+            float pull = profile.TightenCenter * strength;
+            bool moved = false;
+            foreach (var work in cluster.Strokes)
+            {
+                if (work.IsMicro || work.ArcLength >= cellSize * 0.55f) continue;
+                var offset = (center - work.Bounds.Center) * pull;
+                if (offset.LengthSquared() < 0.09f) continue;
+                ApplyStrokeTransform(work, Matrix3x2.CreateTranslation(offset));
+                moved = true;
+            }
+            if (moved) UpdateClusterMetrics(cluster);
+        }
+
+        // 4. Square-cell proportion regularization (方格比例规整).
+        if (profile.SquareAspectPull > 0f && !cluster.IsFlatHorizontal && !cluster.IsNarrowVertical
+            && cluster.Bounds.Height > 4f && cluster.Bounds.Width > 4f)
+        {
+            float aspect = cluster.Bounds.Width / cluster.Bounds.Height;
+            if (aspect < 0.72f || aspect > 1.24f)
+            {
+                float targetAspect = Math.Clamp(aspect, 0.82f, 1.14f);
+                float ratio = MathF.Sqrt(targetAspect / aspect);
+                float rawScaleX = Math.Clamp(ratio, 0.86f, 1.16f);
+                float rawScaleY = Math.Clamp(1f / ratio, 0.86f, 1.16f);
+                float blend = profile.SquareAspectPull * strength;
+                float scaleX = 1f + (rawScaleX - 1f) * blend;
+                float scaleY = 1f + (rawScaleY - 1f) * blend;
+                if (MathF.Abs(scaleX - 1f) > 0.015f || MathF.Abs(scaleY - 1f) > 0.015f)
+                {
+                    var pivot = new Vector2(cluster.Bounds.Center.X, GetCjkVisualCenterY(cluster));
+                    var transform = Matrix3x2.CreateTranslation(-pivot)
+                        * Matrix3x2.CreateScale(scaleX, scaleY)
+                        * Matrix3x2.CreateTranslation(pivot);
+                    ApplyClusterTransform(cluster, transform);
+                }
+            }
+        }
+    }
+
+    private static void ApplyStrokeTransform(StrokeWork work, Matrix3x2 transform)
+    {
+        var pts = work.Positions;
+        for (int i = 0; i < pts.Length; i++)
+            pts[i] = Vector2.Transform(pts[i], transform);
+        work.Bounds = ComputeBounds(pts, work.Source.Attributes.BaseWidth);
+        work.Changed = true;
     }
 
     private static float ComputeOpticalInset(GlyphCluster a, GlyphCluster b, float refSize, bool bothCjk)
@@ -2179,7 +2519,12 @@ public static class SmartScriptEngine
         UpdateClusterMetrics(cluster);
     }
 
-    private static InkStroke RebuildStroke(InkStroke source, Vector2[] refinedPositions, float strength, bool preserveOriginalWidths)
+    private static InkStroke RebuildStroke(
+        InkStroke source,
+        Vector2[] refinedPositions,
+        float strength,
+        bool preserveOriginalWidths,
+        StyleProfile profile = default)
     {
         var copy = new InkStroke(source.Attributes.Clone())
         {
@@ -2198,26 +2543,165 @@ public static class SmartScriptEngine
             for (int i = 0; i < n; i++)
                 if (source.Points[i].HasPressure) { hasHardwarePressure = true; break; }
         }
-        bool smoothHardware = hasHardwarePressure && !preserveOriginalWidths
-            && source.Attributes.PressureCurve != PressureCurve.Const && n >= 5;
-        bool modulateSpeed = !preserveOriginalWidths && !hasHardwarePressure
-            && source.Attributes.TaperKind != TaperKind.None
-            && source.Attributes.PressureCurve != PressureCurve.Const && n >= 4;
-        float[] hardwareWidths = smoothHardware ? SmoothHardwareWidths(source, strength) : null;
-        float[] speedScale = modulateSpeed ? ComputeSpeedWidthScale(refinedPositions, source.Attributes.BaseWidth, strength) : null;
+
+        float[] styledWidths = null;
+        float[] hardwareWidths = null;
+        float[] speedScale = null;
+        if (profile.UseCustomWidth && !preserveOriginalWidths && source.Attributes.PressureCurve != PressureCurve.Const && n >= 3)
+        {
+            styledWidths = ComputeStyleWidthProfile(source, refinedPositions, profile, strength, hasHardwarePressure);
+        }
+        else
+        {
+            bool smoothHardware = hasHardwarePressure && !preserveOriginalWidths
+                && source.Attributes.PressureCurve != PressureCurve.Const && n >= 5;
+            bool modulateSpeed = !preserveOriginalWidths && !hasHardwarePressure
+                && source.Attributes.TaperKind != TaperKind.None
+                && source.Attributes.PressureCurve != PressureCurve.Const && n >= 4;
+            hardwareWidths = smoothHardware ? SmoothHardwareWidths(source, strength) : null;
+            speedScale = modulateSpeed ? ComputeSpeedWidthScale(refinedPositions, source.Attributes.BaseWidth, strength) : null;
+        }
 
         for (int i = 0; i < n; i++)
         {
             var orig = source.Points[i];
             var pos = refinedPositions[i];
-            float width = hardwareWidths is not null
-                ? hardwareWidths[i]
-                : speedScale is not null ? MathF.Max(0.25f, orig.Width * speedScale[i]) : orig.Width;
+            float width = styledWidths is not null
+                ? styledWidths[i]
+                : hardwareWidths is not null
+                    ? hardwareWidths[i]
+                    : speedScale is not null ? MathF.Max(0.25f, orig.Width * speedScale[i]) : orig.Width;
             points[i] = new InkPoint(pos.X, pos.Y, orig.Pressure, width, orig.TimeMs, orig.HasPressure, orig.TiltX, orig.TiltY);
         }
         copy.RestorePoints(points);
         copy.Complete();
         return copy;
+    }
+
+    private static CalligraphyStrokeKind ClassifyCalligraphyStroke(Vector2[] pts, float baseWidth)
+    {
+        if (pts.Length < 3) return CalligraphyStrokeKind.Curved;
+        var delta = pts[^1] - pts[0];
+        float chord = delta.Length();
+        float arc = 0f;
+        for (int i = 1; i < pts.Length; i++) arc += Vector2.Distance(pts[i - 1], pts[i]);
+        if (arc < MathF.Max(8f, baseWidth * 2.5f) || chord < 1e-3f)
+            return CalligraphyStrokeKind.Curved;
+
+        if (chord / arc < 0.80f)
+        {
+            float minLeg = MathF.Max(6f, baseWidth * 2f);
+            int mid = pts.Length / 2;
+            var incoming = pts[mid] - pts[0];
+            var outgoing = pts[^1] - pts[mid];
+            if (IsCjkFoldCorner(incoming, outgoing, minLeg))
+                return CalligraphyStrokeKind.Fold;
+            return CalligraphyStrokeKind.Curved;
+        }
+
+        float angle = MathF.Atan2(delta.Y, delta.X) * (180f / MathF.PI);
+        float abs = MathF.Abs(angle);
+        if (abs <= 22f || abs >= 158f) return CalligraphyStrokeKind.Horizontal;
+        if (MathF.Abs(abs - 90f) <= 22f) return CalligraphyStrokeKind.Vertical;
+        if (angle is > 112f and < 158f) return CalligraphyStrokeKind.PieSweep;
+        if (angle is > 22f and < 68f) return CalligraphyStrokeKind.NaPress;
+        return CalligraphyStrokeKind.Curved;
+    }
+
+    private static float[] ComputeStyleWidthProfile(
+        InkStroke source,
+        Vector2[] refinedPositions,
+        StyleProfile profile,
+        float strength,
+        bool hasHardwarePressure)
+    {
+        int n = refinedPositions.Length;
+        float baseWidth = MathF.Max(0.5f, source.Attributes.BaseWidth);
+        var widths = new float[n];
+
+        if (profile.UniformPull > 0f)
+        {
+            // Rounded style: plump, consistent marker-like width with softly rounded ends.
+            float target = baseWidth * 1.02f;
+            float pull = Math.Clamp(profile.UniformPull * strength, 0f, 0.90f);
+            for (int i = 0; i < n; i++)
+            {
+                float origW = source.Points[i].Width > 0.1f ? source.Points[i].Width : baseWidth;
+                float blended = origW + (target - origW) * pull;
+                float endFactor = (i == 0 || i == n - 1) ? 1f - 0.06f * strength : 1f;
+                widths[i] = MathF.Max(0.25f, Math.Clamp(blended * endFactor, baseWidth * profile.MinScale, baseWidth * profile.MaxScale));
+            }
+            return widths;
+        }
+
+        var cum = CumulativeLengths(refinedPositions);
+        float totalLen = cum[^1];
+        if (totalLen <= baseWidth * 2f)
+        {
+            for (int i = 0; i < n; i++) widths[i] = MathF.Max(0.25f, source.Points[i].Width);
+            return widths;
+        }
+
+        var kind = ClassifyCalligraphyStroke(refinedPositions, baseWidth);
+        float reach = MathF.Min(baseWidth * 2.8f, totalLen * 0.24f);
+        float ramp = Smoothstep((totalLen / baseWidth - 2.5f) / 4.5f);
+        float[] baseWidths = hasHardwarePressure && n >= 5 ? SmoothHardwareWidths(source, strength) : null;
+        int back = 0;
+        int ahead = 0;
+
+        for (int i = 0; i < n; i++)
+        {
+            float s = cum[i];
+            float frac = s / totalLen;
+            var a = SampleAtArc(refinedPositions, cum, MathF.Max(0f, s - reach), ref back);
+            var b = SampleAtArc(refinedPositions, cum, MathF.Min(totalLen, s + reach), ref ahead);
+            var vIn = refinedPositions[i] - a;
+            var vOut = b - refinedPositions[i];
+            float norm = vIn.Length() * vOut.Length();
+            float turn = norm > 1e-3f ? Math.Clamp(1f - Vector2.Dot(vIn, vOut) / norm, 0f, 1f) : 0f;
+
+            var chord = b - a;
+            float chordLen = chord.Length();
+            float dirX = chordLen > 1e-3f ? chord.X / chordLen : 1f;
+            float dirY = chordLen > 1e-3f ? chord.Y / chordLen : 0f;
+            float dirLoad = profile.VerticalBoost * (dirY * dirY) + profile.HorizontalSlim * (dirX * dirX);
+
+            float entry = Smoothstep(s / MathF.Max(1f, 1.5f * reach));
+            float exitWindow = kind == CalligraphyStrokeKind.PieSweep
+                ? MathF.Max(reach, totalLen * 0.38f)
+                : MathF.Max(1f, 2.2f * reach);
+            float exit = Smoothstep((totalLen - s) / exitWindow);
+            float speed = entry * exit * (1f - turn);
+
+            float strokeAccent = 0f;
+            if (kind == CalligraphyStrokeKind.NaPress)
+            {
+                float d = (frac - 0.72f) / 0.16f;
+                strokeAccent = 0.16f * MathF.Exp(-d * d);
+            }
+
+            float load = profile.EntryWeight * (1f - entry)
+                + profile.CornerWeight * turn
+                + profile.MidWeight * speed
+                + profile.ExitTaper * (1f - exit)
+                + dirLoad
+                + strokeAccent;
+            float styleScale = Math.Clamp(1f + strength * ramp * load, profile.MinScale, profile.MaxScale);
+
+            if (hasHardwarePressure)
+            {
+                float hw = baseWidths is not null ? baseWidths[i] : source.Points[i].Width;
+                widths[i] = MathF.Max(0.25f, hw * (1f + (styleScale - 1f) * 0.48f));
+            }
+            else
+            {
+                float refW = source.Attributes.TaperKind == TaperKind.None
+                    ? baseWidth
+                    : MathF.Max(baseWidth * 0.5f, source.Points[i].Width > 0.1f ? source.Points[i].Width * 0.35f + baseWidth * 0.65f : baseWidth);
+                widths[i] = MathF.Max(0.25f, refW * styleScale);
+            }
+        }
+        return widths;
     }
 
     private static float[] SmoothHardwareWidths(InkStroke source, float strength)

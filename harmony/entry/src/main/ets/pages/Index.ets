@@ -152,9 +152,12 @@ import {
   sceneCommandForStroke,
   Invalidation,
   SmartScriptApplyResult,
-  SmartScriptMorphEvent
+  SmartScriptMorphEvent,
+  AdvancedSelectionMode
 } from '@inkcanvas/ink';
-import type { DrawCommand, HandlePoint, SceneSelectionInput, ISelectionElement, SmartScriptJob } from '@inkcanvas/ink';
+import type { DrawCommand, HandlePoint, SceneSelectionInput, ISelectionElement, SmartScriptJob, AdvancedSelectionState,
+  AdvancedSelectionOverlay } from '@inkcanvas/ink';
+import { AdvancedSelectionPanel } from './AdvancedSelectionPanel';
 import type { AnnotatedPdfResult, PagePlacement } from '@inkcanvas/platform';
 import { InkStroke, InkColor, InkDocument, parseSettings, stringifySettings, createDefaultSettings, matrixToArray, transformPointByMatrix, PenNib, calibrationMultiplier, normalizePenOffset, PEN_OFFSET_LIMIT, toTaperKind, toPenStyle, toEraserRadius, resetToRecommendation, TaperKind, placeToolbar, summarizeInk, recognizeFromText, buildLectureNotes, shapeSnapOptions, t, languageTags, languageNativeName } from '@inkcanvas/core';
 import { SmartScriptMode, SmartScriptStyle, smartScriptOptions, refineReaderPen, StrokePathMode, PressureCurve,
@@ -286,7 +289,8 @@ import { easyTierNetworks } from './EasyTierNetwork';
 import { MobilePlugins } from '@inkcanvas/features';
 import type { MobileDependency, MobilePlugin } from '@inkcanvas/features';
 import { mobilePluginForCommand, readDisabledMobilePlugins, revokedMobilePlugins, writeDisabledMobilePlugins,
-  PLUGIN_INKCAST, PLUGIN_EASYTIER, PLUGIN_CLOUD, PLUGIN_GEOMETRY, PLUGIN_VISUALIZER, PLUGIN_PHYSICS } from './MobilePluginPreferences';
+  PLUGIN_INKCAST, PLUGIN_EASYTIER, PLUGIN_CLOUD, PLUGIN_GEOMETRY, PLUGIN_VISUALIZER, PLUGIN_PHYSICS,
+  PLUGIN_SHAPE_EXPANSION } from './MobilePluginPreferences';
 import { ClassroomPanel } from './ClassroomPanel';
 import { ClassroomScores } from './ClassroomMath';
 import { LotteryPanel } from './LotteryPanel';
@@ -595,6 +599,9 @@ struct Index {
   @State selectionBarPage: string = '';
   @State selectionBarParent: string = '';
   @State selectionTransformActive: boolean = false;
+  @State advancedTransforms: boolean = false;
+  @State advancedSelectionUi: AdvancedSelectionState | null = null;
+  @State advancedSelectionReady: boolean = false;
   @State selectionOrderAvailable: boolean[] = [false, false, false, false];
   @State hasInkSelection: boolean = false;
   @State private hasHandwritingSelection: boolean = false;
@@ -1432,6 +1439,9 @@ struct Index {
   }
 
   private refreshMobilePluginTools(): void {
+    this.advancedTransforms = MobilePlugins.available(PLUGIN_SHAPE_EXPANSION, 'selection.transforms.v1',
+      this.disabledMobilePlugins, this.unavailableMobilePlugins());
+    this.controller.AdvancedSelectionEnabled = this.advancedTransforms;
     this.blockedPluginTools = ['visualizer', 'boardCloud', 'watchCloudPresentation', 'publishCloudScreen',
       'geometryConstruction', 'inkCast', 'physicsLab'].filter((id: string) => {
       if (id === 'watchCloudPresentation') return !this.cloudWatchAvailable();
@@ -2870,7 +2880,8 @@ struct Index {
         .height('100%')
         .hitTestBehavior(HitTestMode.None)
         .onReady(() => { this.drawLassoOverlay(); })
-      if ((this.selectionToolbarOpen || this.selectionMultiMode) && !this.selectionModeOpen && !this.regionSelectionActive &&
+      if ((this.selectionToolbarOpen || this.selectionMultiMode) && this.advancedSelectionUi === null &&
+        !this.selectionModeOpen && !this.regionSelectionActive &&
         !this.selectionTransformActive &&
         !this.mobileSheet && !this.presentationFullscreen && !this.assistantOpen) {
         SelectionBar({
@@ -2883,11 +2894,25 @@ struct Index {
           historyRevision: this.selectionToolbarHistory,
           characterSpacing: $selectionCharacterSpacing, lineSpacing: $selectionLineSpacing,
           arrangeAvailable: this.selectionOrderAvailable,
+          advancedTransforms: this.advancedTransforms,
           onCommand: (key: string) => this.handleSelectionCommand(key),
           onColor: (packed: number) => this.recolorSelection(packed),
           onArrange: (layer: number) => this.controller.ArrangeSelection(layer)
         }).position({ x: this.selectionToolbarX, y: this.selectionToolbarY })
           .transition(overlayTransition(this.isMotionReduced()))
+      }
+
+      if (this.advancedSelectionUi !== null && !this.settingsOpen && !this.mobileSheet && !this.selectionModeOpen) {
+        AdvancedSelectionPanel({ state: this.advancedSelectionUi, canApply: this.advancedSelectionReady,
+          dark: this.dark, widthVp: this.advancedPanelWidth(), shortWindow: this.windowHeight < 420,
+          onMode: (mode: AdvancedSelectionMode) => { this.controller.BeginAdvancedSelection(mode); },
+          onCenter: () => { this.controller.SetAdvancedRotationCenterToSelection(); },
+          onAngle: (angle: number) => { this.controller.SetAdvancedRotationAngle(angle); },
+          onBack: () => { this.controller.CancelAdvancedSelection(); },
+          onApply: () => {
+            if (this.controller.CommitAdvancedSelection()) this.selectionBarPage = '';
+          }
+        }).position({ x: 10, y: this.writingLayout() ? this.writingTop() + 60 : 69 }).zIndex(19)
       }
 
       if (this.selectionModeOpen) {
@@ -4722,6 +4747,7 @@ struct Index {
   }
 
   onPageHide(): void {
+    this.controller.CancelAdvancedSelection(false);
     this.stopBoardShapeHold();
     this.controller.CancelHeldRecognition();
     this.closeMobilePalmCalibration();
@@ -4947,6 +4973,7 @@ struct Index {
     if (this.paletteOpen) { this.paletteOpen = false; return true; }
     if (this.selectionModeOpen) { this.selectionModeOpen = false; return true; }
     if (this.boardNavigatorOpen) { this.boardNavigatorOpen = false; return true; }
+    if (this.controller.CancelAdvancedSelection()) return true;
     if (this.selectionBarPage !== '') {
       this.selectionBarPage = parentSelectionPage(this.selectionBarPage, this.selectionBarParent);
       return true;
@@ -6260,6 +6287,7 @@ struct Index {
   @Builder
   private MobilePluginSetting(plugin: MobilePlugin) {
     SettingsSwitch({ dark: this.dark, label: this.mobilePluginLabel(plugin), checked: !this.disabledMobilePlugins.includes(plugin.id),
+      commandIcon: plugin.id === PLUGIN_SHAPE_EXPANSION ? WindowsGlyph.ShapesWpf : 0,
       isEnabled: this.canChangeMobilePlugin(plugin), onChanged: (value: boolean) => this.setMobilePlugin(plugin, value) })
       .id(settingControlId(settingItemId(plugin.nameKey)))
       .border({ radius: 8, width: this.settingBorder(plugin.nameKey), color: themeTokens(this.dark).accent })
@@ -8014,6 +8042,12 @@ struct Index {
     this.selectionToolbarY = placed[1];
   }
 
+  private advancedPanelWidth(): number {
+    const viewport = selectionSpace(this.windowWidth, this.windowHeight, this.presentationFullscreen,
+      this.collapsed, this.pdfSearchOpen, this.boardOpen ? this.boardArea() : undefined);
+    return Math.max(1, Math.min(400, viewport.work[2] - viewport.work[0]));
+  }
+
   // 选区工具条动作（G3：Recolor/ScaleWidth/RestoreWidth/Delete/克隆开关/取消）。
   private handleSelectionCommand(key: string): void {
     if (key.startsWith('selectionRotate:')) {
@@ -8024,6 +8058,8 @@ struct Index {
       return;
     }
     switch (key) {
+      case 'advancedRotate': this.controller.BeginAdvancedSelection(AdvancedSelectionMode.Rotate); break;
+      case 'advancedSymmetry': this.controller.BeginAdvancedSelection(AdvancedSelectionMode.PointReflection); break;
       case 'selectionShrink': this.transformSelected(createScaleMatrix(0.8, 0.8), 'shrink selection'); break;
       case 'selectionEnlarge': this.transformSelected(createScaleMatrix(1.25, 1.25), 'enlarge selection'); break;
       case 'selectionFlipX': this.transformSelected(createScaleMatrix(-1, 1), 'flip horizontal'); break;
@@ -10259,6 +10295,12 @@ struct Index {
         tiltY,
         pressure.HasPressure
       );
+      if (this.controller.AdvancedSelection !== null) {
+        if (event.type === TouchType.Down) this.controller.onPointerDown(sample);
+        else if (event.type === TouchType.Move) this.controller.onPointerMove(sample);
+        else this.controller.onPointerUp(sample, event.type === TouchType.Cancel);
+        continue;
+      }
       if ((this.boardOpen || this.mode === 'courseware') && this.settings.gesture.singleFingerPan &&
         sample.Kind === PointerKind.Touch && this.controller.Tool !== InkTool.Select &&
         this.controller.Tool !== InkTool.Shape &&
@@ -10507,6 +10549,10 @@ struct Index {
     if (regionActive !== this.regionSelectionActive) this.regionSelectionActive = regionActive;
     const transformActive = this.controller.SelectionTransformActive;
     if (transformActive !== this.selectionTransformActive) this.selectionTransformActive = transformActive;
+    const advanced = this.controller.AdvancedSelection;
+    if (this.advancedSelectionUi !== advanced) this.advancedSelectionUi = advanced;
+    const advancedReady = this.controller.CanApplyAdvancedSelection;
+    if (this.advancedSelectionReady !== advancedReady) this.advancedSelectionReady = advancedReady;
     if (this.writingPages && this.boardOpen && !this.writingFocus && this.controller.ActiveStroke === null &&
       this.railVersion !== this.controller.Document.Version) {
       this.railVersion = this.controller.Document.Version;
@@ -10533,6 +10579,67 @@ struct Index {
     }
     this.paintInkScene();
     if (this.renderer !== null) this.updateAssistantCardPosition();
+  }
+
+  private selectionScreenCorners(bounds: Rect, pose: Matrix3x2, view: Matrix3x2): HandlePoint[] {
+    const matrix = multiplyMatrix(pose, view);
+    return [[bounds.Left, bounds.Top], [bounds.Right, bounds.Top], [bounds.Right, bounds.Bottom],
+      [bounds.Left, bounds.Bottom]].map((xy: number[]): HandlePoint => {
+      const p = transformPointByMatrix(matrix, xy[0], xy[1]);
+      return { X: p.X, Y: p.Y };
+    });
+  }
+
+  private advancedSelectionPaint(state: AdvancedSelectionState): AdvancedSelectionOverlay | null {
+    if (state.First === null) return null;
+    const view = this.controller.ViewTransform;
+    const first = transformPointByMatrix(view, state.First.X, state.First.Y);
+    const guides: HandlePoint[] = [{ X: first.X, Y: first.Y }];
+    const reference = state.Mode === AdvancedSelectionMode.Rotate ? this.controller.AdvancedRotationHandle : state.Second;
+    if (reference !== null) {
+      const second = transformPointByMatrix(view, reference.X, reference.Y);
+      guides.push({ X: second.X, Y: second.Y });
+    }
+    const ghostInk: DrawCommand[] = [];
+    const ghostFrames: HandlePoint[][] = [];
+    const matrix = state.Matrix;
+    if (state.CanApply) {
+      const bounds = this.controller.AdvancedSelectionBounds;
+      if (bounds !== null) ghostFrames.push(this.selectionScreenCorners(bounds, matrix, view));
+      const strokes = this.controller.Selection;
+      if (strokes.length <= 64 && strokes.reduce((count: number, stroke: InkStroke): number => count + stroke.Count, 0) <= 2048) {
+        let vertices = 8192;
+        for (const stroke of strokes) {
+          const command = sceneCommandForStroke(stroke, this.inkSmoothEnabled, matrix);
+          for (const contour of command.Contours) vertices -= contour.length;
+          if (vertices < 0) {
+            ghostInk.length = 0;
+            break;
+          }
+          command.Color = 0x9955B6FF;
+          ghostInk.push(command);
+        }
+      }
+      const elements = this.controller.SelectedElements;
+      if (elements.length > 1 && elements.length <= 32) {
+        for (const element of elements) {
+          if (!element.isPresent()) continue;
+          const frame = element.getFrame();
+          ghostFrames.push(this.selectionScreenCorners(frame.Bounds, multiplyMatrix(frame.Transform, matrix), view));
+        }
+      }
+    }
+    let left = first.X, right = first.X, top = first.Y, bottom = first.Y;
+    for (const group of [guides, ...ghostFrames]) {
+      for (const p of group) {
+        left = Math.min(left, p.X);
+        top = Math.min(top, p.Y);
+        right = Math.max(right, p.X);
+        bottom = Math.max(bottom, p.Y);
+      }
+    }
+    return { Bounds: [left - 12, top - 12, right + 12, bottom + 12], Guides: guides,
+      GhostInk: ghostInk, GhostFrames: ghostFrames };
   }
 
   private paintInkScene(morphFrame: boolean = false): void {
@@ -10584,7 +10691,7 @@ struct Index {
     if (this.selectionToolbarOpen && (animatedSelection || this.animatedSelectionToolbar)) this.updateSelectionToolbarPosition();
     this.animatedSelectionToolbar = animatedSelection;
     let selection: SceneSelectionInput | null = null;
-    if (this.controller.HasSelection && !this.regionSelectionActive) {
+    if (this.controller.HasSelection && !this.regionSelectionActive && this.advancedSelectionUi === null) {
       const frame = this.controller.selectionFrameSummary(animatedSelection);
       const b = frame.Bounds;
       const m = frame.Transform;
@@ -10616,6 +10723,7 @@ struct Index {
       committed, null, selection, view,
       previewCommands, marquee
     );
+    if (this.advancedSelectionUi !== null) scene.AdvancedSelection = this.advancedSelectionPaint(this.advancedSelectionUi);
     if (selection !== null && this.controller.MultiSelect) {
       const strokes = this.controller.Selection;
       let outlineBudget = 16384;
@@ -10642,14 +10750,7 @@ struct Index {
         for (const element of elements) {
           if (!element.isPresent()) continue;
           const frame = element.getFrame();
-          const b = frame.Bounds;
-          const corners: HandlePoint[] = [];
-          for (const xy of [[b.Left, b.Top], [b.Right, b.Top], [b.Right, b.Bottom], [b.Left, b.Bottom]]) {
-            const world = transformPointByMatrix(frame.Transform, xy[0], xy[1]);
-            const point = transformPointByMatrix(this.controller.ViewTransform, world.X, world.Y);
-            corners.push({ X: point.X, Y: point.Y });
-          }
-          scene.SelectedElementFrames.push(corners);
+          scene.SelectedElementFrames.push(this.selectionScreenCorners(frame.Bounds, frame.Transform, this.controller.ViewTransform));
         }
       }
     }

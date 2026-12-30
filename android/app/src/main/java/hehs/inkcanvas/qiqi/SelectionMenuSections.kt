@@ -2,17 +2,20 @@ package hehs.inkcanvas.qiqi
 
 import android.graphics.Bitmap
 import android.graphics.Color
+import hehs.inkcanvas.qiqi.board.AdvancedSelectionMode
 import hehs.inkcanvas.qiqi.board.Affine
 import hehs.inkcanvas.qiqi.board.BoardSelectionImage
 import hehs.inkcanvas.qiqi.board.InkTool
 import hehs.inkcanvas.qiqi.board.SelectionLayerOrder
 import hehs.inkcanvas.qiqi.features.target
+import hehs.inkcanvas.qiqi.plugins.NativePluginRuntime
 import java.io.File
 import java.io.FileNotFoundException
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
+import kotlin.math.roundToInt
 
 internal enum class SelectionToolbarSection { CLONE, STYLE, TRANSFORM, LAYERS, DELETE }
 
@@ -60,6 +63,14 @@ internal fun BoardMenus.selectionTransform(widthEditable: Boolean, back: (() -> 
             }.apply { getChildAt(0).rotation = 90f })
         }
         add(mirrors)
+        if (canAdvanceSelection()) choices(
+            InkChoice(tr("controls.selectionToolbar.advancedRotate"), "Rotate") {
+                if (startAdvancedSelection(AdvancedSelectionMode.ROTATE)) dismiss()
+            },
+            InkChoice(tr("controls.selectionToolbar.symmetry"), "LRSwitch") {
+                selectionSymmetry { selectionTransform(widthEditable, back) }
+            },
+        )
         if (widthEditable) {
             divider()
             choices(
@@ -67,6 +78,43 @@ internal fun BoardMenus.selectionTransform(widthEditable: Boolean, back: (() -> 
                 InkChoice(tr("controls.selectionToolbar.thinner"), "ChromeMinimize") { board.adjustSelectionWidth(.8f) },
             )
         }
+    }
+}
+
+private fun BoardMenus.canAdvanceSelection() = selecting && board.hasSelection &&
+    host.features.nativePlugins.available(NativePluginRuntime.SHAPE_EXPANSION, NativePluginRuntime.SELECTION_TRANSFORMS)
+
+internal fun BoardMenus.startAdvancedSelection(mode: AdvancedSelectionMode) =
+    canAdvanceSelection() && board.beginAdvancedSelection(mode)
+
+internal fun BoardMenus.applyAdvancedSelection() {
+    if (canAdvanceSelection()) board.applyAdvancedSelection() else board.cancelAdvancedSelection()
+}
+
+private fun BoardMenus.selectionSymmetry(back: () -> Unit) {
+    host.sheet(tr("controls.selectionToolbar.symmetry")) {
+        parent(back)
+        choices(
+            InkChoice(tr("controls.selectionToolbar.pointSymmetry"), "SelectionTarget") {
+                if (startAdvancedSelection(AdvancedSelectionMode.POINT_REFLECTION)) dismiss()
+            },
+            InkChoice(tr("controls.selectionToolbar.axisSymmetry"), "LRSwitch") {
+                if (startAdvancedSelection(AdvancedSelectionMode.AXIS_REFLECTION)) dismiss()
+            },
+        )
+    }
+}
+
+internal fun BoardMenus.advancedSelectionAngle() {
+    val session = board.advancedSelection?.takeIf { it.transform.mode == AdvancedSelectionMode.ROTATE } ?: return
+    host.sheet(tr("controls.selectionToolbar.rotationAngle")) {
+        slider(tr("controls.selectionToolbar.rotationAngle"), session.transform.degrees.roundToInt(), -180..180, "°") {
+            if (board.advancedSelection === session && canAdvanceSelection()) {
+                session.setAngle(it.toFloat())
+                board.refreshAdvancedSelection()
+            }
+        }
+        command(InkChoice(tr("modules.geometry.workbench.done"), "CheckMark") { dismiss() })
     }
 }
 

@@ -59,6 +59,15 @@ public sealed partial class SettingsWindow
                 Loc.T("settings.writing.pressureCurve.pow2"),
                 Loc.T("settings.writing.pressureCurve.pow3"),
             }, () => (int)S.Canvas.PressureCurve, i => S.Canvas.PressureCurve = (PressureCurve)i));
+        _content.Children.Add(SliderRow(Loc.T("settings.writing.pressureSensitivity.title"),
+            () => Math.Round((S.Canvas.PressureSensitivity ?? 1.0) * 100), 50, 180,
+            v => S.Canvas.PressureSensitivity = Math.Abs(v - 100) < 0.5 ? null : v / 100.0, 5, unit: "%", presets: new[] { 100d }));
+        _content.Children.Add(SliderRow(Loc.T("settings.writing.pressureMin.title"),
+            () => Math.Round((S.Canvas.PressureMinimum ?? 0.0) * 100), 0, 35,
+            v => S.Canvas.PressureMinimum = v <= 0.5 ? null : v / 100.0, 5, unit: "%", presets: new[] { 0d }));
+        _content.Children.Add(SliderRow(Loc.T("settings.writing.pressureMax.title"),
+            () => Math.Round((S.Canvas.PressureMaximum ?? 1.0) * 100), 60, 100,
+            v => S.Canvas.PressureMaximum = v >= 99.5 ? null : v / 100.0, 5, unit: "%", presets: new[] { 100d }));
         _content.Children.Add(ComboRow(Loc.T("settings.writing.smartScript.title"), new[]
             {
                 Loc.T("settings.writing.smartScript.off"),
@@ -66,7 +75,25 @@ public sealed partial class SettingsWindow
                 Loc.T("settings.writing.smartScript.balanced"),
                 Loc.T("settings.writing.smartScript.strong"),
             }, () => (int)S.Canvas.SmartScript, i => S.Canvas.SmartScript = (SmartScriptMode)i));
+        _content.Children.Add(ComboRow(Loc.T("settings.writing.smartScript.style"), new[]
+            {
+                Loc.T("settings.writing.smartScript.styleNatural"),
+                Loc.T("settings.writing.smartScript.stylePrint"),
+                Loc.T("settings.writing.smartScript.styleRunning"),
+                Loc.T("settings.writing.smartScript.styleSoftBrush"),
+                Loc.T("settings.writing.smartScript.styleRounded"),
+            }, () => (int)S.Canvas.SmartScriptStyle, i => S.Canvas.SmartScriptStyle = (SmartScriptStyle)i));
         _content.Children.Add(InfoRow(Loc.T("settings.writing.smartScript.note")));
+        _content.Children.Add(SliderRow(Loc.T("settings.writing.smartScript.characterSpacing"),
+            () => Math.Round((S.Canvas.SmartScriptCharacterSpacing ?? 1.0) * 100), 60, 180,
+            v => S.Canvas.SmartScriptCharacterSpacing = v / 100.0, 5, unit: "%", presets: new[] { 100d }));
+        _content.Children.Add(SliderRow(Loc.T("settings.writing.smartScript.lineSpacing"),
+            () => Math.Round((S.Canvas.SmartScriptLineSpacing ?? 1.0) * 100), 80, 200,
+            v => S.Canvas.SmartScriptLineSpacing = v / 100.0, 5, unit: "%", presets: new[] { 100d }));
+        _content.Children.Add(ToggleRow(Loc.T("settings.writing.smartScript.straightenStrokes"),
+            () => S.Canvas.SmartScriptStraightenStrokes ?? true, v => S.Canvas.SmartScriptStraightenStrokes = v));
+        _content.Children.Add(ToggleRow(Loc.T("settings.writing.smartScript.alignLines"),
+            () => S.Canvas.SmartScriptAlignLines ?? true, v => S.Canvas.SmartScriptAlignLines = v));
         _content.Children.Add(SliderRow(Loc.T("settings.writing.penWidth.title"),
             () => S.Canvas.InkWidth, 0.5, 15, v => S.Canvas.InkWidth = v, 0.5));
         _content.Children.Add(ToggleRow(Loc.T("settings.writing.cursor.title"), () => S.Canvas.IsShowCursor, value => S.Canvas.IsShowCursor = value));
@@ -121,6 +148,7 @@ public sealed partial class SettingsWindow
         var attributes = _services.OverlayInk.GetDrawingAttributes(false);
         attributes.PathMode = Enum.IsDefined(S.Canvas.StrokePathMode) ? S.Canvas.StrokePathMode : StrokePathMode.Simple;
         attributes.PressureCurve = Enum.IsDefined(S.Canvas.PressureCurve) ? S.Canvas.PressureCurve : PressureCurve.Linear;
+        attributes.PressureCalibration = S.Canvas.GetPressureCalibration();
         attributes.InkWash = S.Canvas.InkWash.Normalize();
         attributes.BaseWidth = (float)(attributes.EffectiveTaper == TaperKind.InkWash
             ? Math.Clamp(S.Canvas.InkWashWidth, 1, 120)

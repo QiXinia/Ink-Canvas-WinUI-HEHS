@@ -43,7 +43,8 @@ public sealed partial class SelectionToolbar : UserControl
         _actions.Children.Add(Button(Loc.T("controls.selectionToolbar.layers"),"\uF7BE", () => ToggleSection("layers", Loc.T("controls.selectionToolbar.layers"), BuildLayers)));
         _actions.Children.Add(Button(Loc.T("controls.selectionToolbar.more"),"\uE833", () => ToggleSection("more", Loc.T("controls.selectionToolbar.more"), () =>
         {
-            var smartScript = Button(Loc.T("controls.selectionToolbar.smartScript"), Glyphs.Assistant, () => { ClosePanels(); Controller.RefineSelectionWithSmartScript(); });
+            var smartScript = Button(Loc.T("controls.selectionToolbar.smartScript"), Glyphs.Assistant,
+                () => ToggleSection("smartScript", Loc.T("controls.selectionToolbar.smartScript"), BuildSmartScript));
             smartScript.IsEnabled = Controller.HasHandwritingSelection;
             var panel = new StackPanel
             {
@@ -307,6 +308,67 @@ public sealed partial class SelectionToolbar : UserControl
             };
             panel.Children.Add(check);
         }
+    }
+
+    private UIElement BuildSmartScript()
+    {
+        var panel = new StackPanel { Spacing = 4, Padding = new Thickness(6, 4, 6, 6) };
+        bool enabled = Controller.HasHandwritingSelection;
+        var beautify = Button(Loc.T("controls.selectionToolbar.smartScriptApply"), Glyphs.Assistant, () =>
+        {
+            Controller.RefineSelectionWithSmartScript();
+            Refresh();
+        });
+        beautify.IsEnabled = enabled;
+        panel.Children.Add(new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 4,
+            Children = { beautify },
+        });
+        var styles = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2 };
+        foreach (var (key, style, glyph) in new[]
+        {
+            ("controls.selectionToolbar.styleNatural", SmartScriptStyle.Natural, "\uE70F"),
+            ("controls.selectionToolbar.stylePrint", SmartScriptStyle.Print, "\uE8D2"),
+            ("controls.selectionToolbar.styleRunning", SmartScriptStyle.Running, "\uE76D"),
+            ("controls.selectionToolbar.styleSoftBrush", SmartScriptStyle.SoftBrush, "\uEE56"),
+            ("controls.selectionToolbar.styleRounded", SmartScriptStyle.Rounded, "\uE91F"),
+        })
+        {
+            var chosen = style;
+            var btn = Button(Loc.T(key), glyph, () =>
+            {
+                Controller.RefineSelectionWithSmartScript(styleOverride: chosen);
+                Refresh();
+            });
+            btn.IsEnabled = enabled;
+            styles.Children.Add(btn);
+        }
+        panel.Children.Add(styles);
+        panel.Children.Add(new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 2,
+            Children =
+            {
+                Button(Loc.T("controls.selectionToolbar.charTighter"), "\uEBCB", () => Controller.AdjustSelectionSpacing(characterSpacing: 0.85f)),
+                Button(Loc.T("controls.selectionToolbar.charStandard"), "\uF1A0", () => Controller.AdjustSelectionSpacing(characterSpacing: 1.0f)),
+                Button(Loc.T("controls.selectionToolbar.charWider"), "\uF10A", () => Controller.AdjustSelectionSpacing(characterSpacing: 1.20f)),
+            },
+        });
+        panel.Children.Add(new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 2,
+            Children =
+            {
+                Button(Loc.T("controls.selectionToolbar.lineTighter"), "\uEBCB", () => Controller.AdjustSelectionSpacing(lineSpacing: 0.88f)),
+                Button(Loc.T("controls.selectionToolbar.lineStandard"), "\uF1A0", () => Controller.AdjustSelectionSpacing(lineSpacing: 1.0f)),
+                Button(Loc.T("controls.selectionToolbar.lineWider"), "\uF10A", () => Controller.AdjustSelectionSpacing(lineSpacing: 1.18f)),
+            },
+        });
+        return panel;
     }
 
     private UIElement BuildShapeLines()

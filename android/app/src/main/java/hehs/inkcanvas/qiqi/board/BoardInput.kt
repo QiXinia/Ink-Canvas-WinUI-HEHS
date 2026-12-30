@@ -62,7 +62,7 @@ internal class BoardInput(
     private val contactAt: (MotionEvent, View, Int, Int) -> TouchContact? = MotionEvent::touchContact,
 ) {
     private enum class Mode {
-        IDLE, PEN, SHAPE, ERASE, ERASE_LASSO, MOVE, SCALE, ROTATE, BOX, LASSO, PAN, PINCH, RESIZE, LASER,
+        IDLE, PEN, SHAPE, ERASE, ERASE_LASSO, MOVE, SCALE, ROTATE, BOX, LASSO, PAN, PINCH, RESIZE, LASER, ADVANCED,
         PALM_CANDIDATE, PALM_ERASE, CONTACT_REJECTED,
     }
     private enum class Handle(val x: Float, val y: Float) {
@@ -111,7 +111,7 @@ internal class BoardInput(
         }
     val active get() = mode != Mode.IDLE
     val selectionInteraction get() = when (mode) {
-        Mode.BOX, Mode.LASSO, Mode.MOVE, Mode.SCALE, Mode.ROTATE, Mode.RESIZE -> true
+        Mode.BOX, Mode.LASSO, Mode.MOVE, Mode.SCALE, Mode.ROTATE, Mode.RESIZE, Mode.ADVANCED -> true
         else -> false
     }
     private var primary = -1
@@ -164,6 +164,13 @@ internal class BoardInput(
     val selectionToolRegion: SelectionToolRegion?
         get() {
             if (selectionInteraction) return null
+            board.advancedSelection?.let { advanced ->
+                val selected = editor.selectionFrame ?: return null
+                val matrix = selected.transform.then(advanced.transform.matrix).then(screen)
+                val handles = advancedHandles(advanced)
+                val bounds = handles.fold(selected.bounds.transformed(matrix)) { area, handle -> area.union(Box.at(handle)) }
+                return SelectionToolRegion(bounds, handles)
+            }
             val frame = visibleSelection?.takeIf { it.ids == editor.selection && it.transform == screen }?.outline
                 ?: selectionArea ?: return null
             val bounds = frame.corners.map(Box::at).reduce(Box::union)
@@ -172,6 +179,10 @@ internal class BoardInput(
         }
 
     fun cancel() {
+        if (mode == Mode.ADVANCED) board.advancedSelection?.let {
+            it.end(cancel = true)
+            board.refreshAdvancedSelection()
+        }
         shapeHold.clear(forgetInk = true)
         board.smartPreview.clear()
         visibleSelection = null
@@ -256,6 +267,7 @@ internal class BoardInput(
     private fun MotionEvent.position(i: Int) = Vec(getX(i), getY(i))
 
     private fun additionalPointer(event: MotionEvent, index: Int) {
+        if (mode == Mode.ADVANCED) return
         val incomingPen = event.pen(index)
         if (mode == Mode.ERASE_LASSO && (stylus || incomingPen)) {
             abortGesture()
@@ -300,6 +312,13 @@ internal class BoardInput(
         startedAt = event.eventTime
         startView = editor.page.view
         if (!stylus && startPalm(event, index)) return
+        board.advancedSelection?.let { advanced ->
+            if (advanced.begin(origin, screen, dp)) {
+                mode = Mode.ADVANCED
+                board.refreshAdvancedSelection()
+            }
+            return
+        }
         val temporaryEraser = event.getToolType(index) == MotionEvent.TOOL_TYPE_ERASER ||
             stylus && event.buttonState and MotionEvent.BUTTON_STYLUS_PRIMARY != 0
         tool = when {
@@ -460,6 +479,11 @@ internal class BoardInput(
                 delta = local.then(Affine.about(anchor, transform)).then(resizeSpace)
             }
             Mode.ROTATE -> delta = Affine.about(pivot, Affine.rotate(angle(point + dragOffset - pivot) - angle(from - pivot)))
+            Mode.ADVANCED -> board.advancedSelection?.let { advanced ->
+                val snap = KeyEvent.normalizeMetaState(event.metaState) and KeyEvent.META_SHIFT_ON != 0
+                advanced.move(pixel, screen, dp, snap)
+                board.refreshAdvancedSelection()
+            }
             Mode.LASSO, Mode.ERASE_LASSO -> {
                 val spacing = if (mode == Mode.ERASE_LASSO) 2f else 3f
                 if (distance <= spacing * dp) return
@@ -606,6 +630,10 @@ internal class BoardInput(
                 if (mode == Mode.MOVE && tap && delta == Affine.IDENTITY) activateSelectedObject(event.eventTime)
                 else editor.transformSelection(delta)
             }
+            Mode.ADVANCED -> {
+                board.advancedSelection?.end(cancel = false)
+                board.refreshAdvancedSelection()
+            }
             Mode.LASER -> releasedAt = SystemClock.uptimeMillis()
             else -> Unit
         }
@@ -670,7 +698,9 @@ internal class BoardInput(
 
     fun draw(canvas: Canvas) {
         val preview = board.smartPreview.frame()
-        renderer.draw(canvas, erasing ?: shapeHold.previewPage ?: editor.page, screen, selected = editor.selection, delta = delta,
+        val advanced = board.advancedSelection
+        val visibleDelta = advanced?.transform?.matrix ?: delta
+        renderer.draw(canvas, erasing ?: shapeHold.previewPage ?: editor.page, screen, selected = editor.selection, delta = visibleDelta,
             preview = preview, showSelectionTint = board.multiSelect)
         val depth = canvas.save()
         canvas.concat(screen.androidMatrix())
@@ -689,7 +719,7 @@ internal class BoardInput(
         }
         canvas.restoreToCount(depth)
         drawLaser(canvas)
-        drawSelection(canvas, preview)
+        drawSelection(canvas, preview, advanced, visibleDelta)
         if (mode == Mode.ERASE || mode == Mode.PALM_ERASE) {
             val p = screen(last)
             val r = eraserRadiusPx
@@ -703,7 +733,8 @@ internal class BoardInput(
         }
     }
 
-    private fun drawSelection(canvas: Canvas, preview: SmartScriptPreview.Frame?) {
+    private fun drawSelection(canvas: Canvas, preview: SmartScriptPreview.Frame?, advanced: BoardAdvancedSelection?,
+                              visibleDelta: Affine) {
         val wasMorphed = visibleSelection != null
         visibleSelection = null
         if (mode == Mode.LASSO || mode == Mode.BOX || mode == Mode.ERASE_LASSO) {
@@ -729,7 +760,7 @@ internal class BoardInput(
         }
         val morph = preview?.selectionBounds?.invoke(editor.page.elements, editor.selection)
         val selected = morph?.let { ObjectFrame(it, Affine.IDENTITY) } ?: editor.selectionFrame ?: return
-        val outline = FrameOutline(selected.bounds, selected.transform.then(delta).then(screen), dp)
+        val outline = FrameOutline(selected.bounds, selected.transform.then(visibleDelta).then(screen), dp)
         if (morph != null) visibleSelection = VisibleSelection(editor.selection, screen, outline)
         if (wasMorphed || morph != null) board.onSelectionVisualChanged?.invoke()
         val handle = outline.rotation
@@ -743,6 +774,10 @@ internal class BoardInput(
             close()
         }
         canvas.drawPath(border, paint)
+        if (advanced != null) {
+            drawAdvancedGuides(canvas, advanced)
+            return
+        }
         if (board.multiSelect) return
         val top = outline.position(Handle.TOP)
         canvas.drawLine(top.x, top.y, handle.x, handle.y, paint)
@@ -753,6 +788,39 @@ internal class BoardInput(
             paint.color = 0xff2563eb.toInt()
             paint.style = Paint.Style.STROKE
             canvas.drawCircle(p.x, p.y, 5.5f * dp, paint)
+        }
+    }
+
+    private fun advancedHandles(advanced: BoardAdvancedSelection) = listOfNotNull(
+        advanced.transform.first?.let(screen::invoke), advanced.transform.second?.let(screen::invoke),
+        advanced.rotationHandle(screen, dp),
+    )
+
+    private fun drawAdvancedGuides(canvas: Canvas, advanced: BoardAdvancedSelection) {
+        val points = advancedHandles(advanced)
+        val pivot = points.firstOrNull() ?: return
+        val reference = points.getOrNull(1)
+        paint.color = 0xff2563eb.toInt()
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 1.5f * dp
+        if (reference != null) {
+            paint.pathEffect = DashPathEffect(floatArrayOf(5f * dp, 4f * dp), 0f)
+            val span = reference - pivot
+            val length = span.length()
+            if (advanced.transform.mode == AdvancedSelectionMode.AXIS_REFLECTION && length > .1f) {
+                val reach = span * ((canvas.width + canvas.height).toFloat() / length)
+                canvas.drawLine(pivot.x - reach.x, pivot.y - reach.y, reference.x + reach.x, reference.y + reach.y, paint)
+            } else canvas.drawLine(pivot.x, pivot.y, reference.x, reference.y, paint)
+            paint.pathEffect = null
+        }
+        for ((index, point) in points.withIndex()) {
+            val radius = if (index == 0) 7f * dp else 6f * dp
+            paint.style = Paint.Style.FILL
+            paint.color = Color.WHITE
+            canvas.drawCircle(point.x, point.y, radius, paint)
+            paint.style = Paint.Style.STROKE
+            paint.color = 0xff2563eb.toInt()
+            canvas.drawCircle(point.x, point.y, radius, paint)
         }
     }
 

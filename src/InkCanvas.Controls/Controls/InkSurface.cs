@@ -287,7 +287,7 @@ public sealed class InkSurface : UserControl, IDisposable
         using var eraseUpdate = _controller.Tool == InkTool.Eraser ? _controller.Document.DeferNotifications() : null;
         for (int i = points.Count - 1; i >= 0; i--)
         {
-            var intermediate = Translate(e, points[i]);
+            var intermediate = Translate(e, points[i], isIntermediate: i > 0);
             _activePointers[intermediate.Id] = intermediate;
             _controller.OnPointerMove(intermediate);
         }
@@ -326,7 +326,7 @@ public sealed class InkSurface : UserControl, IDisposable
     private OverlayPointer Translate(PointerRoutedEventArgs e)
         => Translate(e, e.GetCurrentPoint(this));
 
-    private OverlayPointer Translate(PointerRoutedEventArgs e, Microsoft.UI.Input.PointerPoint point)
+    private OverlayPointer Translate(PointerRoutedEventArgs e, Microsoft.UI.Input.PointerPoint point, bool isIntermediate = false)
     {
         var props = point.Properties;
         var kind = point.PointerDeviceType switch
@@ -337,21 +337,30 @@ public sealed class InkSurface : UserControl, IDisposable
         };
         var contact = props.ContactRect;
         _activePointers.TryGetValue(e.Pointer.PointerId, out var previous);
+        float rawPressure = kind == OverlayPointerKind.Pen && float.IsFinite(props.Pressure)
+            ? Math.Clamp(props.Pressure, 0f, 1f) : .5f;
         bool hasPressure = false;
         if (kind == OverlayPointerKind.Pen)
         {
-            if (previous.HasPressure)
+            if (!isIntermediate && InkCanvas.Platform.Interop.NativeMethods.GetPointerPenInfo(e.Pointer.PointerId, out var pen))
+            {
+                bool nativeHasPressure = (pen.penMask & 1) != 0;
+                hasPressure = previous.HasPressure || nativeHasPressure;
+                if (nativeHasPressure && MathF.Abs(rawPressure - .5f) < 1e-4f && pen.pressure != 512)
+                    rawPressure = Math.Clamp(pen.pressure / 1024f, 0f, 1f);
+            }
+            else if (previous.HasPressure)
                 hasPressure = true;
-            else if (InkCanvas.Platform.Interop.NativeMethods.GetPointerPenInfo(e.Pointer.PointerId, out var pen))
-                hasPressure = (pen.penMask & 1) != 0;
             else
                 hasPressure = float.IsFinite(props.Pressure) && props.Pressure != .5f;
         }
+        float tiltX = kind == OverlayPointerKind.Pen && float.IsFinite(props.XTilt) ? Math.Clamp(props.XTilt, -89f, 89f) : 0f;
+        float tiltY = kind == OverlayPointerKind.Pen && float.IsFinite(props.YTilt) ? Math.Clamp(props.YTilt, -89f, 89f) : 0f;
         return new OverlayPointer(
             e.Pointer.PointerId,
             (float)point.Position.X,
             (float)point.Position.Y,
-            kind == OverlayPointerKind.Pen ? Math.Clamp(props.Pressure, 0, 1) : .5f,
+            kind == OverlayPointerKind.Pen ? rawPressure : .5f,
             (float)contact.Width,
             (float)contact.Height,
             kind,
@@ -361,12 +370,13 @@ public sealed class InkSurface : UserControl, IDisposable
         {
             TouchDisplay = previous.TouchDisplay,
             HasPressure = hasPressure,
+            IsIntermediate = isIntermediate,
             BarrelButton = kind == OverlayPointerKind.Pen && props.IsBarrelButtonPressed,
             SecondaryBarrelButton = kind == OverlayPointerKind.Pen && props.IsMiddleButtonPressed,
             Inverted = kind == OverlayPointerKind.Pen && props.IsInverted,
             EraserButton = kind == OverlayPointerKind.Pen && props.IsEraser,
-            TiltX = kind == OverlayPointerKind.Pen ? props.XTilt : 0,
-            TiltY = kind == OverlayPointerKind.Pen ? props.YTilt : 0,
+            TiltX = tiltX,
+            TiltY = tiltY,
         };
     }
 

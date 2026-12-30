@@ -32,6 +32,7 @@ public sealed partial class InkController
         if (layer < 0 || layer >= Document.InkLayerCount || HasActiveInteraction || Playback is not null) return false;
         if (_activeInkLayer == layer) return true;
         FinishDotAnimations();
+        FinishMorphAnimations();
         _activeInkLayer = layer;
         RefreshSmartHoverRadius();
         ClearSelection();

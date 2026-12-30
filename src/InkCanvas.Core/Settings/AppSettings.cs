@@ -146,7 +146,15 @@ public sealed class AppSettings
         Canvas.InkStyle = 0;
         Canvas.StrokePathMode = Ink.StrokePathMode.Simple;
         Canvas.PressureCurve = Ink.PressureCurve.Linear;
+        Canvas.PressureSensitivity = null;
+        Canvas.PressureMinimum = null;
+        Canvas.PressureMaximum = null;
         Canvas.SmartScript = Ink.SmartScriptMode.Off;
+        Canvas.SmartScriptStyle = Ink.SmartScriptStyle.Natural;
+        Canvas.SmartScriptCharacterSpacing = null;
+        Canvas.SmartScriptLineSpacing = null;
+        Canvas.SmartScriptStraightenStrokes = null;
+        Canvas.SmartScriptAlignLines = null;
         Canvas.PenNib = Ink.PenNib.Round;
         Canvas.InkWashWidth = 30;
         Canvas.InkWash = Ink.InkWashBrushOptions.Default;
@@ -275,8 +283,33 @@ public sealed class CanvasSettings
     [JsonPropertyName("strokePathMode")] public Ink.StrokePathMode StrokePathMode { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     [JsonPropertyName("pressureCurve")] public Ink.PressureCurve PressureCurve { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("pressureSensitivity")] public double? PressureSensitivity { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("pressureMinimum")] public double? PressureMinimum { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("pressureMaximum")] public double? PressureMaximum { get; set; }
+
+    public Ink.PressureCalibration GetPressureCalibration()
+    {
+        var calibration = new Ink.PressureCalibration(
+            (float)(PressureMinimum ?? 0.0),
+            (float)(PressureMaximum ?? 1.0),
+            (float)(PressureSensitivity ?? 1.0)).Normalized();
+        return calibration.IsDefault ? default : calibration;
+    }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     [JsonPropertyName("smartScript")] public Ink.SmartScriptMode SmartScript { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    [JsonPropertyName("smartScriptStyle")] public Ink.SmartScriptStyle SmartScriptStyle { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    [JsonPropertyName("smartScriptCharacterSpacing")] public double? SmartScriptCharacterSpacing { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    [JsonPropertyName("smartScriptLineSpacing")] public double? SmartScriptLineSpacing { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("smartScriptStraightenStrokes")] public bool? SmartScriptStraightenStrokes { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("smartScriptAlignLines")] public bool? SmartScriptAlignLines { get; set; }
     [JsonPropertyName("penNib")] public Ink.PenNib PenNib { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [JsonPropertyName("penColor")] public uint? PenColor { get; set; }

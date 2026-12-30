@@ -103,6 +103,8 @@ internal class InkUi(val context: Context, val strings: InkStrings, useFilled: B
             }
             val formula = "\uE7F1"
             if (font.hasGlyph(formula)) put("Formula", formula)
+            val selectionTarget = "\uF79A"
+            if (font.hasGlyph(selectionTarget)) put("SelectionTarget", selectionTarget)
         }
     }
 

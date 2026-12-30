@@ -2,7 +2,8 @@
 // 已提交墨迹保留在底层 Canvas，活动层只重画变化笔段及其相交内容。
 import { WASH_OPACITY } from '@inkcanvas/core';
 import type { InkWashChunk } from '@inkcanvas/core';
-import type { DrawCommand, HandlePoint, Invalidation, InkRenderer, InkScene, LaserPoint, LiveInkFrame } from '@inkcanvas/ink';
+import type { AdvancedSelectionOverlay, DrawCommand, HandlePoint, Invalidation, InkRenderer, InkScene, LaserPoint,
+  LiveInkFrame } from '@inkcanvas/ink';
 import type { image } from '@kit.ImageKit';
 
 const MATRIX_EPSILON: number = 1e-6;
@@ -58,6 +59,7 @@ export class CanvasInkRenderer implements InkRenderer {
   private previousSelection: boolean = false;
   private previousSelectionBounds: number[] | null = null;
   private previousMarquee: number[] | null = null;
+  private previousAdvancedSelection: number[] | null = null;
 
   // Pen Kit 报点预测临时段：世界坐标扁平点列 [x0,y0,x1,y1,...]。
   // 只存在于活动层。抬笔或取消时由宿主清空。
@@ -115,6 +117,7 @@ export class CanvasInkRenderer implements InkRenderer {
     this.previousSelection = false;
     this.previousSelectionBounds = null;
     this.previousMarquee = null;
+    this.previousAdvancedSelection = null;
   }
 
   render(scene: InkScene, invalidation: Invalidation, raster: CanvasRasterLayer[] = [], poses: Map<number, DrawCommand> | null = null): void {
@@ -392,6 +395,8 @@ export class CanvasInkRenderer implements InkRenderer {
     const selection = scene.Selection !== null;
     const selectionBounds = scene.Selection?.ScreenSpace === true ? this.screenSelectionBounds(scene.Selection.Handles) : null;
     const marquee = CanvasInkRenderer.padScreenBox(scene.Marquee, this.widthVp, this.heightVp);
+    const advanced = scene.AdvancedSelection ?? null;
+    const advancedBounds = CanvasInkRenderer.padScreenBox(advanced?.Bounds ?? null, this.widthVp, this.heightVp);
     let overlay = CanvasInkRenderer.unionScreenBox(this.predictionAabb(),
       CanvasInkRenderer.commandsBox(scene.Preview, WORLD_BOX_PADDING_VP));
     const laser = scene.Laser;
@@ -409,8 +414,10 @@ export class CanvasInkRenderer implements InkRenderer {
     const changed = CanvasInkRenderer.unionScreenBox(this.changedLiveBounds(scene.LiveInk),
       CanvasInkRenderer.unionScreenBox(overlay, this.previousOverlay));
     const screenChange = changed === null ? null : this.worldToScreenBox(changed, view);
-    const currentOverlay = CanvasInkRenderer.unionScreenBox(selectionBounds, marquee);
-    const previousOverlay = CanvasInkRenderer.unionScreenBox(this.previousSelectionBounds, this.previousMarquee);
+    const currentOverlay = CanvasInkRenderer.unionScreenBox(advancedBounds,
+      CanvasInkRenderer.unionScreenBox(selectionBounds, marquee));
+    const previousOverlay = CanvasInkRenderer.unionScreenBox(this.previousAdvancedSelection,
+      CanvasInkRenderer.unionScreenBox(this.previousSelectionBounds, this.previousMarquee));
     const dirty = full ? [0, 0, this.widthVp, this.heightVp] : CanvasInkRenderer.unionScreenBox(screenChange,
       CanvasInkRenderer.unionScreenBox(currentOverlay, previousOverlay));
 
@@ -419,6 +426,7 @@ export class CanvasInkRenderer implements InkRenderer {
     this.previousSelection = selection;
     this.previousSelectionBounds = selectionBounds;
     this.previousMarquee = marquee;
+    this.previousAdvancedSelection = advancedBounds;
     if (dirty === null) return;
 
     const context = this.active;
@@ -448,6 +456,7 @@ export class CanvasInkRenderer implements InkRenderer {
       this.drawSelectionMarks(scene);
       this.drawSelection(scene);
     }
+    if (advanced !== null) this.drawAdvancedSelection(advanced);
     if (scene.Marquee !== null) this.drawMarquee(scene.Marquee);
     if (laser.length > 0) this.drawLaser(laser, view, laserScale);
     context.restore();
@@ -614,6 +623,41 @@ export class CanvasInkRenderer implements InkRenderer {
     }
   }
 
+  private static addFrames(context: CanvasRenderer, frames: HandlePoint[][]): void {
+    for (const corners of frames) {
+      if (corners.length !== 4 || !corners.every(p => Number.isFinite(p.X) && Number.isFinite(p.Y))) continue;
+      context.moveTo(corners[0].X, corners[0].Y);
+      for (let i = 1; i < 4; i++) context.lineTo(corners[i].X, corners[i].Y);
+      context.closePath();
+    }
+  }
+
+  private drawAdvancedSelection(overlay: AdvancedSelectionOverlay): void {
+    const context = this.active;
+    context.save();
+    CanvasInkRenderer.drawCommands(context, overlay.GhostInk);
+    context.setTransform(1, 0, 0, 1, 0, 0);
+    context.strokeStyle = '#55B6FF';
+    context.lineWidth = 1.6;
+    context.setLineDash([5, 3]);
+    context.beginPath();
+    CanvasInkRenderer.addFrames(context, overlay.GhostFrames);
+    if (overlay.Guides.length === 2) {
+      context.moveTo(overlay.Guides[0].X, overlay.Guides[0].Y);
+      context.lineTo(overlay.Guides[1].X, overlay.Guides[1].Y);
+    }
+    context.stroke();
+    context.setLineDash([]);
+    for (const point of overlay.Guides) {
+      context.beginPath();
+      context.arc(point.X, point.Y, 7, 0, Math.PI * 2);
+      context.fillStyle = '#FFFFFF';
+      context.fill();
+      context.stroke();
+    }
+    context.restore();
+  }
+
   private drawSelectionMarks(scene: InkScene): void {
     if (!scene.SelectedInkOutline.length && !scene.SelectedElementFrames.length) return;
     const context = this.active;
@@ -632,12 +676,7 @@ export class CanvasInkRenderer implements InkRenderer {
       context.strokeStyle = 'rgba(76,178,255,0.88)';
       context.lineWidth = 1.5;
       context.beginPath();
-      for (const corners of scene.SelectedElementFrames) {
-        if (corners.length !== 4 || !corners.every(p => Number.isFinite(p.X) && Number.isFinite(p.Y))) continue;
-        context.moveTo(corners[0].X, corners[0].Y);
-        for (let i = 1; i < 4; i++) context.lineTo(corners[i].X, corners[i].Y);
-        context.closePath();
-      }
+      CanvasInkRenderer.addFrames(context, scene.SelectedElementFrames);
       context.fill('nonzero');
       context.stroke();
     }

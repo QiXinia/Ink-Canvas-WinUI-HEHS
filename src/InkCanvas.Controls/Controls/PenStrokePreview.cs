@@ -21,7 +21,7 @@ public sealed class PenStrokePreview : UserControl
     private bool _showChecks = true;
     private bool _samplePressure, _sampleTilt;
     private readonly record struct PreviewKey(double Width, double Height, float InkWidth, TaperKind Taper,
-        StrokePathMode PathMode, PressureCurve PressureCurve,
+        StrokePathMode PathMode, PressureCurve PressureCurve, PressureCalibration PressureCalibration,
         PenNib Nib, float Rotation, bool Highlighter, InkWashBrushOptions InkWash, bool SamplePressure, bool SampleTilt);
     private PreviewKey? _strokeKey, _geometryKey;
     private InkStroke _stroke;
@@ -93,7 +93,7 @@ public sealed class PenStrokePreview : UserControl
     }
 
     private PreviewKey CurrentKey() => new(ActualWidth > 0 ? ActualWidth : 200, _previewHeight, _attributes.BaseWidth,
-        _attributes.EffectiveTaper, _attributes.PathMode, _attributes.PressureCurve, _attributes.Nib, _attributes.NibRotation, _attributes.IsHighlighter,
+        _attributes.EffectiveTaper, _attributes.PathMode, _attributes.PressureCurve, _attributes.PressureCalibration, _attributes.Nib, _attributes.NibRotation, _attributes.IsHighlighter,
         _attributes.EffectiveTaper == TaperKind.InkWash ? _attributes.InkWash : default, _samplePressure, _sampleTilt);
 
     private void EnsureStroke()

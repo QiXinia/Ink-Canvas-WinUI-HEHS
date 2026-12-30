@@ -16,18 +16,20 @@ public sealed class DotAnimationClock : IDisposable
         _controller = controller;
         _render = render;
         _timer = DispatcherQueue.GetForCurrentThread().CreateTimer();
-        _timer.Interval = TimeSpan.FromMilliseconds(16);
+        _timer.Interval = TimeSpan.FromMilliseconds(8);
         _timer.Tick += (_, _) =>
         {
             long tick = Stopwatch.GetTimestamp();
             float elapsed = (float)Stopwatch.GetElapsedTime(_lastTick, tick).TotalMilliseconds;
             _lastTick = tick;
             _controller.AdvanceDotAnimations(elapsed);
+            _controller.AdvanceMorphAnimations(elapsed);
             _controller.AdvanceShapeHold(elapsed);
             _controller.AdvanceLaser();
             _controller.AdvanceTouchReconnect();
         };
         _controller.DotAnimationChanged += OnChanged;
+        _controller.MorphAnimationChanged += OnChanged;
         _controller.ShapeHoldChanged += UpdateTimer;
         _controller.LaserChanged += OnChanged;
         _controller.TouchLiftChanged += UpdateTimer;
@@ -41,7 +43,8 @@ public sealed class DotAnimationClock : IDisposable
 
     private void UpdateTimer()
     {
-        if (_controller.DotAnimations.Count == 0 && !_controller.HasPendingShapeHold
+        if (_controller.DotAnimations.Count == 0 && _controller.MorphAnimations.Count == 0
+            && !_controller.HasPendingShapeHold
             && !_controller.HasPendingLaserFade && !_controller.HasPendingTouchLift) _timer.Stop();
         else if (!_timer.IsRunning)
         {
@@ -54,11 +57,13 @@ public sealed class DotAnimationClock : IDisposable
     {
         _timer.Stop();
         _controller.DotAnimationChanged -= OnChanged;
+        _controller.MorphAnimationChanged -= OnChanged;
         _controller.ShapeHoldChanged -= UpdateTimer;
         _controller.LaserChanged -= OnChanged;
         _controller.TouchLiftChanged -= UpdateTimer;
         _controller.FlushTouchLift();
         _controller.FinishDotAnimations();
+        _controller.FinishMorphAnimations();
         _controller.ClearLaser();
     }
 }

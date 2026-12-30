@@ -136,6 +136,28 @@ test('command glyphs require registered project fonts and calculator operators r
   }
 });
 
+test('classroom controls and lottery block touches with a separate backdrop beneath their interactive content', () => {
+  for (const name of ['ClassroomPanel', 'LotteryPanel']) {
+    const source = page(name);
+    assert.match(source, /Stack\(\{ alignContent: Alignment.Center \}\) \{\s*Row\(\)[^\n]*HitTestMode\.Block\)\s*Column/);
+    assert.doesNotMatch(source, /\}\.(?:[^\r\n]*\.)?hitTestBehavior\(HitTestMode\.Block\)/);
+  }
+});
+
+test('classroom and lottery actions read their changing state when ArkUI updates each button', () => {
+  const classroom = page('ClassroomPanel');
+  assert.match(classroom, /\.enabled\(available\(\)\)\.focusable\(available\(\)\)/);
+  assert.match(classroom, /this\.Key\('', t\('dialogs.common.delete'\), false, \(\) => this\.expression\.length > 0/);
+  assert.match(classroom, /this\.Key\('=', '=', true, \(\) => this\.expression\.length > 0/);
+  assert.match(classroom, /this\.Key\(t\('board.toolbar.undo'\), t\('board.toolbar.undo'\), false, \(\) => this\.canUndo/);
+  const lottery = page('LotteryPanel');
+  assert.match(lottery, /Text\(label\(\)\)/);
+  assert.match(lottery, /\.accessibilityText\(label\(\)\)\.focusable\(enabled\(\)\)\.enabled\(enabled\(\)\)/);
+  assert.match(lottery, /this\.Action\(\(\) => this\.noRepeat \?/);
+  assert.match(lottery, /this\.Action\(\(\) => this\.single \?/);
+  assert.match(lottery, /this\.onDraw, \(\) => !this\.busy\)/);
+});
+
 test('an installed visualizer can open a local image before any camera request', async () => {
   const source = page('LivePaperPreview');
   const code = methods(source, ['aboutToAppear', 'surfaceAttached', 'requestCamera', 'chooseGallery', 'rememberLiveView', 'hasStillChanges']);

@@ -29,13 +29,14 @@ export struct LotteryPanel {
   onClose: () => void = () => {};
 
   @Builder
-  private Action(label: string, accented: boolean, run: () => void) {
-    Text(label).fontSize(14).textAlign(TextAlign.Center)
-      .fontColor(accented ? Color.White : this.dark ? '#FFECF2F8' : '#FF16202D')
-      .backgroundColor(accented ? '#FF0067C0' : this.dark ? '#FF393E46' : '#FFF0F3F8')
+  private Action(label: () => string, accented: () => boolean, run: () => void, enabled: () => boolean = () => true) {
+    Button({ type: ButtonType.Normal }) {
+      Text(label()).fontSize(14).textAlign(TextAlign.Center)
+        .fontColor(accented() ? Color.White : this.dark ? '#FFECF2F8' : '#FF16202D')
+    }.backgroundColor(accented() ? '#FF0067C0' : this.dark ? '#FF393E46' : '#FFF0F3F8')
       .padding({ top: 8, bottom: 8, left: 6, right: 6 }).borderRadius(9)
       .layoutWeight(1).constraintSize({ minHeight: 46 })
-      .accessibilityText(label).focusable(true).onClick(run)
+      .accessibilityText(label()).focusable(enabled()).enabled(enabled()).onClick(run)
   }
 
   @Builder
@@ -70,19 +71,20 @@ export struct LotteryPanel {
         .onClick(() => { this.count = Math.min(99, this.count + 1); })
     }.width('100%')
     Row({ space: 8 }) {
-      this.Action(this.noRepeat ? t('app.lottery.noRepeatOn') : t('app.lottery.noRepeatOff'), this.noRepeat, this.onToggle)
-      this.Action(this.single ? t('app.lottery.singleOn') : t('app.lottery.singleOff'), this.single,
+      this.Action(() => this.noRepeat ? t('app.lottery.noRepeatOn') : t('app.lottery.noRepeatOff'), () => this.noRepeat, this.onToggle)
+      this.Action(() => this.single ? t('app.lottery.singleOn') : t('app.lottery.singleOff'), () => this.single,
         () => { this.single = !this.single; })
     }.width('100%')
     Row({ space: 8 }) {
-      this.Action(this.editingRules ? t('app.lottery.hideReplacements') : t('app.lottery.replacements'),
-        false, () => { this.editingRules = !this.editingRules; })
-      this.Action(t('dialogs.lottery.importAccessible'), false, this.onImport)
+      this.Action(() => this.editingRules ? t('app.lottery.hideReplacements') : t('app.lottery.replacements'),
+        () => this.editingRules, () => { this.editingRules = !this.editingRules; })
+      this.Action(() => t('dialogs.lottery.importAccessible'), () => false, this.onImport)
     }.width('100%')
   }
 
   build() {
     Stack({ alignContent: Alignment.Center }) {
+      Row().width('100%').height('100%').hitTestBehavior(HitTestMode.Block)
       Column({ space: 8 }) {
         Row({ space: 8 }) {
           Text(t('app.lottery.title')).fontSize(20).fontWeight(FontWeight.Medium).layoutWeight(1)
@@ -109,7 +111,7 @@ export struct LotteryPanel {
               Row({ space: 8 }) {
                 Text(t('dialogs.lottery.remaining', this.remaining)).fontSize(14).layoutWeight(1)
                   .fontColor(this.dark ? Color.White : Color.Black)
-                this.Action(t('dialogs.lottery.resetRound'), false, this.onReset)
+                this.Action(() => t('dialogs.lottery.resetRound'), () => false, this.onReset)
               }.width('100%')
             }
           }.width('100%')
@@ -117,13 +119,13 @@ export struct LotteryPanel {
         .width('100%').constraintSize({ maxHeight: Math.max(54, this.viewHeight - 176) })
         Row({ space: 8 }) {
           if (this.groups.length > 0) {
-            this.Action(t('dialogs.lottery.options'), false, this.onEdit)
+            this.Action(() => t('dialogs.lottery.options'), () => false, this.onEdit)
           }
           if (this.noRepeat && this.remaining === 0 && !this.busy) {
-            this.Action(t('dialogs.lottery.resetRound'), true, this.onReset)
+            this.Action(() => t('dialogs.lottery.resetRound'), () => true, this.onReset)
           } else {
-            this.Action(this.busy ? t('app.lottery.rolling') : this.groups.length > 0 ?
-              t('app.lottery.drawAgain') : t('app.lottery.draw'), !this.busy, this.onDraw)
+            this.Action(() => this.busy ? t('app.lottery.rolling') : this.groups.length > 0 ?
+              t('app.lottery.drawAgain') : t('app.lottery.draw'), () => !this.busy, this.onDraw, () => !this.busy)
           }
         }.width('100%')
       }
@@ -132,6 +134,6 @@ export struct LotteryPanel {
       .backgroundBlurStyle(panelBlurStyle(this.blurEnabled))
       .borderRadius(16).geometryTransition(sharedId('lottery', this.reduced))
       .transition(panelTransition(this.reduced))
-    }.width('100%').height('100%').hitTestBehavior(HitTestMode.Block)
+    }.width('100%').height('100%')
   }
 }

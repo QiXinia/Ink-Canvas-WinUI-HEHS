@@ -417,7 +417,13 @@ public sealed class AppServices : IDisposable
         controller.CurrentAttributes.TaperKind = taper;
         controller.CurrentAttributes.PathMode = Enum.IsDefined(Settings.Canvas.StrokePathMode) ? Settings.Canvas.StrokePathMode : StrokePathMode.Simple;
         controller.CurrentAttributes.PressureCurve = Enum.IsDefined(Settings.Canvas.PressureCurve) ? Settings.Canvas.PressureCurve : PressureCurve.Linear;
+        controller.CurrentAttributes.PressureCalibration = Settings.Canvas.GetPressureCalibration();
         controller.SmartScriptMode = Enum.IsDefined(Settings.Canvas.SmartScript) ? Settings.Canvas.SmartScript : SmartScriptMode.Off;
+        controller.SmartScriptStyle = Enum.IsDefined(Settings.Canvas.SmartScriptStyle) ? Settings.Canvas.SmartScriptStyle : SmartScriptStyle.Natural;
+        controller.SmartScriptCharacterSpacing = (float)(Settings.Canvas.SmartScriptCharacterSpacing is double cs && double.IsFinite(cs) ? Math.Clamp(cs, 0.6, 1.8) : 1.0);
+        controller.SmartScriptLineSpacing = (float)(Settings.Canvas.SmartScriptLineSpacing is double ls && double.IsFinite(ls) ? Math.Clamp(ls, 0.8, 2.0) : 1.0);
+        controller.SmartScriptStraightenStrokes = Settings.Canvas.SmartScriptStraightenStrokes ?? true;
+        controller.SmartScriptAlignLines = Settings.Canvas.SmartScriptAlignLines ?? true;
         controller.InkWashWidth = (float)(double.IsFinite(Settings.Canvas.InkWashWidth) ? Math.Clamp(Settings.Canvas.InkWashWidth, 1, 120) : 30);
         controller.CurrentAttributes.InkWash = Settings.Canvas.InkWash.Normalize();
         controller.CurrentAttributes.Nib = Enum.IsDefined(Settings.Canvas.PenNib) ? Settings.Canvas.PenNib : PenNib.Round;

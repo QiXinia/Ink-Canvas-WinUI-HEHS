@@ -677,7 +677,7 @@
   "settings.writing.pathMode.title": "Stroke path mode",
   "settings.writing.pathMode.simple": "Simple (direct)",
   "settings.writing.pathMode.curved": "Curved (Catmull-Rom)",
-  "settings.writing.pathMode.modeled": "Modeled (spring-damper)",
+  "settings.writing.pathMode.modeled": "Modelled (spring-damper)",
   "settings.writing.pressureCurve.title": "Pressure curve",
   "settings.writing.pressureCurve.linear": "Linear",
   "settings.writing.pressureCurve.const": "Constant",

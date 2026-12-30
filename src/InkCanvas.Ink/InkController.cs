@@ -42,6 +42,7 @@ public sealed partial class InkController : IDisposable
         CommitViewportFrame();
         StopViewportMotion();
         FinishDotAnimations();
+        FinishMorphAnimations();
         HideEraserPreview();
         if (_live.Count > 0 || IsLassoErasing || _erasing) return false;
         var source = Document.Strokes.Where(s => Selection.Count == 0 || Selection.Contains(s)).ToList();
@@ -67,10 +68,89 @@ public sealed partial class InkController : IDisposable
         _drawingObjects = Array.Empty<DrawingObject>();
         EndPlayback();
         RefreshSmartHoverRadius();
-        if (_dotAnimations.RemoveAll(animation => !Document.Strokes.Contains(animation.Source)
-            || animation.SourceVersion != animation.Source.GeometryVersion) == 0) return;
-        DotAnimationVersion++;
-        DotAnimationChanged?.Invoke();
+        bool dotsRemoved = _dotAnimations.RemoveAll(animation => !Document.Strokes.Contains(animation.Source)
+            || animation.SourceVersion != animation.Source.GeometryVersion) > 0;
+        bool morphsRemoved = _morphAnimations.RemoveAll(animation => !Document.Strokes.Contains(animation.Source)
+            || animation.SourceVersion != animation.Source.GeometryVersion) > 0;
+        if (dotsRemoved)
+        {
+            DotAnimationVersion++;
+            DotAnimationChanged?.Invoke();
+        }
+        if (morphsRemoved)
+        {
+            MorphAnimationVersion++;
+            MorphAnimationChanged?.Invoke();
+        }
+    }
+
+    private readonly List<StrokeMorphAnimation> _morphAnimations = new();
+    public IReadOnlyList<StrokeMorphAnimation> MorphAnimations => _morphAnimations;
+    public long MorphAnimationVersion { get; private set; }
+    public event Action MorphAnimationChanged;
+    public bool AnimateSmartScriptTransitions { get; set; } = true;
+
+    public bool IsAnimatingMorph(InkStroke stroke)
+    {
+        foreach (var animation in _morphAnimations)
+            if (ReferenceEquals(animation.Source, stroke)) return true;
+        return false;
+    }
+
+    public bool IsAnimatingStroke(InkStroke stroke) => IsAnimatingDot(stroke) || IsAnimatingMorph(stroke);
+
+    public void AdvanceMorphAnimations(float milliseconds)
+    {
+        if (_morphAnimations.Count == 0 || !float.IsFinite(milliseconds) || milliseconds <= 0) return;
+        for (int index = _morphAnimations.Count - 1; index >= 0; index--)
+        {
+            var animation = _morphAnimations[index];
+            if (animation.Advance(milliseconds))
+            {
+                _morphAnimations.RemoveAt(index);
+                MorphAnimationVersion++;
+            }
+        }
+        MorphAnimationChanged?.Invoke();
+    }
+
+    public void FinishMorphAnimations()
+    {
+        if (_morphAnimations.Count == 0) return;
+        _morphAnimations.Clear();
+        MorphAnimationVersion++;
+        MorphAnimationChanged?.Invoke();
+    }
+
+    internal InkStroke TakeMorphStartPose(InkStroke replacedStroke)
+    {
+        for (int i = _morphAnimations.Count - 1; i >= 0; i--)
+        {
+            if (ReferenceEquals(_morphAnimations[i].Source, replacedStroke))
+            {
+                var current = _morphAnimations[i].Preview;
+                _morphAnimations.RemoveAt(i);
+                MorphAnimationVersion++;
+                return current;
+            }
+        }
+        return replacedStroke;
+    }
+
+    internal void EnqueueStrokeMorphs(IReadOnlyList<(InkStroke From, InkStroke Target)> pairs, float durationMs)
+    {
+        if (!AnimateSmartScriptTransitions || pairs is null || pairs.Count == 0 || pairs.Count > 64) return;
+        bool added = false;
+        for (int i = 0; i < pairs.Count; i++)
+        {
+            var (from, target) = pairs[i];
+            if (from is null || target is null || !StrokeMorphAnimation.HasVisibleDelta(from, target)) continue;
+            _morphAnimations.Add(new StrokeMorphAnimation(target, from, durationMs));
+            added = true;
+        }
+        if (!added) return;
+        MorphAnimationVersion++;
+        MorphAnimationChanged?.Invoke();
     }
 
     private readonly List<InkDotAnimation> _dotAnimations = new();
@@ -103,6 +183,7 @@ public sealed partial class InkController : IDisposable
     {
         if (_dotAnimations.Count == 0) return;
         _dotAnimations.Clear();
+        _morphAnimations.Clear();
         DotAnimationVersion++;
         DotAnimationChanged?.Invoke();
     }
@@ -148,7 +229,7 @@ public sealed partial class InkController : IDisposable
     public bool RestoreScreenContext(IEnumerable<InkStroke> strokes, UndoHistoryState history, Matrix3x2 view)
     {
         if (HasActiveInteraction) return false;
-        EndPlayback(); FinishDotAnimations(); ClearSelection(); HideEraserPreview();
+        EndPlayback(); FinishDotAnimations(); FinishMorphAnimations(); ClearSelection(); HideEraserPreview();
         ViewTransform = view;
         ReplacePageInk(strokes);
         History.Restore(history);
@@ -2148,12 +2229,16 @@ public sealed partial class InkController : IDisposable
         else if (_activeHandle != SelectionHandle.None) EndSelectionDrag();
         if (!HasSelection) return;
         var removed = Selection.ToList();
+        var indexed = new List<(int Index, InkStroke Stroke)>(removed.Count);
+        var removedSet = new HashSet<InkStroke>(removed);
+        for (int i = 0; i < Document.Strokes.Count; i++)
+            if (removedSet.Contains(Document.Strokes[i])) indexed.Add((i, Document.Strokes[i]));
         var elements = SelectedElements.ToList();
         Document.RemoveAll(removed);
         foreach (var e in elements) e.SetPresent(false);
         History.Push(new DelegateAction("delete",
             () => { Document.RemoveAll(removed); foreach (var e in elements) e.SetPresent(false); },
-            () => { Document.AddRange(removed); for (int i = elements.Count - 1; i >= 0; i--) elements[i].SetPresent(true); }));
+            () => { Document.InsertRange(indexed); for (int i = elements.Count - 1; i >= 0; i--) elements[i].SetPresent(true); }));
         ClearSelection();
     }
 
@@ -2346,6 +2431,7 @@ public sealed partial class InkController : IDisposable
         _live.Clear();
         ClearShapeHolds();
         _dotAnimations.Clear();
+        _morphAnimations.Clear();
         _strokeStartTimes.Clear();
         _eraserPreviewPointer = null;
         _lineEndpoints.Clear();

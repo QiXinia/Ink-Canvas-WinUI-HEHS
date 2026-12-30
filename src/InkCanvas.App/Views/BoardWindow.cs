@@ -2206,17 +2206,42 @@ public sealed partial class BoardWindow : Window
             _ => OverlayPointerKind.Mouse,
         };
         var contact = props.ContactRect;
+        float pressure = kind == OverlayPointerKind.Pen && float.IsFinite(props.Pressure)
+            ? Math.Clamp(props.Pressure, 0f, 1f) : 0.5f;
+        bool hasPressure = false;
+        if (kind == OverlayPointerKind.Pen)
+        {
+            if (InkCanvas.Platform.Interop.NativeMethods.GetPointerPenInfo(e.Pointer.PointerId, out var pen))
+            {
+                hasPressure = (pen.penMask & 1) != 0;
+                if (hasPressure && MathF.Abs(pressure - .5f) < 1e-4f && pen.pressure != 512)
+                    pressure = Math.Clamp(pen.pressure / 1024f, 0f, 1f);
+            }
+            else
+                hasPressure = float.IsFinite(props.Pressure) && props.Pressure != .5f;
+        }
+        float tiltX = kind == OverlayPointerKind.Pen && float.IsFinite(props.XTilt) ? Math.Clamp(props.XTilt, -89f, 89f) : 0f;
+        float tiltY = kind == OverlayPointerKind.Pen && float.IsFinite(props.YTilt) ? Math.Clamp(props.YTilt, -89f, 89f) : 0f;
         return new OverlayPointer(
             e.Pointer.PointerId,
             (float)point.Position.X,
             (float)point.Position.Y,
-            props.Pressure <= 0 ? 0.5f : props.Pressure,
+            pressure,
             (float)contact.Width,
             (float)contact.Height,
             kind,
             (uint)point.Timestamp / 1000,
             (e.KeyModifiers & Windows.System.VirtualKeyModifiers.Shift) != 0,
-            (e.KeyModifiers & Windows.System.VirtualKeyModifiers.Control) != 0);
+            (e.KeyModifiers & Windows.System.VirtualKeyModifiers.Control) != 0)
+        {
+            HasPressure = hasPressure,
+            BarrelButton = kind == OverlayPointerKind.Pen && props.IsBarrelButtonPressed,
+            SecondaryBarrelButton = kind == OverlayPointerKind.Pen && props.IsMiddleButtonPressed,
+            Inverted = kind == OverlayPointerKind.Pen && props.IsInverted,
+            EraserButton = kind == OverlayPointerKind.Pen && props.IsEraser,
+            TiltX = tiltX,
+            TiltY = tiltY,
+        };
     }
 
     // ---- window mechanics ---------------------------------------------------------

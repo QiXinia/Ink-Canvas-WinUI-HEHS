@@ -229,6 +229,7 @@ public sealed class SmartScriptSession
             var width = spacingOnly ? p.Width : suggested.Width;
             if (!float.IsFinite(pos.X) || !float.IsFinite(pos.Y) || !float.IsFinite(width)) return current;
             changed |= Vector2.DistanceSquared(current.Points[i].Position, pos) > threshold;
+            changed |= !spacingOnly && MathF.Abs(current.Points[i].Width - width) > 0.12f;
             points[i] = new InkPoint(pos.X, pos.Y, p.Pressure, width, p.TimeMs, p.HasPressure, p.TiltX, p.TiltY);
         }
         if (!changed) return current;

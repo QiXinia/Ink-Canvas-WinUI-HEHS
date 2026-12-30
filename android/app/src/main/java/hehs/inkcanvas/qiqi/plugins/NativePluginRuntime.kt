@@ -63,5 +63,7 @@ internal class NativePluginRuntime(
         const val GEOMETRY = "inkcanvas.analytic-geometry"
         const val VISUALIZER = "inkcanvas.visualizer"
         const val PHYSICS = "inkcanvas.physics-lab"
+        const val SHAPE_EXPANSION = "inkcanvas.shape-expansion"
+        const val SELECTION_TRANSFORMS = "selection.transforms.v1"
     }
 }

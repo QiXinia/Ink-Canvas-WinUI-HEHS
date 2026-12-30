@@ -353,7 +353,12 @@ class FormulaUiTest {
         capture(host.chrome.parent as View, if (tablet) "board-tablet" else "board-phone")
         val revision = board.revision
         board.rotateSelection(12f)
-        if (tablet) host.chrome.tap(host.str("controls.selectionToolbar.shrink")) else board.scaleSelection(.9f)
+        if (tablet) {
+            host.chrome.tap(host.str("controls.selectionToolbar.transform"))
+            sheet().tap(host.str("controls.selectionToolbar.shrink"))
+            dialog().dismiss()
+            settle()
+        } else board.scaleSelection(.9f)
         val rotated = checkNotNull(board.selectedFormula)
         assertFalse(board.putFormula("x", editing = moved))
         assertEquals(revision + 2, board.revision)

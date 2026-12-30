@@ -38,6 +38,7 @@ public sealed class CommittedInkLayer : IDisposable
     private Vector2 _rasterOffset;
     private InkPlayback _playback;
     private long _dotAnimationVersion;
+    private long _morphAnimationVersion;
     private long _recognitionVersion;
     private IReadOnlyList<InkStroke> _preview;
     private IReadOnlyList<InkStroke> _shapeEditOriginals;
@@ -119,7 +120,8 @@ public sealed class CommittedInkLayer : IDisposable
             || !ReferenceEquals(_playback, controller.Playback) || !ReferenceEquals(_preview, preview)
             || !ReferenceEquals(_shapeEditOriginals, shapeEdit)
             || _selectionGestureActive != controller.IsSelectionGestureActive
-            || _dotAnimationVersion != controller.DotAnimationVersion || _layerVersion != controller.LayerVersion
+            || _dotAnimationVersion != controller.DotAnimationVersion || _morphAnimationVersion != controller.MorphAnimationVersion
+            || _layerVersion != controller.LayerVersion
             || _recognitionVersion != controller.RecognitionSourcesVersion;
         if (_dirty || changed || !ReferenceEquals(_objects, objects) && !_objects.SequenceEqual(objects))
         {
@@ -149,7 +151,7 @@ public sealed class CommittedInkLayer : IDisposable
                     continue;
                 }
                 if (item.Stroke is not { } stroke) continue;
-                if (controller.Playback?.Includes(stroke) == true || controller.IsAnimatingDot(stroke)
+                if (controller.Playback?.Includes(stroke) == true || controller.IsAnimatingStroke(stroke)
                     || controller.IsRecognitionPreviewSource(stroke)) continue;
                 if (controller.IsShapeEditOriginal(stroke))
                 {
@@ -170,7 +172,9 @@ public sealed class CommittedInkLayer : IDisposable
             if (previousRuns is not null) RetainUnchangedTiles(previousRuns);
             _owner = controller; _preview = preview; _playback = controller.Playback; _dpi = dpi;
             _shapeEditOriginals = shapeEdit;
-            _dotAnimationVersion = controller.DotAnimationVersion; _dirty = false;
+            _dotAnimationVersion = controller.DotAnimationVersion;
+            _morphAnimationVersion = controller.MorphAnimationVersion;
+            _dirty = false;
             _recognitionVersion = controller.RecognitionSourcesVersion;
             _objects = objects; _layerVersion = controller.LayerVersion;
             _tilePixels = tilePixels;

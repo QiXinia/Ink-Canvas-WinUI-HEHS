@@ -77,7 +77,7 @@ export struct ClassroomPanel {
   }
 
   @Builder
-  private Key(title: string, description: string, active: boolean, available: boolean, tap: () => void, glyph: number = 0) {
+  private Key(title: string, description: string, active: boolean, available: () => boolean, tap: () => void, glyph: number = 0) {
     Button({ type: ButtonType.Normal }) {
       if (glyph === 0) {
         Text(title).fontSize(18).textAlign(TextAlign.Center).fontColor(active || this.dark ? Color.White : '#FF16202D')
@@ -87,7 +87,7 @@ export struct ClassroomPanel {
       }
     }.backgroundColor(active ? '#FF0067C0' : this.dark ? '#FF393E46' : '#FFF0F3F8')
       .padding({ left: 4, right: 4, top: 6, bottom: 6 }).layoutWeight(1).constraintSize({ minHeight: 48 })
-      .borderRadius(9).opacity(available ? 1 : 0.45).enabled(available).focusable(available)
+      .borderRadius(9).opacity(available() ? 1 : 0.45).enabled(available()).focusable(available())
       .accessibilityText(description).onClick(tap)
   }
 
@@ -102,14 +102,14 @@ export struct ClassroomPanel {
         Text(this.labels[i] || t('app.classroom.team', i + 1)).fontSize(16).maxLines(3).layoutWeight(1.6)
           .textOverflow({ overflow: TextOverflow.Ellipsis }).fontColor(this.dark ? Color.White : Color.Black)
         this.Key('', this.titleFor(i) + ' ' + t('app.classroom.subtractPoint'), false,
-          this.scores[i] > -9999, () => { this.changePoints(i, -1); }, WindowsGlyph.Subtract)
+          () => this.scores[i] > -9999, () => { this.changePoints(i, -1); }, WindowsGlyph.Subtract)
       }
       Text(this.scores[i].toString()).fontSize(27).minFontSize(17).maxFontSize(27).maxLines(1)
         .width(78).textAlign(TextAlign.Center).fontWeight(FontWeight.Medium)
         .fontColor(this.dark ? '#FF85CAFF' : '#FF0067C0')
       if (!this.editing) {
         this.Key('', this.titleFor(i) + ' ' + t('app.classroom.addPoint'), true,
-          this.scores[i] < 9999, () => { this.changePoints(i, 1); }, WindowsGlyph.Add)
+          () => this.scores[i] < 9999, () => { this.changePoints(i, 1); }, WindowsGlyph.Add)
       }
     }.width('100%').padding({ top: 4, bottom: 4 })
   }
@@ -119,31 +119,32 @@ export struct ClassroomPanel {
     Row({ space: 8 }) {
       if (!this.editing) {
         Text(t('app.classroom.teams')).fontSize(15).layoutWeight(1.5).fontColor(this.dark ? Color.White : Color.Black)
-        this.Key('', t('app.classroom.teams') + ' −1', false, this.scores.length > 2,
+        this.Key('', t('app.classroom.teams') + ' −1', false, () => this.scores.length > 2,
           () => { this.changeTeams(-1); }, WindowsGlyph.Subtract)
         Text(this.scores.length.toString()).fontSize(18).fontColor(this.dark ? Color.White : Color.Black)
-        this.Key('', t('app.classroom.teams') + ' +1', false, this.scores.length < 8,
+        this.Key('', t('app.classroom.teams') + ' +1', false, () => this.scores.length < 8,
           () => { this.changeTeams(1); }, WindowsGlyph.Add)
       }
-      this.Key(this.editing ? t('board.common.confirm') : t('dialogs.lottery.options'),
-        this.editing ? t('board.common.confirm') : t('dialogs.lottery.options'), this.editing, true, () => {
-          if (this.editing) {
-            for (let i = 0; i < this.labels.length; i++) this.board.rename(i, this.labels[i]);
-            this.refresh();
-          }
-          this.editing = !this.editing;
+      if (this.editing) {
+        this.Key(t('board.common.confirm'), t('board.common.confirm'), true, () => true, () => {
+          for (let i = 0; i < this.labels.length; i++) this.board.rename(i, this.labels[i]);
+          this.refresh();
+          this.editing = false;
         })
+      } else {
+        this.Key(t('dialogs.lottery.options'), t('dialogs.lottery.options'), false, () => true, () => { this.editing = true; })
+      }
     }.width('100%')
     ForEach(this.scores, (points: number, i: number) => {
       this.ScoreCard(i)
     }, (points: number, i: number) => i.toString())
     if (!this.editing) {
       Row({ space: 8 }) {
-        this.Key(t('board.toolbar.undo'), t('board.toolbar.undo'), false, this.canUndo, () => {
+        this.Key(t('board.toolbar.undo'), t('board.toolbar.undo'), false, () => this.canUndo, () => {
           this.board.undo();
           this.refresh();
         })
-        this.Key(t('app.classroom.resetScores'), t('app.classroom.resetScores'), false, true, () => {
+        this.Key(t('app.classroom.resetScores'), t('app.classroom.resetScores'), false, () => true, () => {
           this.board.reset();
           this.refresh();
         })
@@ -165,21 +166,22 @@ export struct ClassroomPanel {
       Row({ space: 6 }) {
         ForEach(row, (key: string) => {
           if (key === 'backspace') {
-            this.Key('', t('dialogs.common.delete'), false, this.expression.length > 0,
+            this.Key('', t('dialogs.common.delete'), false, () => this.expression.length > 0,
               () => { this.press(key); }, WindowsGlyph.Backspace)
           } else {
-            this.Key(key, key === 'C' ? t('floatingBar.clear.label') : key, false, true, () => { this.press(key); })
+            this.Key(key, key === 'C' ? t('floatingBar.clear.label') : key, false, () => true, () => { this.press(key); })
           }
         }, (key: string) => key)
       }.width('100%').direction(Direction.Ltr)
     }, (row: string[]) => row[0])
     Row() {
-      this.Key('=', '=', true, this.expression.length > 0, () => { this.press('='); })
+      this.Key('=', '=', true, () => this.expression.length > 0, () => { this.press('='); })
     }.width('100%')
   }
 
   build() {
     Stack({ alignContent: Alignment.Center }) {
+      Row().width('100%').height('100%').backgroundColor('#36000000').hitTestBehavior(HitTestMode.Block)
       Column({ space: 8 }) {
         Row({ space: 8 }) {
           Text(this.scoring ? t('app.classroom.scoreboard') : t('app.classroom.calculator')).fontSize(20)
@@ -196,7 +198,7 @@ export struct ClassroomPanel {
             }
             if (!this.editing && (this.scoring || (this.answer && !this.invalid))) {
               Row() {
-                this.Key(t('app.construction.insertBoard'), t('app.construction.insertBoard'), false, true,
+                this.Key(t('app.construction.insertBoard'), t('app.construction.insertBoard'), false, () => true,
                   () => { this.insert(); })
               }.width('100%')
             }
@@ -206,6 +208,6 @@ export struct ClassroomPanel {
       .width(Math.max(220, Math.min(this.scoring ? 560 : 420, this.viewWidth - 16)))
       .padding({ top: 4, bottom: 14, left: 14, right: 14 }).borderRadius(16)
       .backgroundColor(panelBackground(this.dark, false))
-    }.width('100%').height('100%').backgroundColor('#36000000').hitTestBehavior(HitTestMode.Block)
+    }.width('100%').height('100%')
   }
 }

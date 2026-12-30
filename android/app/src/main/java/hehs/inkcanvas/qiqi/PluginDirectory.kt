@@ -12,6 +12,7 @@ private fun glyph(id: String) = when (id) {
     NativePluginRuntime.EASYTIER -> "PreviewLink"
     NativePluginRuntime.CLOUD -> "SyncFolder"
     NativePluginRuntime.GEOMETRY -> "DialShape3"
+    NativePluginRuntime.SHAPE_EXPANSION -> "ShapesWpf"
     NativePluginRuntime.VISUALIZER -> "Video"
     NativePluginRuntime.PHYSICS -> "Diagnostic"
     else -> "Library"

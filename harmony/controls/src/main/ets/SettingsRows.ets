@@ -9,11 +9,15 @@ export struct SettingsSwitch {
   @Prop label: string = '';
   @Prop checked: boolean = false;
   @Prop isEnabled: boolean = true;
+  @Prop commandIcon: number = 0;
   onChanged: (value: boolean) => void = () => {};
 
   build() {
     Button({ type: ButtonType.Normal }) {
       Row({ space: 14 }) {
+        if (this.commandIcon !== 0) {
+          ToolbarGlyph({ codepoint: this.commandIcon, iconSize: 21, color: themeTokens(this.dark).textPrimary })
+        }
         Text(this.label).fontSize(14).layoutWeight(1).fontColor(themeTokens(this.dark).textPrimary)
         Row() {
           Row().width(this.checked ? 16 : 14).height(this.checked ? 16 : 14).borderRadius(9)

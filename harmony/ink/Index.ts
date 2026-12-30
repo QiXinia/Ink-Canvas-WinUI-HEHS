@@ -1,10 +1,11 @@
 export const MODULE: string = 'ink';
 export { Invalidation, InkScene } from './src/main/ets/Renderer';
-export type { DrawCommand, LiveInkFrame, LaserPoint, SelectionOverlay } from './src/main/ets/Renderer';
+export type { DrawCommand, LiveInkFrame, LaserPoint, SelectionOverlay, AdvancedSelectionOverlay } from './src/main/ets/Renderer';
 export type { InkRenderer, HandlePoint } from './src/main/ets/Renderer';
 export { buildScene, buildSceneFromCommands, CommittedStrokeCommands, LiveStrokeCommands, sceneCommandForStroke, sceneSummary } from './src/main/ets/SceneBuilder';
 export type { SceneStrokeInput, ScenePointInput, SceneSelectionInput, SceneSummaryResult } from './src/main/ets/SceneBuilder';
 export { InkController, runControllerScenario, transformStroke } from './src/main/ets/InkController';
+export { AdvancedSelectionMode, AdvancedSelectionState } from './src/main/ets/AdvancedSelection';
 export { fallbackGroupId, rekeyClones, transformGeometry } from './src/main/ets/ShapeGroups';
 export { SmartScriptApplyResult, SmartScriptMorphEvent } from './src/main/ets/InkController';
 export type { SmartScriptJob } from './src/main/ets/InkController';

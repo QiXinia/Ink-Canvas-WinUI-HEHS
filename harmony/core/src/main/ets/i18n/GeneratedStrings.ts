@@ -9803,7 +9803,7 @@ export const BUILTIN_TABLES: Record<string, Record<string, string>> = {
     'settings.writing.inkWashPreview.title': 'Ink-wash brush preview',
     'settings.writing.inkWashWidth.title': 'Ink-wash stroke width (px)',
     'settings.writing.pathMode.curved': 'Curved (Catmull-Rom)',
-    'settings.writing.pathMode.modeled': 'Modeled (spring-damper)',
+    'settings.writing.pathMode.modeled': 'Modelled (spring-damper)',
     'settings.writing.pathMode.simple': 'Simple (direct)',
     'settings.writing.pathMode.title': 'Stroke path mode',
     'settings.writing.penNib.title': 'Pen tip',

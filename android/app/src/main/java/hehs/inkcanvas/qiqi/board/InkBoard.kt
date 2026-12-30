@@ -54,6 +54,39 @@ class InkBoard @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
     internal val selectionInteraction get() = input.selectionInteraction
     internal val selectionToolRegion get() = input.selectionToolRegion
     internal var onSelectionVisualChanged: (() -> Unit)? = null
+    internal var onAdvancedSelectionChanged: (() -> Unit)? = null
+    private var advancedSelectionSession: BoardAdvancedSelection? = null
+    internal val advancedSelection get() = advancedSelectionSession?.takeIf {
+        it.revision == editor.revision && it.ids === editor.selection
+    }
+
+    internal fun beginAdvancedSelection(mode: AdvancedSelectionMode): Boolean {
+        if ((tool != InkTool.SELECT && tool != InkTool.LASSO) || input.active) return false
+        val bounds = editor.selectionBounds ?: return false
+        input.cancel()
+        advancedSelectionSession = BoardAdvancedSelection(mode, bounds, editor.selection, editor.revision)
+        refreshAdvancedSelection()
+        return true
+    }
+
+    internal fun cancelAdvancedSelection(): Boolean {
+        if (advancedSelectionSession == null) return false
+        advancedSelectionSession = null
+        input.cancel()
+        refreshAdvancedSelection()
+        return true
+    }
+
+    internal fun applyAdvancedSelection(): Boolean {
+        val session = advancedSelection?.takeIf { it.canApply } ?: return false
+        editor.transformSelection(session.transform.matrix, scaleWidth = false)
+        return editor.revision != session.revision
+    }
+
+    internal fun refreshAdvancedSelection() {
+        postInvalidateOnAnimation()
+        onAdvancedSelectionChanged?.invoke()
+    }
     internal fun selectionInteractionChanged() { onChanged?.invoke() }
     internal val smartPreview = SmartScriptPreview(::postInvalidateOnAnimation)
     private var handwriting: BoardSmartScript? = null
@@ -92,6 +125,7 @@ class InkBoard @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
             input.cancel()
             repeatShape = false
             field = value
+            cancelAdvancedSelection()
             multiSelect = false
             if (value != InkTool.SELECT && value != InkTool.LASSO) editor.deselect()
             changed()
@@ -187,6 +221,7 @@ class InkBoard @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
     }
 
     private fun changed() {
+        if (advancedSelectionSession != null && advancedSelection == null) cancelAdvancedSelection()
         if (width > 0 && height > 0) editor.setViewport(fallback)
         postInvalidateOnAnimation()
         onChanged?.invoke()
@@ -212,6 +247,7 @@ class InkBoard @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
     fun redo() { input.cancel(); editor.redo() }
     private fun endSelectionScope() {
         input.cancel()
+        cancelAdvancedSelection()
         multiSelect = false
     }
 

@@ -80,15 +80,19 @@ export class InkDocument {
   }
 
   removeAll(strokes: InkStroke[]): number {
-    let removed = 0;
-    for (let i = 0; i < strokes.length; i++) {
-      const index = this.strokes.indexOf(strokes[i]);
-      if (index >= 0) {
-        this.strokes.splice(index, 1);
-        removed++;
-      }
+    if (strokes.length === 0) return 0;
+    if (strokes.length === 1) return this.remove(strokes[0]) ? 1 : 0;
+    const counts = new Map<InkStroke, number>();
+    for (const stroke of strokes) counts.set(stroke, (counts.get(stroke) ?? 0) + 1);
+    let kept = 0;
+    for (const stroke of this.strokes) {
+      const copies = counts.get(stroke) ?? 0;
+      if (copies > 0) counts.set(stroke, copies - 1);
+      else this.strokes[kept++] = stroke;
     }
+    const removed = this.strokes.length - kept;
     if (removed > 0) {
+      this.strokes.length = kept;
       this.bump();
     }
     return removed;
@@ -102,14 +106,28 @@ export class InkDocument {
   }
 
   insertRange(entries: { Index: number; Stroke: InkStroke }[]): void {
-    let any = false;
+    if (entries.length === 0) return;
+    let previous = -1;
     for (let i = 0; i < entries.length; i++) {
-      this.insert(entries[i].Index, entries[i].Stroke);
-      any = true;
+      const index = entries[i].Index;
+      if (!Number.isInteger(index) || index <= previous) {
+        for (const entry of entries) this.insert(entry.Index, entry.Stroke);
+        return;
+      }
+      previous = index;
     }
-    if (!any) {
-      return;
+    const originalCount = this.strokes.length;
+    let read = originalCount - 1;
+    let write = originalCount + entries.length - 1;
+    // History restores ascending original positions. Shift the surviving strokes only once.
+    for (let i = entries.length - 1; i >= 0; i--) {
+      const entry = entries[i];
+      const position = Math.min(entry.Index, originalCount + i);
+      while (write > position) this.strokes[write--] = this.strokes[read--];
+      this.strokes[write--] = entry.Stroke;
+      this.includeLayer(entry.Stroke);
     }
+    this.version += entries.length;
   }
 
   replace(stroke: InkStroke, replacement: InkStroke[]): boolean {

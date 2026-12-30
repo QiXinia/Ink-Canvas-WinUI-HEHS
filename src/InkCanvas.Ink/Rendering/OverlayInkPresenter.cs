@@ -44,6 +44,7 @@ public sealed class OverlayInkPresenter : IDisposable
     private Matrix3x2 _lastPreviewTransform;
     private bool _lastViewManipulation;
     private long _lastDotAnimationVersion;
+    private long _lastMorphAnimationVersion;
     private long _lastRecognitionVersion;
     private DotAnimationClock _dotClock;
 
@@ -427,6 +428,7 @@ public sealed class OverlayInkPresenter : IDisposable
         bool incremental = !layeredLive && _controller.Playback is null && _controller.PreviewStrokes is null
             && !_controller.ShapePreview.Any() && _controller.RecognitionPreview.Count == 0
             && _controller.ExtensionPreview.Count == 0 && _controller.DotAnimations.Count == 0
+            && _controller.MorphAnimations.Count == 0
             && !_controller.HasSelection && !_controller.IsRegionSelecting && !_controller.IsLassoErasing && _controller.LaserTrail.Count == 0;
         var region = LiveRegion(incremental && _liveW == 0);
         if (region.Width > 0 && region.Height > 0)
@@ -487,6 +489,7 @@ public sealed class OverlayInkPresenter : IDisposable
         bool previewChanged = !ReferenceEquals(_lastPreviewStrokes, _controller.PreviewStrokes);
         if (_committedValid && !viewChanged && !previewChanged && _lastViewManipulation == _controller.IsViewManipulating
             && _lastDotAnimationVersion == _controller.DotAnimationVersion
+            && _lastMorphAnimationVersion == _controller.MorphAnimationVersion
             && _lastRecognitionVersion == _controller.RecognitionSourcesVersion) return;
 
         var objects = _controller.DrawingObjects;
@@ -523,6 +526,7 @@ public sealed class OverlayInkPresenter : IDisposable
         _lastPreviewTransform = _controller.SelectionPreviewTransform;
         _lastViewManipulation = _controller.IsViewManipulating;
         _lastDotAnimationVersion = _controller.DotAnimationVersion;
+        _lastMorphAnimationVersion = _controller.MorphAnimationVersion;
         _lastRecognitionVersion = _controller.RecognitionSourcesVersion;
     }
 
@@ -590,6 +594,7 @@ public sealed class OverlayInkPresenter : IDisposable
             foreach (var stroke in edited) world = world.Union(stroke.Bounds);
         }
         foreach (var animation in _controller.DotAnimations) world = world.Union(animation.Source.Bounds).Union(animation.Preview.Bounds);
+        foreach (var animation in _controller.MorphAnimations) world = world.Union(animation.Source.Bounds).Union(animation.Preview.Bounds);
         if (_controller.PreviewStrokes is not null)
             world = world.Union(_controller.SelectionPreviewSourceBounds)
                 .Union(CommittedInkLayer.TransformBounds(_controller.SelectionPreviewSourceBounds, _lastPreviewTransform))

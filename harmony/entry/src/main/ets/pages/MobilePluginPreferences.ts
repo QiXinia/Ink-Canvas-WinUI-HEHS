@@ -4,6 +4,7 @@ export const PLUGIN_CLOUD: string = 'inkcanvas.cloud-sync';
 export const PLUGIN_GEOMETRY: string = 'inkcanvas.analytic-geometry';
 export const PLUGIN_VISUALIZER: string = 'inkcanvas.visualizer';
 export const PLUGIN_PHYSICS: string = 'inkcanvas.physics-lab';
+export const PLUGIN_SHAPE_EXPANSION: string = 'inkcanvas.shape-expansion';
 
 interface PluginPreferences {
   version: number;

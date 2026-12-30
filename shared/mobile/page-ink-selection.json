@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "page": { "width": 1000, "height": 1400 },
+  "views": [
+    { "name": "fit", "left": 0, "top": 0, "scale": 1 },
+    { "name": "tablet", "left": 171, "top": 96, "scale": 0.75 },
+    { "name": "zoom", "left": -120, "top": -248, "scale": 1.75 },
+    { "name": "phone", "left": 8, "top": 47, "scale": 0.344 }
+  ],
+  "strokes": [
+    { "id": "left", "points": [[160, 340], [245, 450], [330, 560]] },
+    { "id": "right", "points": [[720, 340], [790, 450], [860, 560]] },
+    { "id": "middle", "points": [[410, 340], [490, 450], [570, 560]] },
+    { "id": "below", "points": [[170, 820], [480, 820], [870, 820]] }
+  ],
+  "cases": [
+    { "name": "tap underneath a later mark", "path": [[245, 450]], "expect": ["left"] },
+    { "name": "tap right", "path": [[790, 450]], "expect": ["right"] },
+    { "name": "blank between marks", "path": [[611, 676]], "expect": [] },
+    { "name": "two nonadjacent entries", "path": [[95, 240], [650, 645]], "expect": ["left", "middle"] },
+    { "name": "start at lower right", "path": [[935, 668], [365, 239]], "expect": ["right", "middle"] },
+    { "name": "cancel a rectangle", "path": [[95, 240], [650, 645]], "cancel": true, "expect": [] },
+    { "name": "all editable ink", "path": [[94, 175], [960, 1020]], "expect": ["left", "right", "middle", "below"] },
+    { "name": "freehand tap", "lasso": true, "path": [[490, 450]], "expect": ["middle"] },
+    { "name": "open lasso closes on release", "lasso": true, "path": [[100, 220], [643, 251], [646, 640], [103, 645]], "expect": ["left", "middle"] },
+    { "name": "cancel a lasso", "lasso": true, "path": [[100, 220], [643, 251], [646, 640], [103, 645]], "cancel": true, "expect": [] },
+    { "name": "thin sweep over a horizontal annotation", "path": [[98, 745], [952, 892]], "expect": ["below"] },
+    { "name": "freehand residue outside the writing", "lasso": true, "path": [[105, 925], [631, 937], [458, 1099], [197, 1045]], "expect": [] }
+  ]
+}

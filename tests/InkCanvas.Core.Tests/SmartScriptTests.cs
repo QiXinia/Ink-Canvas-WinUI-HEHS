@@ -250,6 +250,30 @@ public sealed class SmartScriptTests
     }
 
     [Fact]
+    public void InkControllerAdjustSelectionSpacingSupportsUndoAndRedo()
+    {
+        var controller = new InkController();
+        var s1 = MakeBoxCharStroke(20, 100, 36, 36);
+        var s2 = MakeBoxCharStroke(66, 100, 36, 36);
+        var s3 = MakeBoxCharStroke(112, 100, 36, 36);
+        controller.Document.AddRange(new[] { s1, s2, s3 });
+        controller.Selection.AddRange(new[] { s1, s2, s3 });
+
+        float beforeGap = s2.Bounds.Left - s1.Bounds.Right;
+        Assert.True(controller.AdjustSelectionSpacing(characterSpacing: 1.35f));
+        var expanded = controller.Selection.OrderBy(s => s.Bounds.Left).ToArray();
+        float afterGap = expanded[1].Bounds.Left - expanded[0].Bounds.Right;
+        Assert.True(afterGap > beforeGap + 2f);
+        // Geometry count/shape preserved identically.
+        Assert.Equal(s2.Count, expanded[1].Count);
+
+        controller.History.Undo();
+        Assert.Contains(s2, controller.Document.Strokes);
+        controller.History.Redo();
+        Assert.DoesNotContain(s2, controller.Document.Strokes);
+    }
+
+    [Fact]
     public void OpticalSpacingCompressesAiryCjkPairsMoreThanDenseSquarePairs()
     {
         // Dense pair "国田" (40x40 boxes, gap=14) vs airy pair "一二" (same X footprint & gap=14, no shared Y ink rows).
@@ -431,6 +455,203 @@ public sealed class SmartScriptTests
             .Sum(i => MathF.Abs(list[i].Width - 0.5f * (list[i - 1].Width + list[i + 1].Width)));
         Assert.True(RawRipple(r.Points) < RawRipple(stroke.Points),
             $"Expected smoothed hardware width ripple: {RawRipple(r.Points)} vs {RawRipple(stroke.Points)}");
+    }
+
+    [Fact]
+    public void SmartScriptSelectionAndOnlineRefinementAnimateSmoothMorphWithMidFlightRetargeting()
+    {
+        var controller = new InkController
+        {
+            RecognizeShapes = false,
+            SmartScriptMode = SmartScriptMode.Strong,
+        };
+
+        // 1. Online commit enqueues a smooth morph animation.
+        var g1 = MakeGlyphStroke(40f, 200f, 26f, 34f);
+        var g2 = MakeGlyphStroke(95f, 192f, 26f, 34f);
+        var g3 = MakeGlyphStroke(150f, 184f, 26f, 34f);
+        controller.Document.AddRange(new[] { g1, g2, g3 });
+        controller.Selection.AddRange(new[] { g1, g2, g3 });
+
+        Assert.True(controller.RefineSelectionWithSmartScript(SmartScriptMode.Strong));
+        Assert.NotEmpty(controller.MorphAnimations);
+
+        var anim = controller.MorphAnimations[0];
+        float startY = anim.Preview.Points[0].Y;
+        float targetY = anim.Source.Points[0].Y;
+        controller.AdvanceMorphAnimations(StrokeMorphAnimation.SelectionDurationMs * 0.4f);
+        float midY = anim.Preview.Points[0].Y;
+        Assert.InRange(midY, MathF.Min(startY, targetY) - 0.01f, MathF.Max(startY, targetY) + 0.01f);
+
+        // 2. Retarget mid-flight before the first morph finishes.
+        var midPoseY = anim.Preview.Points[0].Y;
+        Assert.True(controller.AdjustSelectionSpacing(characterSpacing: 1.4f));
+        var retargeted = controller.MorphAnimations.First(a => a.Source.Points[0].X > 0);
+        // Should start smoothly from the mid-flight pose rather than snapping back to startY.
+        Assert.True(MathF.Abs(retargeted.Preview.Points[0].Y - midPoseY) <= MathF.Abs(startY - targetY) + 0.5f);
+
+        // 3. Advancing past duration clears all morph animations cleanly.
+        controller.AdvanceMorphAnimations(StrokeMorphAnimation.SelectionDurationMs + 20f);
+        Assert.Empty(controller.MorphAnimations);
+
+        // 4. Undo/Redo still restores original strokes accurately.
+        controller.History.Undo(); // undo spacing
+        controller.History.Undo(); // undo refine
+        Assert.Contains(g1, controller.Document.Strokes);
+        controller.History.Redo();
+        Assert.DoesNotContain(g1, controller.Document.Strokes);
+    }
+
+    [Fact]
+    public void PrintStyleAppliesCalligraphicShoulderLiftAndParallelStrokeAlignment()
+    {
+        // Two slightly uneven left-to-right horizontal strokes inside a CJK-like character.
+        var h1 = MakeJitteredHorizontalStroke(40f, 100f, 44f, 0.8f);
+        var h2 = MakeJitteredHorizontalStroke(40f, 128f, 44f, 0.8f);
+        var v = MakeVerticalStemStroke(62f, 94f, 140f);
+
+        var options = SmartScriptOptions.FromSettings(
+            SmartScriptMode.Strong, 1f, 1f, straightenStrokes: true, alignLines: true, style: SmartScriptStyle.Print);
+        var refined = SmartScriptEngine.RefineStrokes(new[] { h1, h2, v }, options);
+        Assert.NotNull(refined);
+
+        // Calligraphic 抗肩: right endpoint rises slightly above left endpoint (Y decreases in screen coordinates).
+        float slopeH1 = refined[0].Points[^1].Y - refined[0].Points[0].Y;
+        float slopeH2 = refined[1].Points[^1].Y - refined[1].Points[0].Y;
+        Assert.True(slopeH1 < -0.5f, $"Expected Print style shoulder lift on H1, got deltaY={slopeH1}");
+        Assert.True(slopeH2 < -0.5f, $"Expected Print style shoulder lift on H2, got deltaY={slopeH2}");
+
+        // Parallel alignment: slopes of H1 and H2 match closely.
+        Assert.InRange(MathF.Abs(slopeH1 - slopeH2), 0f, 1.0f);
+    }
+
+    [Fact]
+    public void SoftBrushStyleAppliesVerticalBoldHorizontalSlimAndSweepSculpting()
+    {
+        var horiz = MakeUniformStroke(new Vector2(30f, 100f), new Vector2(100f, 100f), 4f);
+        var vert = MakeUniformStroke(new Vector2(140f, 70f), new Vector2(140f, 140f), 4f);
+        // Pie sweep (撇): top-right to bottom-left diagonal.
+        var pie = MakeUniformStroke(new Vector2(210f, 75f), new Vector2(170f, 138f), 4f);
+
+        var options = SmartScriptOptions.FromSettings(
+            SmartScriptMode.Strong, 1f, 1f, straightenStrokes: true, alignLines: true, style: SmartScriptStyle.SoftBrush);
+        var refined = SmartScriptEngine.RefineStrokes(new[] { horiz, vert, pie }, options);
+        Assert.NotNull(refined);
+
+        float horizMidW = refined[0].Points[refined[0].Count / 2].Width;
+        float vertMidW = refined[1].Points[refined[1].Count / 2].Width;
+        float pieStartW = refined[2].Points[1].Width;
+        float pieTipW = refined[2].Points[^1].Width;
+
+        // 竖粗横细
+        Assert.True(vertMidW > horizMidW + 0.25f, $"Expected vertical stroke ({vertMidW}) bolder than horizontal ({horizMidW})");
+        // 撇出锋
+        Assert.True(pieTipW < pieStartW * 0.72f, $"Expected sharp pie sweep exit taper: tip={pieTipW}, start={pieStartW}");
+    }
+
+    [Fact]
+    public void RoundedStyleSoftensFoldCornersAndUniformizesWidth()
+    {
+        // Jittered 90° fold corner with uneven input widths.
+        var fold = new InkStroke(new StrokeAttributes { BaseWidth = 4f, TaperKind = TaperKind.None });
+        var pts = new List<InkPoint>();
+        float t = 0f;
+        for (int i = 0; i <= 8; i++)
+        {
+            pts.Add(new InkPoint(30f + i * 7.5f, 40f, 0.5f, i % 2 == 0 ? 2.5f : 5.5f, t, hasPressure: false));
+            t += 6f;
+        }
+        for (int i = 1; i <= 8; i++)
+        {
+            pts.Add(new InkPoint(90f, 40f + i * 7.5f, 0.5f, i % 2 == 0 ? 2.5f : 5.5f, t, hasPressure: false));
+            t += 6f;
+        }
+        fold.RestorePoints(pts);
+        fold.Complete();
+
+        var printRefined = SmartScriptEngine.RefineStrokes(new[] { fold }, SmartScriptOptions.FromSettings(
+            SmartScriptMode.Strong, 1f, 1f, straightenStrokes: true, alignLines: true, style: SmartScriptStyle.Print));
+        var roundRefined = SmartScriptEngine.RefineStrokes(new[] { fold }, SmartScriptOptions.FromSettings(
+            SmartScriptMode.Strong, 1f, 1f, straightenStrokes: true, alignLines: true, style: SmartScriptStyle.Rounded));
+        Assert.NotNull(printRefined);
+        Assert.NotNull(roundRefined);
+
+        // Rounded corner pulls inward from the sharp raw vertex (90, 40) more than crisp Print.
+        float printCornerDist = Vector2.Distance(printRefined[0].Points[8].Position, new Vector2(90f, 40f));
+        float roundCornerDist = Vector2.Distance(roundRefined[0].Points[8].Position, new Vector2(90f, 40f));
+        Assert.True(roundCornerDist > printCornerDist + 1.0f,
+            $"Expected Rounded corner ({roundCornerDist}) softer than Print ({printCornerDist})");
+
+        // Width variance decreases sharply toward uniform plump marker feel.
+        float RawSpread(IReadOnlyList<InkPoint> list) => list.Max(p => p.Width) - list.Min(p => p.Width);
+        Assert.True(RawSpread(roundRefined[0].Points) < RawSpread(fold.Points) * 0.5f);
+    }
+
+    [Fact]
+    public void RunningStyleAddsFlowingSlantAndCompactRhythm()
+    {
+        // Three upright curved Latin strokes spaced along a baseline.
+        var l1 = MakeCurvedLatinGlyphStroke(30f, 160f, 20f, 30f);
+        var l2 = MakeCurvedLatinGlyphStroke(66f, 160f, 20f, 30f);
+        var l3 = MakeCurvedLatinGlyphStroke(102f, 160f, 20f, 30f);
+
+        var print = SmartScriptEngine.RefineStrokes(new[] { l1, l2, l3 }, SmartScriptOptions.FromSettings(
+            SmartScriptMode.Strong, 1f, 1f, straightenStrokes: true, alignLines: true, style: SmartScriptStyle.Print));
+        var running = SmartScriptEngine.RefineStrokes(new[] { l1, l2, l3 }, SmartScriptOptions.FromSettings(
+            SmartScriptMode.Strong, 1f, 1f, straightenStrokes: true, alignLines: true, style: SmartScriptStyle.Running));
+        Assert.NotNull(print);
+        Assert.NotNull(running);
+
+        float printSpan = print[2].Bounds.Right - print[0].Bounds.Left;
+        float runningSpan = running[2].Bounds.Right - running[0].Bounds.Left;
+        Assert.True(runningSpan <= printSpan,
+            $"Expected Running style ({runningSpan}) more compact than Print ({printSpan})");
+    }
+
+    [Fact]
+    public void SelectionStyleAuditioningSwitchesCleanlyWithoutCompoundingAndSupportsUndo()
+    {
+        var controller = new InkController { RecognizeShapes = false };
+        var h = MakeUniformStroke(new Vector2(30f, 120f), new Vector2(84f, 120f), 4f);
+        var v = MakeUniformStroke(new Vector2(57f, 96f), new Vector2(57f, 148f), 4f);
+        controller.Document.AddRange(new[] { h, v });
+        controller.Selection.AddRange(new[] { h, v });
+
+        Assert.True(controller.RefineSelectionWithSmartScript(styleOverride: SmartScriptStyle.Print));
+        var printMidW = controller.Selection[1].Points[controller.Selection[1].Count / 2].Width;
+        Assert.NotEmpty(controller.MorphAnimations);
+
+        // Switching to SoftBrush transforms from original strokes (no compounding) and retargets morph.
+        Assert.True(controller.RefineSelectionWithSmartScript(styleOverride: SmartScriptStyle.SoftBrush));
+        var brushMidW = controller.Selection[1].Points[controller.Selection[1].Count / 2].Width;
+        Assert.True(brushMidW > printMidW, $"Expected SoftBrush ({brushMidW}) bolder than Print ({printMidW})");
+
+        // Switching to Rounded produces consistent uniform width.
+        Assert.True(controller.RefineSelectionWithSmartScript(styleOverride: SmartScriptStyle.Rounded));
+        var roundH = controller.Selection[0].Points[controller.Selection[0].Count / 2].Width;
+        var roundV = controller.Selection[1].Points[controller.Selection[1].Count / 2].Width;
+        Assert.InRange(MathF.Abs(roundH - roundV), 0f, 0.4f);
+
+        // Three undos restore the exact original strokes.
+        controller.History.Undo();
+        controller.History.Undo();
+        controller.History.Undo();
+        Assert.Contains(h, controller.Document.Strokes);
+        Assert.Contains(v, controller.Document.Strokes);
+    }
+
+    private static InkStroke MakeUniformStroke(Vector2 from, Vector2 to, float baseWidth, int steps = 12)
+    {
+        var stroke = new InkStroke(new StrokeAttributes { BaseWidth = baseWidth, TaperKind = TaperKind.None });
+        var pts = new List<InkPoint>(steps + 1);
+        for (int i = 0; i <= steps; i++)
+        {
+            var p = Vector2.Lerp(from, to, i / (float)steps);
+            pts.Add(new InkPoint(p.X, p.Y, 0.5f, baseWidth, i * 8f, hasPressure: false));
+        }
+        stroke.RestorePoints(pts);
+        stroke.Complete();
+        return stroke;
     }
 
     private static InkStroke MakeCurvedLatinGlyphStroke(float x, float baselineY, float width, float height)

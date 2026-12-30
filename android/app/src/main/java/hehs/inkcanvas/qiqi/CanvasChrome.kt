@@ -12,6 +12,8 @@ import android.view.WindowInsets
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import hehs.inkcanvas.qiqi.board.AdvancedSelectionMode
+import hehs.inkcanvas.qiqi.board.AdvancedSelectionTransform
 import hehs.inkcanvas.qiqi.board.Box
 import hehs.inkcanvas.qiqi.board.InkTool
 import hehs.inkcanvas.qiqi.board.MAX_PAGES
@@ -43,6 +45,9 @@ internal class CanvasChrome(context: Context) : FrameLayout(context) {
     private var gestures = SafeEdges()
     private var controlsLayout: BoardLayout? = null
     private var floatingSelection: View? = null
+    private var advancedApply: View? = null
+    private var advancedAngle: View? = null
+    private var advancedHint: TextView? = null
     var shapeAnchor: View? = null
         private set
 
@@ -101,10 +106,10 @@ internal class CanvasChrome(context: Context) : FrameLayout(context) {
         val page: Int, val pages: Int, val sideBoard: Boolean, val selection: Boolean, val formula: Boolean,
         val layer: Int, val layers: Int, val zoom: Int, val dirty: Boolean, val repeatShape: Boolean, val polygonSides: Int,
         val multiSelect: Boolean, val selectionInteraction: Boolean, val selectionRegion: SelectionToolRegion?,
-        val hasSelectionStyle: Boolean,
+        val hasSelectionStyle: Boolean, val advancedMode: AdvancedSelectionMode?,
     ) {
         val selectionGlyph get() = if (tool == InkTool.LASSO) "LassoSelect" else "Select"
-        val showSelectionBar get() = (selection || multiSelect) && !selectionInteraction
+        val showSelectionBar get() = (selection || multiSelect) && !selectionInteraction && advancedMode == null
     }
 
     private val compactSelectionRail get() = layout.compactSelection
@@ -132,7 +137,7 @@ internal class CanvasChrome(context: Context) : FrameLayout(context) {
                 board.pageCount, board.isSideBoard, board.hasSelection, board.selectedFormula != null, board.layerIndex, board.layerCount,
                 (board.zoom * 100).roundToInt(), host.hasUnsavedBoard, board.repeatShape, board.polygonSides,
                 board.multiSelect, board.selectionInteraction, board.selectionToolRegion,
-                board.canAdjustSelectionWidth || board.canRecolorSelection)
+                board.canAdjustSelectionWidth || board.canRecolorSelection, board.advancedSelection?.transform?.mode)
             if (state != previous) {
                 previous = state
                 rebuild(state)
@@ -187,6 +192,9 @@ internal class CanvasChrome(context: Context) : FrameLayout(context) {
         fitControlMargins()
         removeAllViews()
         floatingSelection = null
+        advancedApply = null
+        advancedAngle = null
+        advancedHint = null
         shapeAnchor = null
         start = null
         if (state.dirty || state.pages > 1 || state.selection || state.multiSelect || state.undo || state.redo || state.sideBoard)
@@ -212,6 +220,8 @@ internal class CanvasChrome(context: Context) : FrameLayout(context) {
             if (layout.tablet) tabletHeader(state) else phoneHeader(state)
         }
         if (state.showSelectionBar && !compactSelectionRail) selectionBar(state)
+        if (state.advancedMode != null && !compactSelectionRail && !state.selectionInteraction)
+            advancedSelectionBar(state.advancedMode)
     }
 
     private fun tools(state: Display): List<InkChoice> {
@@ -220,6 +230,7 @@ internal class CanvasChrome(context: Context) : FrameLayout(context) {
             choices += InkChoice(tr(key), glyph, active, enabled, click = click)
         }
         val cap = layout.barCapacity
+        if (state.advancedMode != null && compactSelectionRail) return advancedChoices(state.advancedMode)
         if ((state.selection || state.multiSelect) && compactSelectionRail) {
             item("board.toolbar.selectionOptions", state.selectionGlyph, active = true) { menus.selection() }
             item("controls.selectionPalette.multiSelect", "MultiselectLtr", active = state.multiSelect, click = menus::toggleMultiSelect)
@@ -293,10 +304,12 @@ internal class CanvasChrome(context: Context) : FrameLayout(context) {
             }
             if (hold != null) button.setOnLongClickListener { hold(); true }
             if (item.glyph == "MultiselectLtr") button.tooltipText = tr("controls.selectionPalette.multiSelectHint")
+            if (state.advancedMode != null) attachAdvancedCommand(item, button)
             bar.addView(button, dp(layout.button), dp(if (captions) 56 else 48))
         }
         place(bar, if (layout.side) Gravity.CENTER_VERTICAL or Gravity.END
             else Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
+        if (state.advancedMode != null && compactSelectionRail) syncAdvancedSelection()
     }
 
     private fun shapeButton(state: Display, caption: Boolean): LinearLayout {
@@ -497,9 +510,13 @@ internal class CanvasChrome(context: Context) : FrameLayout(context) {
             }
         }
         val capacity = ((layout.width - (layout.margin + MobileSizing.RAIL_PADDING) * 2) / MobileSizing.TOOL).coerceAtLeast(3)
-        val showDelete = state.selection && primary.size + 4 <= capacity
-        val direct = primary.take(capacity - if (showDelete) 4 else 3)
+        val formulaAction = if (state.selection && state.formula)
+            InkChoice(tr("modules.infinite.objects.editFormula"), "Edit", click = ::editFormula) else null
+        val reserved = if (formulaAction != null) 4 else 3
+        val showDelete = state.selection && primary.size + reserved + 1 <= capacity
+        val direct = primary.take((capacity - reserved - if (showDelete) 1 else 0).coerceAtLeast(0))
         val visible = mutableListOf(multi)
+        if (formulaAction != null) visible += formulaAction
         visible += direct.map { menus.selectionToolbarAction(it) }
         if (state.selection) {
             val overflow = primary.drop(direct.size) + if (showDelete) emptyList() else listOf(SelectionToolbarSection.DELETE)
@@ -535,10 +552,12 @@ internal class CanvasChrome(context: Context) : FrameLayout(context) {
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         board.onSelectionVisualChanged = { postOnAnimation(::positionSelectionBar) }
+        board.onAdvancedSelectionChanged = ::syncAdvancedSelection
     }
 
     override fun onDetachedFromWindow() {
         board.onSelectionVisualChanged = null
+        board.onAdvancedSelectionChanged = null
         super.onDetachedFromWindow()
     }
 
@@ -567,5 +586,88 @@ internal class CanvasChrome(context: Context) : FrameLayout(context) {
             bar.translationX = position.left - bar.left
             bar.translationY = position.top - bar.top
         }
+    }
+
+    private fun advancedChoices(mode: AdvancedSelectionMode) = buildList {
+        add(InkChoice(tr("controls.selectionToolbar.cancel"), "Cancel") { board.cancelAdvancedSelection() })
+        if (mode == AdvancedSelectionMode.ROTATE) {
+            add(InkChoice(tr("controls.selectionToolbar.selectionCenter"), "SelectionTarget") {
+                board.advancedSelection?.useCenter()
+                board.refreshAdvancedSelection()
+            })
+            add(InkChoice(tr("controls.selectionToolbar.rotationAngle"), "Rotate", click = menus::advancedSelectionAngle))
+        } else {
+            add(InkChoice(tr("controls.selectionToolbar.pointSymmetry"), "SelectionTarget",
+                selected = mode == AdvancedSelectionMode.POINT_REFLECTION) {
+                menus.startAdvancedSelection(AdvancedSelectionMode.POINT_REFLECTION)
+            })
+            add(InkChoice(tr("controls.selectionToolbar.axisSymmetry"), "LRSwitch",
+                selected = mode == AdvancedSelectionMode.AXIS_REFLECTION) {
+                menus.startAdvancedSelection(AdvancedSelectionMode.AXIS_REFLECTION)
+            })
+        }
+        add(InkChoice(tr("controls.selectionToolbar.apply"), "CheckMark", enabled = board.advancedSelection?.canApply == true,
+            click = menus::applyAdvancedSelection))
+    }
+
+    private fun attachAdvancedCommand(item: InkChoice, button: View) {
+        when (item.title) {
+            tr("controls.selectionToolbar.apply") -> advancedApply = button
+            tr("controls.selectionToolbar.rotationAngle") -> advancedAngle = button
+        }
+    }
+
+    private fun advancedStatus(value: AdvancedSelectionTransform): String = tr(when (value.mode) {
+        AdvancedSelectionMode.ROTATE -> if (value.first == null) "controls.selectionToolbar.rotateHintIdle"
+            else "controls.selectionToolbar.rotateHintActive"
+        AdvancedSelectionMode.POINT_REFLECTION -> if (value.first == null) "controls.selectionToolbar.pointHintIdle"
+            else "controls.selectionToolbar.pointHintActive"
+        AdvancedSelectionMode.AXIS_REFLECTION -> when {
+            value.first == null -> "controls.selectionToolbar.axisHintIdle"
+            value.second == null -> "controls.selectionToolbar.axisHintFirst"
+            else -> "controls.selectionToolbar.axisHintReady"
+        }
+    })
+
+    private fun advancedSelectionBar(mode: AdvancedSelectionMode) {
+        val bar = ui.commandBar(vertical = true)
+        val buttons = ui.row()
+        val captions = captionsAvailable && showToolLabels
+        for (item in advancedChoices(mode)) {
+            val button = ui.action(item.title, item.glyph, stacked = captions, caption = captions,
+                selected = item.selected, enabled = item.enabled, action = item.click)
+            attachAdvancedCommand(item, button)
+            buttons.addView(button, dp(if (captions) 62 else MobileSizing.TOOL), dp(if (captions) 58 else MobileSizing.TOOL))
+        }
+        bar.addView(buttons)
+        val hintWidth = (layout.width - (layout.margin + MobileSizing.RAIL_PADDING) * 2).coerceAtMost(280)
+        advancedHint = ui.label("", 12f, ui.secondary).apply {
+            maxLines = 3
+            gravity = Gravity.CENTER
+            setPadding(dp(6), dp(2), dp(6), dp(4))
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
+        bar.addView(advancedHint, dp(hintWidth), WRAP_CONTENT)
+        floatingSelection = bar
+        place(bar, Gravity.TOP or Gravity.LEFT, horizontal = 0, vertical = 0)
+        syncAdvancedSelection()
+    }
+
+    private fun syncAdvancedSelection() {
+        val advanced = board.advancedSelection
+        if (advanced?.transform?.mode != previous?.advancedMode) {
+            refresh()
+            return
+        }
+        if (advanced == null) return
+        advancedApply?.apply {
+            isEnabled = advanced.canApply
+            alpha = if (isEnabled) 1f else .38f
+        }
+        val angle = host.str("controls.selectionToolbar.angleValue", advanced.transform.degrees.roundToInt())
+        advancedAngle?.tooltipText = angle
+        val hint = advancedStatus(advanced.transform)
+        advancedHint?.takeIf { it.text != hint }?.text = hint
+        if (!board.selectionInteraction) postOnAnimation(::positionSelectionBar)
     }
 }

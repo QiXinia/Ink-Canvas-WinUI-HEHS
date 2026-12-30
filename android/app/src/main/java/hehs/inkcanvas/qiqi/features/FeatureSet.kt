@@ -161,6 +161,7 @@ internal class FeatureSet(private val host: FeatureHost) : AutoCloseable {
         if (NativePluginRuntime.VISUALIZER in ids) host.stopLivePresentation()
         if (NativePluginRuntime.PHYSICS in ids) lab?.close()
         if (NativePluginRuntime.GEOMETRY in ids) geometry.close()
+        if (NativePluginRuntime.SHAPE_EXPANSION in ids) host.board.cancelAdvancedSelection()
         if (NativePluginRuntime.CLOUD in ids) {
             cloud.stop()
             cloudLab.stop()

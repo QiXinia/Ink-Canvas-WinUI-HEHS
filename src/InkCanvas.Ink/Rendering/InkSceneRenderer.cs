@@ -44,7 +44,8 @@ public sealed partial class InkSceneRenderer : IDisposable
     public bool ShowSelectionOutline { get; set; } = true;
     public static bool NeedsLayeredLiveInk(InkController controller) => controller.Playback is null
         && (controller.LiveStrokes.Count > 0 || controller.RecognitionPreview.Count > 0
-            || controller.ShapePreview.Count > 0 || controller.ExtensionPreview.Count > 0 || controller.DotAnimations.Count > 0)
+            || controller.ShapePreview.Count > 0 || controller.ExtensionPreview.Count > 0
+            || controller.DotAnimations.Count > 0 || controller.MorphAnimations.Count > 0)
         && controller.HasInkAboveActiveLayer;
 
     /// <summary>Everything that only changes when the document, selection or view changes.</summary>
@@ -67,7 +68,7 @@ public sealed partial class InkSceneRenderer : IDisposable
             if (ReferenceEquals(edited, controller.ShapeEditOriginals[0])) DrawShapeEdit(session, controller, view);
             return;
         }
-        if (item.Stroke is { } stroke && controller.Playback?.Includes(stroke) != true && !controller.IsAnimatingDot(stroke)
+        if (item.Stroke is { } stroke && controller.Playback?.Includes(stroke) != true && !controller.IsAnimatingStroke(stroke)
             && !controller.IsRecognitionPreviewSource(stroke))
             Strokes.Draw(session, stroke, controller.IsPreviewStroke(stroke) ? controller.SelectionPreviewTransform * view : view);
     }
@@ -116,6 +117,8 @@ public sealed partial class InkSceneRenderer : IDisposable
         foreach (var stroke in controller.ExtensionPreview)
             _extensionStrokes.Draw(session, stroke, view);
         foreach (var animation in controller.DotAnimations)
+            Strokes.Draw(session, animation.Preview, view);
+        foreach (var animation in controller.MorphAnimations)
             Strokes.Draw(session, animation.Preview, view);
     }
 
